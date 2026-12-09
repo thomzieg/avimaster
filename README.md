@@ -1,5 +1,207 @@
-# avimaster
-Parse AVI, MPEG2, MP3, MP4, RIFF, WMV and some other file formats and dump their structure
+# AVIMaster
 
-This code should compile with Visual Studio and - maybe with some tweaking - with gcc under Linux.
-I publish the code not because it is perfect or interesting for a broad public but some developers may find some useful parts.
+AVIMaster is a command line tool that parses media container files and prints their internal structure:
+every chunk, atom, box, element, packet or partition with its position, size and decoded fields, plus
+warnings and errors for anything that does not match the specification. Since 2.0.0 it also looks into the
+codec bitstreams themselves (H.264, HEVC, AV1, MPEG-2, AAC, AC-3, ...) and checks them against the container.
+
+It is meant for looking *into* files: finding out why a player refuses a file, where a truncated
+download ends, what codec configuration an encoder wrote, or how a muxer laid out its index.
+
+```
+  Reading 'fragmented.mp4' (7120)
+    'moov' (S:1533, P:28): Movie
+      'trak' (S:786, P:236): Track
+        ...
+              'stsd' (S:461, P:493): Sample Description
+                'encv' (S:347, P:509): Sample Description #1: encrypted video (see sinf)
+                  Size: 3840x2160
+                  'hvcC' (S:118, P:595): HEVC (H.265) Configuration
+                    Profile: 2 (Main 10), Main Tier
+                    Level: 4.1 (123)
+                    BitDepth (luma/chroma): 10/10
+                  'mdcv' (S:32, P:732): Mastering Display Colour Volume
+                  'sinf' (S:80, P:776): Protection Scheme Information
+                    'schm' (S:20, P:796): Scheme Type
+                      SchemeType: 'cenc' (AES-CTR full sample)
+    'moof' (S:313, P:1732): Movie Fragment
+      'traf' (S:289, P:1756): Track Fragment
+        'trun' (S:72, P:1800): Track Fragment Run
+          Sample #1: Duration 3600, Size 3000, Flags 0x02000000 sync, independent (I), CompositionOffset 7200
+```
+
+`S:` is the size of the element including its header, `P:` its file position (both in bytes).
+Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
+
+## What's new in 2.0.0
+
+2.0.0 is a large rework of the 2004-2022 code base. Every parser was brought up to date, several formats
+were added, and the codec analysis moved into a shared module used by all containers.
+
+**New formats**
+- **MXF** (SMPTE 377M): partitions, primer, header metadata sets, index tables, essence containers
+  (D-10/IMX, XDCAM, AVC-Intra/XAVC, DNxHD, ProRes, JPEG 2000, DV, AES3/BWF audio), run-in and RIP.
+- **FLV**: tags, `onMetaData`, AVC/HEVC/AV1/VP9 and Enhanced RTMP (multitrack) video, AAC/MP3/Opus/FLAC audio.
+- **Ogg** (Vorbis, Opus, FLAC, Theora, VP8), including chained streams, page CRCs and granule positions.
+- **FLAC**: metadata blocks, frame headers with CRC-8/16, also with ID3 tags in front or without header.
+- **IVF** and raw elementary streams: H.264, HEVC, VVC (Annex B), AV1 (OBU / Annex B), ADTS/LATM AAC,
+  MP3, AC-3/E-AC-3, DTS and TrueHD.
+- **HEIF/HEIC/AVIF** images (items, properties, grids, derived images), W64, CAF.
+
+**Shared codec module** (`Codec*.cpp`), used by every container that carries the codec
+- Video: H.264 (incl. MVC/SVC hints, SEI, HDR/Dolby Vision), HEVC (incl. multilayer, SEI, HDR10+), VVC,
+  AV1, VP8, VP9, MPEG-1/2 (incl. user data, AFD, pulldown, broadcast flavours), MPEG-4 Part 2 (DivX/Xvid,
+  packed bitstream), H.263/Sorenson, MS-MPEG-4, WMV7/8, VC-1/WMV9.
+- Audio: AAC (AudioSpecificConfig, SBR/PS, ADTS, LATM), MPEG audio Layer I-III (Xing/LAME/VBRI), AC-3,
+  E-AC-3 (incl. Atmos/JOC hint), DTS (core, HD/X/LBR), TrueHD/MLP, Opus, Vorbis, FLAC, LPCM, ALAC.
+- Configuration records (`avcC`, `hvcC`, `vvcC`, `av1C`, `vpcC`, `esds`, `dac3`/`dec3`, `dOps`, `dfLa`,
+  `ddts`, `dmlp`, Matroska CodecPrivate, AVI `strf`, ASF extra data, ...) and the frames of the stream are
+  decoded by the same code, so all containers report the same fields and the same checks.
+- Whole-stream analysis: frame/picture counts, GOP structure, frame types, bitrate, CRCs, sync losses,
+  parameter changes, and mismatches between container and bitstream (e.g. `avcC` level vs. SPS level,
+  keyframe flag vs. picture type, WAVE header vs. audio frame header).
+
+**Containers**
+- **MP4/MOV**: per-sample analysis of video and audio tracks (`stbl` and `trun`), more boxes and sample
+  entries, Dolby Vision, HEIF.
+- **MPEG-TS/PS**: PAT/PMT/SDT/EIT/TOT, SCTE-35, PCR/PTS timeline with jitter and gap checks, continuity
+  counters, Program Stream Map and DVD navigation packets, whole-stream video and audio analysis.
+- **Matroska/WebM**: full element tree with known IDs, block lacing, cues and seek head checks, tags,
+  chapters, attachments, BlockAdditions (Dolby Vision, HDR10+).
+- **AVI**: OpenDML index checks, packed bitstream and dummy frame detection, frame analysis via the codec
+  module (large chunks are read head and tail only).
+- **ASF/WMV/WMA**: all header objects incl. extended stream properties, metadata, DRM/encryption objects;
+  media objects are reassembled from the data packets and analysed.
+- **RIFF/WAV/AIFF**, **RealMedia**, **ID3**: many more chunk types and checks.
+
+**Robustness**
+- No more assertions on bad file data: every check is a runtime warning or error. All parsers were fuzzed
+  with several thousand mutated files without hang or crash.
+- Truncated and damaged files are reported with position and context instead of aborting the parse.
+
+**Code**
+- Strings are UTF-8 internally (`std::string`, `std::format`); file names may contain any Unicode
+  character. Redirected output is UTF-8 (no BOM, previously UTF-16); console output uses `WriteConsoleW`.
+- Source files are UTF-8, compiled with `/utf-8`; C++23 (`/std:c++latest`).
+- The 32-bit (Win32) configurations were removed; AVIMaster is built as x64 only.
+
+## Supported formats
+
+| Format | Parsed |
+|---|---|
+| **AVI** (incl. OpenDML / AVI 2.0) | headers, stream formats, `movi` entries, `indx`/`idx1` index checked against the `movi` data, frames via the codec module |
+| **MP4 / ISO BMFF** (`.mp4`, `.m4a`, `.m4v`, `.3gp`, CMAF/DASH segments) | all atoms/boxes incl. 64-bit sizes; fragmented MP4 (`moof`/`traf`/`trun`, `sidx`, `mfra`, `emsg`, `prft`); sample tables; codec configurations; HDR/colour (`colr`, `mdcv`, `clli`); Common Encryption (`sinf`/`tenc`, `pssh`, `senc`, `saiz`/`saio`); iTunes/QuickTime metadata; per-sample codec analysis |
+| **HEIF / HEIC / AVIF** | items (`iinf`, `iloc`, `iref`), properties (`ipco`/`ipma`), grids and derived images, image sequences |
+| **QuickTime** (`.mov`) | as MP4, plus QuickTime specifics (sound description v1/v2, `wave`, `chan`, `gmhd`, `tmcd`, ...) |
+| **MPEG-1/2** program and transport streams (`.mpg`, `.vob`, `.ts`, `.m2ts`) | packs, PES packets, PSI/SI tables, SCTE-35, PCR/PTS timeline, whole-stream video and audio analysis |
+| **MXF** | partitions, header metadata, index tables, essence |
+| **Matroska / WebM** | EBML element tree, blocks, cues, tags, chapters, codec analysis |
+| **ASF / WMV / WMA** | header objects, data packets, reassembled media objects |
+| **FLV** | tags, script data, legacy and Enhanced RTMP codecs |
+| **Ogg** | pages, packets, Vorbis/Opus/FLAC/Theora/VP8 headers |
+| **FLAC** | metadata blocks, frames |
+| **IVF** and raw elementary streams | H.264, HEVC, VVC, AV1, AAC (ADTS/LATM), MP3, AC-3/E-AC-3, DTS, TrueHD |
+| **RealMedia** | chunks, stream properties, codec data |
+| **RIFF** family: WAV, W64, RMI/MIDI, AIFF/AIFC, CAF, 8SVX, other RIFF/RIFX/FORM files | chunk tree, format chunks, broadcast wave (`bext`), cue/label lists |
+| **ID3** v1/v2 tags | frames, in front of MP3, FLAC and other files |
+
+Some other file types (ZIP, EXE, JPEG, PDF, ...) are only recognised and named, not parsed.
+
+## Usage
+
+```
+avimaster [options] <file>
+avimaster [options] <path\pattern>
+```
+
+A pattern with `*` / `?` processes all matching files in that directory **and all its subdirectories**
+(case-insensitive on Windows), e.g. `avimaster -v1 D:\Videos\*.mp4`.
+
+| Option | Meaning (default) |
+|---|---|
+| `-v[#]` | Verbosity: `1` structure only, `2` the important fields, `3` all fields, `4`-`6` debug output (`2`; `-v` alone = `1`) |
+| `-t####` | Number of list entries shown: `movi`, `indx`, `idx1` and MP4 sample-table entries (`15`) |
+| `-tm####` / `-ti####` / `-tx####` | the same, only for `movi` / `indx` / `idx1` + MP4 table entries |
+| `-p####` | AVI fast mode: only parse the first `####` `movi` entries (all) |
+| `-c` | AVI: don't check the `idx1`/`indx` entries against the `movi` entries |
+| `-mi` / `-mx` | Force RIFF parsing with Intel / network (Apple) byte order |
+| `-mt` | Force parsing as MPEG-2 program or transport stream |
+| `-n` | On chunk size errors let the subchunk size win over the parent size |
+| `-h` | Show the help |
+
+Output goes to stdout. When stdout is a console, AVIMaster waits for ENTER at the end; for long dumps
+redirect the output to a file (it is written as UTF-8):
+
+```
+avimaster -v3 movie.mp4 > movie.txt
+```
+
+## Building
+
+The project is a Visual Studio C++ console project (`AVIMaster.sln` / `AVIMasterCL.vcxproj`):
+
+1. Open `AVIMaster.sln` in Visual Studio with the "Desktop development with C++" workload installed.
+   The project uses platform toolset `v145`; retarget it if your Visual Studio has a different one.
+2. Build `Release|x64` (or `Debug|x64`).
+
+Or from a developer command prompt:
+
+```
+msbuild AVIMasterCL.vcxproj /p:Configuration=Release /p:Platform=x64
+```
+
+The code still contains `#ifdef`s for Linux/gcc, but that build has not been maintained and will need
+some work.
+
+## Tests
+
+There is no unit test framework. The scripts in `tests\` generate small synthetic files that exercise
+each parser, including deliberately broken ones:
+
+| Script | Files |
+|---|---|
+| `make-testfiles.ps1`, `make-mov-testfiles.ps1` | MP4/MOV: classic and fragmented, encryption, codec configurations, 64-bit sizes, broken sizes, metadata, wildcard directory tree |
+| `make-avi-testfiles.ps1` | AVI / OpenDML |
+| `make-mpg-testfiles.ps1` | MPEG-PS/TS |
+| `make-mkv-testfiles.ps1` | Matroska / WebM |
+| `make-asf-testfiles.ps1` | ASF / WMV / WMA |
+| `make-mxf-testfiles.ps1` | MXF |
+| `make-flv-ogg-flac-testfiles.ps1` | FLV, Ogg, FLAC |
+| `make-mp3-aac-testfiles.ps1` | MP3, ADTS/LATM AAC |
+| `make-wav-aiff-testfiles.ps1`, `make-riff-id3-testfiles.ps1` | WAV/W64/AIFF/CAF, RIFF, ID3 |
+| `make-rmf-testfiles.ps1` | RealMedia |
+
+```
+powershell -ExecutionPolicy Bypass -File tests\make-mov-testfiles.ps1
+AVIMasterCL.exe -v3 build\testfiles\fragmented.mp4 > fragmented.txt
+```
+
+The files are written to `build\testfiles`; compare the dumps before and after a change. For real-world
+files the FFmpeg FATE suite (https://fate-suite.ffmpeg.org) and the codec conformance bitstreams are a
+good source.
+
+## Source overview
+
+| File | Content |
+|---|---|
+| `Main.cpp` | command line, file pattern expansion, format detection (`Probe()` of every parser), console/UTF-8 output |
+| `Parser.*` | base class with the table-driven field dumper (`DDEF`/`DDEFV` descriptions) |
+| `IOBase.*`, `IOService.*` | file reading, tree/console output, settings |
+| `AVIParser.*`, `AVIWriter.*` | AVI / OpenDML (the writer is not used by the console version) |
+| `MOVParser.*`, `MOVParserBoxes.cpp` | QuickTime/MP4/HEIF atom tree and ISO BMFF box decoders |
+| `MPGParser.*`, `Bitstream.*`, `ID3Parser.*` | MPEG program/transport streams, bit reader, ID3 tags |
+| `MKVParser.*`, `ASFParser.*`, `RMFParser.*` | Matroska, ASF, RealMedia |
+| `MXFParser.*`, `FLVParser.*`, `OGGParser.*`, `FLACParser.*` | MXF, FLV, Ogg, FLAC |
+| `ESParser.*`, `IVFParser.*` | raw video elementary streams, IVF |
+| `RIFFParser.*`, `RIFFSpecParser.*` | generic RIFF and the RIFF-based formats (WAV, W64, MIDI, AIFF, CAF, ...) |
+| `CodecCommon.*`, `CodecNames.*` | bit/byte readers, CRCs, start codes, codec and FourCC name tables, result model |
+| `CodecVideo.*`, `CodecH26x.*`, `CodecAV1.*`, `CodecVPx.*`, `CodecMpegVideo.*`, `CodecVC1.*` | video codec decoders and stream analysis |
+| `CodecAudio.*`, `CodecAAC.cpp`, `CodecMPA.cpp`, `CodecAC3.cpp`, `CodecDTS.cpp`, `CodecXiph.cpp` | audio codec decoders and stream analysis |
+
+Source files are UTF-8 (without BOM) with CRLF line endings.
+
+## Status
+
+AVIMaster started in 2004 as a tool to inspect and repair AVI files. The code is published because parts
+of it may be useful to other developers, not as a polished product. Version 2.0.0 (2026) brought all
+parsers up to date and added the shared codec analysis; see "What's new in 2.0.0" above.

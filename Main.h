@@ -5,29 +5,24 @@
 
 // ------------------------------------------------------------------------------------------------
 
-#ifdef _CONSOLE
-int __cdecl _tmain( int argc, _TCHAR* argv[] );
-#endif
+class Settings;
 
 class CommandLine {
 public:
-	typedef std::vector<_tstring> WorkList;
+	typedef std::vector<std::string> WorkList;
 	enum class CLError { CL_OK, CL_MESSAGE, CL_USAGE };
 
-#if defined(_WIN32) || defined(_WIN64)
-	CommandLine( class Settings& Settings, win::LPTSTR lpCommandLine );
-#endif
-	CommandLine( class Settings& Settings, int argc, _TCHAR* argv[] );
+	CommandLine( Settings& Settings, const std::vector<std::string>& vArgs ); // vArgs[0] is the program
 
-	WorkList GetWorkList() const { return m_vWorkList; }
+	const WorkList& GetWorkList() const { return m_vWorkList; }
 	CLError GetError() const { return m_eCLError; }
-	_tstring GetMessage() const { return m_sMessage; }
+	const std::string& GetMessage() const { return m_sMessage; }
 protected:
-	void Parse( class Settings& settings, int argc, _TCHAR* argv[] );
+	void Parse( Settings& settings, const std::vector<std::string>& vArgs );
 
 	WorkList m_vWorkList;
 	CLError m_eCLError;
-	_tstring m_sMessage;
+	std::string m_sMessage;
 };
 
 extern std::string sProgramTitle;

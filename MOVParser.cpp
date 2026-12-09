@@ -13,11 +13,11 @@
 /*static*/ const WORD CMOVParser::m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) );
 
 // TODO Dass ich hier mit Return false aus den Read...Chunk() rausspringe, nur weil ich u.u. ein paar Bytes zu wenig/zu viel gelesen habe ist wohl falsch
-// Besser wäre nur bei fatalen Fehlern abzubrechen un sonst neu aufzusetzen
+// Besser wÃ¤re nur bei fatalen Fehlern abzubrechen un sonst neu aufzusetzen
 
-// TODO ReadSeekFwdDump müsste testen ddef->desc[nField].nVerbosity <= Settings.nVerbosity
+// TODO ReadSeekFwdDump mÃ¼sste testen ddef->desc[nField].nVerbosity <= Settings.nVerbosity
 
-CMOVParser::CMOVParser( class CIOService& ioservice) : CRIFFParser( ioservice )
+CMOVParser::CMOVParser( CIOService& ioservice ) : CRIFFParser( ioservice )
 {
 	SetParams( false, true );
 	m_bMP4 = false;
@@ -25,10 +25,15 @@ CMOVParser::CMOVParser( class CIOService& ioservice) : CRIFFParser( ioservice )
 
 bool CMOVParser::ReadFile(int hti)
 { 
-	if ( ReadChunk( hti, GetReadFileSize()) )
-		m_sSummary = (m_bMP4 ? _T("This is a Apple Quicktime MPEG-4 file.") : _T("This is a Apple Quicktime file.")); // TODO
+	const bool bOk = ReadChunk( hti, GetReadFileSize() );
+	if ( !bOk )
+		m_bTruncated = true;
+	FinishFile( hti );
+	if ( bOk )
+		m_sSummary = !ImageFileKind().empty() ? "This is " + ImageFileKind() + "."
+			: (m_bMP4 ? std::string( "This is a Apple Quicktime MPEG-4 file." ) : std::string( "This is a Apple Quicktime file." )); // TODO
 	else
-		m_sSummary = _T("This might not be a valid Apple Quicktime file.");
+		m_sSummary = "This might not be a valid Apple Quicktime file.";
 	return true; // all done
 }
 
@@ -38,67 +43,94 @@ FOURCC fcc;
 QWORD nQSize;
 DWORD nDSize;
 int htitmp;
-_tstring s;
+std::string s;
 	
 	while ( nParentSize >= 8 ) {
-		ASSERT( GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nDSize, fcc, hti ) )
 			return false;
+		DWORD nHeaderSize = 8;
 		nQSize = nDSize;
-		if ( nQSize == 0 )
+		if ( nQSize == 0 ) // atom extends to the end of the file
 			nQSize = nParentSize;
-		else if ( nQSize == 1 ) {
-			//ASSERT( false ); // size is in extended size field
-			if ( !ReadBytes( &nQSize, sizeof( nQSize ), hti ) )
+		else if ( nQSize == 1 ) { // size is in the 64-bit extended size field following the type
+			if ( nParentSize < 16 || !ReadBytes( &nQSize, sizeof( nQSize ), hti ) )
 				return false;
+			nQSize = FlipBytes<QWORD>( &nQSize ); // big endian like all other sizes
+			nHeaderSize = 16;
+		}
+		if ( nQSize < nHeaderSize ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Invalid Atom Size " + ToString( nQSize ) + " for " + FCCToString( fcc ) + "!" );
+			if ( nParentSize > nHeaderSize && !ReadSeekFwdDump( nParentSize - nHeaderSize, hti ) )
+				return false;
+			return true; // no way to resynchronize
 		}
 		if ( nQSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
+			m_bTruncated = true;
 			if ( !Settings.bForceChunkSize )
 				nQSize = nParentSize;
-			else 
+			else
 				nParentSize = nQSize;
 		}
 		nParentSize -= nQSize;
+		const QWORD nAtomPos = GetReadPos() - nHeaderSize;
+		RecordTopBox( nAtomPos, nHeaderSize, nQSize, fcc );
+		const QWORD nPayload = nQSize - nHeaderSize;
+		if ( nPayload > 0xffffffffULL && fcc != FCC('mdat') && fcc != FCC('free') && fcc != FCC('skip') && fcc != FCC('wide') ) {
+			// all other atom readers take 32-bit sizes
+			htitmp = OSNodeCreate( hti, nAtomPos, "Atom", FCCToString( fcc ), nQSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Atom too big to be parsed (> 4 GB)!" );
+			if ( !ReadSeekFwdDump( nPayload, htitmp ) )
+				return false;
+			continue;
+		}
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes (fragmented MP4 etc.), see MOVParserBoxes.cpp
+			m_bTopLevelBox = true;
+			const bool bBox = ReadIsoBox( hti, fcc, nAtomPos, nHeaderSize, (DWORD)nPayload );
+			m_bTopLevelBox = false;
+			if ( !bBox )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
-		case FCC('moov'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Movie"), fcc, nQSize );
-			if ( !ReadMoovChunk( htitmp, (DWORD)nQSize - 8 ) ) 
-				return false;
-			break; 
-		case FCC('mdat'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Movie Data"), fcc, nQSize );
-			if ( !ReadMdatChunk( htitmp, nQSize - 8 ) ) 
-				return false;
-			break; 
-		case FCC('ftyp'): // MP4
-			if ( !ReadFtypChunk( hti, (DWORD)nQSize - 8 ) ) 
-				return false;
-//			m_bMP4 = true; das stimmt nur, wenn der Major Brand nicht 'qt  ' ist.
-			break; 
-		case FCC('free'): // TODO diese 4 können auch in Subatoms vorkommen
-		case FCC('skip'): 
-		case FCC('pnot'): 
-		case FCC('wide'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom"), fcc, nQSize );
-			if ( nQSize > 8 && !ReadSeekFwdDump( (DWORD)nQSize - 8, htitmp ) )
+		case FCC('moov'):
+			htitmp = OSNodeCreate( hti, nAtomPos, "Movie", FCCToString( fcc ), nQSize );
+			if ( !ReadMoovChunk( htitmp, (DWORD)nPayload ) )
 				return false;
 			break;
-		case FCC('meta'): // TODO MP4 MPEG 7 Meta Data
-			if (!ReadMetaChunk(htitmp, (DWORD)nQSize - 8))
+		case FCC('mdat'):
+			htitmp = OSNodeCreate( hti, nAtomPos, "Movie Data", FCCToString( fcc ), nQSize );
+			if ( !ReadMdatChunk( htitmp, nPayload ) )
+				return false;
+			break;
+		case FCC('ftyp'): // MP4
+			if ( !ReadFtypChunk( hti, (DWORD)nPayload ) )
+				return false;
+//			m_bMP4 = true; das stimmt nur, wenn der Major Brand nicht 'qt  ' ist.
+			break;
+		case FCC('free'): // TODO diese 4 kÃ¶nnen auch in Subatoms vorkommen
+		case FCC('skip'):
+		case FCC('pnot'):
+		case FCC('wide'):
+			htitmp = OSNodeCreate( hti, nAtomPos, "Atom", FCCToString( fcc ), nQSize );
+			if ( nPayload > 0 && !ReadSeekFwdDump( nPayload, htitmp ) )
+				return false;
+			break;
+		case FCC('meta'): // MP4 / QuickTime Meta Data
+			if (!ReadMetaChunk(hti, (DWORD)nPayload))
 				return false;
 			break;
 		case FCC('xml '): // TODO MP4 MPEG 7 Meta Data
 		case FCC('bxml'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("MP4 MPEG-7 Atom"), fcc, nQSize );
-			if ( nQSize > 8 && !ReadSeekFwdDump( (DWORD)nQSize - 8, htitmp ) )
+			htitmp = OSNodeCreate( hti, nAtomPos, "MP4 MPEG-7 Atom", FCCToString( fcc ), nQSize );
+			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
 				return false;
 			break;
 		case FCC('pitm'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("ISO/IEC 14496-12 primary item"), fcc, nQSize );
-			if ( nQSize > 8 && !ReadSeekFwdDump( (DWORD)nQSize - 8, htitmp ) )
+			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 primary item", FCCToString( fcc ), nQSize );
+			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
 				return false;
 #if 0
    * 8+ bytes optional ISO/IEC 14496-12 primary item box
@@ -109,8 +141,8 @@ _tstring s;
 #endif
 			break;
 		case FCC('iinf'): // TODO ??? stimmt das???
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("ISO/IEC 14496-12 item information"), fcc, nQSize );
-			if ( nQSize > 8 && !ReadSeekFwdDump( (DWORD)nQSize - 8, htitmp ) )
+			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 item information", FCCToString( fcc ), nQSize );
+			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
 				return false;
 #if 0
    * 8+ bytes optional ISO/IEC 14496-12 item information box
@@ -129,8 +161,8 @@ _tstring s;
 #endif
 			break;
 		case FCC('ipro'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("ISO/IEC 14496-12 item protection"), fcc, nQSize );
-			if ( nQSize > 8 && !ReadSeekFwdDump( (DWORD)nQSize - 8, htitmp ) )
+			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 item protection", FCCToString( fcc ), nQSize );
+			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
 				return false;
 #if 0
    * 8+ bytes optional ISO/IEC 14496-12 item encryption box
@@ -173,26 +205,26 @@ _tstring s;
 		   break;
 		case FCC('ABCA'): // TODO 
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nQSize);
-			if (nQSize > 8 && !ReadSeekFwdDump(nQSize - 8, htitmp))
+			htitmp = OSNodeCreate(hti, nAtomPos, "??? Atom", FCCToString( fcc ), nQSize);
+			if (nPayload > 0 && !ReadSeekFwdDump(nPayload, htitmp))
 				return false;
 			break;
 		case FCC('udta'): // TODO ParseGeneric...
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom User Data"), fcc, nQSize );
-			if ( !ReadUdtaChunk( htitmp, (DWORD)nQSize - 8 ) ) 
+			htitmp = OSNodeCreate( hti, nAtomPos, "Atom User Data", FCCToString( fcc ), nQSize );
+			if ( !ReadUdtaChunk( htitmp, (DWORD)nPayload ) ) 
 				return false;
 			break; 
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nQSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
-			if ( nQSize > 8 && !ReadSeekFwdDump( nQSize - 8, htitmp ) )
+			htitmp = OSNodeCreate( hti, nAtomPos, "??? Atom", FCCToString( fcc ), nQSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			if ( nPayload > 0 && !ReadSeekFwdDump( nPayload, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -207,36 +239,48 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT( GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('mvhd'): 
 			if ( !ReadMvhdChunk( hti, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('trak'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Track"), fcc, nSize );
-			if ( !ReadTrakChunk( htitmp, nSize - 8 ) ) 
+		case FCC('trak'): { 
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Track", fcc, nSize );
+			BeginTrack();
+			const bool bTrak = ReadTrakChunk( htitmp, nSize - 8 );
+			EndTrack();
+			if ( !bTrak ) 
 				return false;
-			break; 
+			break; }
 		case FCC('udta'): // TODO ParseGeneric...
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("User Data"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "User Data", fcc, nSize );
 			if ( !ReadUdtaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
 		case FCC('mdra'): // TODO Movie Data Reference
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Movie Data reference"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Movie Data reference", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -261,7 +305,7 @@ int htitmp;
         -> 1 byte url c string end = byte value set to zero
 #endif
 		case FCC('cmov'): // TODO Compressed Movie 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Compressed Movie"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Compressed Movie", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -282,7 +326,7 @@ int htitmp;
         -> entire compressed movie 'moov' resource = hex dump
 #endif
 		case FCC('rmra'): // TODO QUICKTIME reference movie record
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Reference Movie Record"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Reference Movie Record", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -367,12 +411,12 @@ int htitmp;
            -> 2 bytes alternate/other = short integer track id value (none = 0)
 #endif
 		case FCC('clip'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Clipping"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Clipping", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		case FCC('ctab'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Color Table"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Color Table", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -384,23 +428,29 @@ int htitmp;
 			if (!ReadMetaChunk(hti, nSize - 8))
 				return false;
 			break;
-		case FCC('free'): // TODO 
+		case FCC('free'):
+		case FCC('skip'):
+		case FCC('wide'):
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Free Space", fcc, nSize );
+			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
+				return false;
+			break;
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize);
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -416,7 +466,7 @@ bool CMOVParser::ReadFtypChunk( int hti, DWORD nChunkSize )
        descriptions in the same style as the original Apple spec.
 #endif
 	static constexpr DDEFV ddefv1 = { // http://www.mp4ra.org/filetype.html
-		24, DDEFV::VDT_INFIX,
+		74, DDEFV::VDT_INFIX,
 		FCC('3g2a'), "3GPP2", DDEFV::DESC::VDTV_VALUE, 
 		FCC('3ge6'), "3GPP Release 6 extended-presentation Profile", DDEFV::DESC::VDTV_VALUE, 
 		FCC('3gg6'), "3GPP Release 6 General Profile", DDEFV::DESC::VDTV_VALUE, 
@@ -439,6 +489,63 @@ bool CMOVParser::ReadFtypChunk( int hti, DWORD nChunkSize )
 		FCC('qt  '), "Quicktime Movie", DDEFV::DESC::VDTV_VALUE,
 		FCC('sdv '), "SD Video", DDEFV::DESC::VDTV_VALUE,
 
+		FCC('iso3'), "ISO 14496-12 Base Media, version 3 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso4'), "ISO 14496-12 Base Media, version 4 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso5'), "ISO 14496-12 Base Media, version 5 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso6'), "ISO 14496-12 Base Media, version 6 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso7'), "ISO 14496-12 Base Media, version 7 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso8'), "ISO 14496-12 Base Media, version 8 features", DDEFV::DESC::VDTV_VALUE,
+		FCC('iso9'), "ISO 14496-12 Base Media, version 9 features", DDEFV::DESC::VDTV_VALUE,
+
+		// HEIF / MIAF / AVIF (ISO 23008-12, ISO 23000-22, AOM AVIF)
+		FCC('mif1'), "HEIF image items (structural brand)", DDEFV::DESC::VDTV_VALUE,
+		FCC('mif2'), "HEIF image items, 2nd edition features", DDEFV::DESC::VDTV_VALUE,
+		FCC('msf1'), "HEIF image sequence (structural brand)", DDEFV::DESC::VDTV_VALUE,
+		FCC('heic'), "HEIF image, HEVC Main/Main Still Picture", DDEFV::DESC::VDTV_VALUE,
+		FCC('heix'), "HEIF image, HEVC extended (RExt) profiles", DDEFV::DESC::VDTV_VALUE,
+		FCC('heim'), "HEIF image, L-HEVC multiview (MV-HEVC)", DDEFV::DESC::VDTV_VALUE,
+		FCC('heis'), "HEIF image, L-HEVC scalable (SHVC)", DDEFV::DESC::VDTV_VALUE,
+		FCC('hevc'), "HEIF image sequence, HEVC Main/Main Still Picture", DDEFV::DESC::VDTV_VALUE,
+		FCC('hevx'), "HEIF image sequence, HEVC extended (RExt) profiles", DDEFV::DESC::VDTV_VALUE,
+		FCC('hevm'), "HEIF image sequence, L-HEVC multiview (MV-HEVC)", DDEFV::DESC::VDTV_VALUE,
+		FCC('hevs'), "HEIF image sequence, L-HEVC scalable (SHVC)", DDEFV::DESC::VDTV_VALUE,
+		FCC('avci'), "HEIF image, AVC", DDEFV::DESC::VDTV_VALUE,
+		FCC('avcs'), "HEIF image sequence, AVC", DDEFV::DESC::VDTV_VALUE,
+		FCC('jpeg'), "HEIF image, JPEG", DDEFV::DESC::VDTV_VALUE,
+		FCC('jpgs'), "HEIF image sequence, JPEG", DDEFV::DESC::VDTV_VALUE,
+		FCC('vvic'), "HEIF image, VVC", DDEFV::DESC::VDTV_VALUE,
+		FCC('vvis'), "HEIF image sequence, VVC", DDEFV::DESC::VDTV_VALUE,
+		FCC('miaf'), "MIAF (Multi-Image Application Format)", DDEFV::DESC::VDTV_VALUE,
+		FCC('MiHB'), "MIAF HEVC Basic profile", DDEFV::DESC::VDTV_VALUE,
+		FCC('MiHA'), "MIAF HEVC Advanced profile", DDEFV::DESC::VDTV_VALUE,
+		FCC('MiHE'), "MIAF HEVC Extended profile", DDEFV::DESC::VDTV_VALUE,
+		FCC('MiPr'), "MIAF progressive rendering", DDEFV::DESC::VDTV_VALUE,
+		FCC('avif'), "AVIF image (AV1)", DDEFV::DESC::VDTV_VALUE,
+		FCC('avis'), "AVIF image sequence (AV1)", DDEFV::DESC::VDTV_VALUE,
+		FCC('avio'), "AVIF intra-only image sequence (AV1)", DDEFV::DESC::VDTV_VALUE,
+		FCC('MA1B'), "AVIF Baseline profile", DDEFV::DESC::VDTV_VALUE,
+		FCC('MA1A'), "AVIF Advanced profile", DDEFV::DESC::VDTV_VALUE,
+		FCC('av01'), "AV1 (AV1 Codec ISO Media File Format)", DDEFV::DESC::VDTV_VALUE,
+
+		// DASH / CMAF
+		FCC('dash'), "MPEG-DASH segments", DDEFV::DESC::VDTV_VALUE,
+		FCC('dsms'), "MPEG-DASH self-initializing media segment", DDEFV::DESC::VDTV_VALUE,
+		FCC('msdh'), "MPEG-DASH media segment", DDEFV::DESC::VDTV_VALUE,
+		FCC('msix'), "MPEG-DASH indexed media segment", DDEFV::DESC::VDTV_VALUE,
+		FCC('cmfc'), "CMAF track format", DDEFV::DESC::VDTV_VALUE,
+		FCC('cmf2'), "CMAF track format, 2nd edition", DDEFV::DESC::VDTV_VALUE,
+		FCC('cmfs'), "CMAF segment", DDEFV::DESC::VDTV_VALUE,
+		FCC('cmff'), "CMAF fragment", DDEFV::DESC::VDTV_VALUE,
+		FCC('cmfl'), "CMAF chunk", DDEFV::DESC::VDTV_VALUE,
+
+		// vendor brands
+		FCC('M4V '), "Apple iTunes video (M4V)", DDEFV::DESC::VDTV_VALUE,
+		FCC('M4VH'), "Apple TV video (M4V)", DDEFV::DESC::VDTV_VALUE,
+		FCC('M4VP'), "Apple iPhone video (M4V)", DDEFV::DESC::VDTV_VALUE,
+		FCC('F4V '), "Adobe Flash video (F4V)", DDEFV::DESC::VDTV_VALUE,
+		FCC('F4P '), "Adobe protected Flash video (F4P)", DDEFV::DESC::VDTV_VALUE,
+		FCC('crx '), "Canon Raw v3 (CR3)", DDEFV::DESC::VDTV_VALUE,
+
 		// not official?
 		FCC('mmp4'), "3G Mobile MP4", DDEFV::DESC::VDTV_VALUE,
 		FCC('M4A '), "Apple AAC audio w/ iTunes info", DDEFV::DESC::VDTV_VALUE,
@@ -454,19 +561,20 @@ bool CMOVParser::ReadFtypChunk( int hti, DWORD nChunkSize )
 		DDEF::DESC::DT_LOOP, 0, 2, "CompatibleBrands", nullptr, nullptr, 
 		DDEF::DESC::DT_FCC, 0, 2, "CompatibleBrand", &ddefv1, nullptr, 
 	};
-	FOURCC fcc;
+	FOURCC fcc = 0;
 	ddef.desc[0].pStoreValue = &fcc;
 	bool bRet = (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 	m_bMP4 = (fcc != FCC('qt  '));
+	m_fccMajorBrand = fcc;
 	return bRet;
 }
 
 bool CMOVParser::ReadMvhdChunk( int hti, DWORD nChunkSize )
 {
+	PeekAtom( FCC('mvhd'), nChunkSize );
 	BYTE nVersion;
 	if ( !PeekVersion( nVersion ) )
 		return false;
-	ASSERT( GetReadPos() == GetReadTotalBytes() );
 	if ( nVersion == 0 ) {
 		static constexpr DDEF ddef = {
 			17, "Movie Header", "'mvhd'", 100, 100,
@@ -512,7 +620,7 @@ bool CMOVParser::ReadMvhdChunk( int hti, DWORD nChunkSize )
 		};
 		return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 	} else {
-		TRACE3( _T("%s (%s): Unexpected Version %u.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), nVersion );
+		TRACE3( "%s (%s): Unexpected Version %u.\n", __FUNCTION__, m_sIFilename.c_str(), nVersion );
 		return ReadSeekFwdDump( nChunkSize, hti );
 	}
 }
@@ -538,12 +646,11 @@ bool CMOVParser::ReadMdatChunk( int hti, QWORD nParentSize )
 		if ( nQSize == 0 )
 			nQSize = nParentSize;
 		else if ( nQSize == 1 ) {
-			ASSERT( false ); // size is in extended size field
 			if ( !ReadBytes( &nQSize, sizeof( nQSize ), hti ) )
 				return false;
 		}
 		if ( nQSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nQSize = nParentSize;
 			else 
@@ -552,17 +659,16 @@ bool CMOVParser::ReadMdatChunk( int hti, QWORD nParentSize )
 		nParentSize -= nQSize;
 		switch ( fcc ) {
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			ASSERT( false );
 			// fall through...
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom"), fcc, nQSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Atom", fcc, nQSize );
 			if ( nQSize > 8 && !ReadSeekFwdDump( nQSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -577,22 +683,31 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('udta'): // TODO ParseGeneric...
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("User Data"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "User Data", fcc, nSize );
 			if ( !ReadUdtaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
@@ -601,7 +716,7 @@ int htitmp;
 				return false;
 			break; 
 		case FCC('mdia'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Media"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Media", fcc, nSize );
 			if ( !ReadMdiaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
@@ -626,12 +741,12 @@ int htitmp;
 
 #endif
 		case FCC('tref'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Track Reference"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Track Reference", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break; 
 		case FCC('tapt'):
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("Track Aperture Mode Dimensions Atom"), fcc, nSize);
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "Track Aperture Mode Dimensions Atom", fcc, nSize);
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
 				return false;
 			break;
@@ -650,27 +765,31 @@ int htitmp;
           -> QUICKTIME atom types are non-primary source (used in other track) = 'ssrc'
            -> 4+ bytes Track IDs = long integer track numbers (Disabled Track ID = 0)
 #endif
+		case FCC('meta'): // track meta box (e.g. HEIF image sequences, Final Cut Pro 'mdta' metadata)
+			if ( !ReadMetaChunk( hti, nSize - 8 ) )
+				return false;
+			break;
 		case FCC('imap'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Input Map"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input Map", fcc, nSize );
 			if ( !ReadImapChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize);
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -684,26 +803,35 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT( GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('mdhd'): 
 			if ( !ReadMdhdChunk( hti, nSize - 8 ) ) 
 				return false;
 			break; 
 		case FCC('minf'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Media Info"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Media Info", fcc, nSize );
 			if ( !ReadMinfChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
@@ -712,28 +840,28 @@ int htitmp;
 				return false;
 			break; 
 		case FCC('udta'): // TODO ParseGeneric...
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("User Data"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "User Data", fcc, nSize );
 			if ( !ReadUdtaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
 		case FCC('elng'): // TODO 
 			//ASSERT( false );
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize);
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -747,22 +875,31 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('stbl'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample Table"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Sample Table", fcc, nSize );
 			if ( !ReadStblChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
@@ -783,45 +920,43 @@ int htitmp;
 				return false;
 			break; 
 		case FCC('hmhd'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Hint Media Header"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Hint Media Header", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		case FCC('gmhd'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Base Media Information Header"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Base Media Information Header", fcc, nSize );
 			if ( !ReadGmhdChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
 		case FCC('gmin'): // Das ist dokumentiert als Subelement von minf, kommt aber (auch?) als Subelement von gmhd vor
 			if ( !ReadGminChunk( hti, nSize - 8 ) ) 
 				return false;
-			ASSERT( false ); // kommt das überhaupt vor???
 			break;
 		case FCC('code'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) ) // TODO
 				return false;
 			break;
 		case FCC('nmhd'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("MP4 Null Media Header"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "MP4 Null Media Header", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			m_bMP4 = true;
 			break;
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			ASSERT( false );
-			// fall through...
+			[[fallthrough]];
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -835,92 +970,50 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
-		case FCC('stsd'): 
-			if ( !ReadStsdChunk( hti, nSize - 8 ) ) 
-				return false;
-			break; 
-		case FCC('stts'): // TODO http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_5.html#//apple_ref/doc/uid/TP40000939-CH204-BBCJEIIA 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample Time To Sample Duration"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('stss'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Key Frames (Sync Samples)"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('stsc'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample To Chunk"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('stsz'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample Size"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('stco'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample Chunk Offset"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('stsh'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Sample Shadow Sync"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('ctts'): // Composition Time to Samples, http://www.koders.com/c/fid03BE1609322A74DDDE1E39825A2E452ACA218795.aspx
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Composition Time To Samples"), fcc, nSize ); 
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-
-		case FCC('stps'): // MP4???
-		case FCC('sdtp'): 
-		case FCC('cslg'): // ??? unknown
-		case FCC('co64'): 
-		case FCC('sgpd'): // Sample Group Description atom
-		case FCC('sbgp'): // Sample-to-group atom
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom"), fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('free'): // TODO diese 4 können auch in Subatoms vorkommen
+		// stsd, stts, ctts, cslg, stss, stps, stsc, stsz, stz2, stco, co64, stsh, sdtp, sbgp, sgpd, subs, saiz, saio, senc, uuid:
+		// decoded by ReadIsoBox() above
+		case FCC('free'): // TODO diese 4 kÃ¶nnen auch in Subatoms vorkommen
 		case FCC('skip'): 
 		case FCC('pnot'): 
 		case FCC('wide'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Atom", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			ASSERT( false );
-			// fall through...
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, _T("Unexpected Token!") ); // RODO ERROR, wenn sicher, dass ich alle behandle
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" ); // RODO ERROR, wenn sicher, dass ich alle behandle
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -983,8 +1076,8 @@ int htitmp;
 #endif
 }
 
-bool CMOVParser::ReadStsdChunk( int hti, DWORD nChunkSize )
-{ // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_5.html#//apple_ref/doc/uid/TP40000939-CH204-BBCJEIIA
+// Sample Description 'stsd': decoded by CMOVParser::Box_stsd() in MOVParserBoxes.cpp, the layout for reference:
+// http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_5.html#//apple_ref/doc/uid/TP40000939-CH204-BBCJEIIA
 #if 0
                * 8+ bytes sample (frame encoding) description box
                    = long unsigned offset + long ASCII text string 'stsd'
@@ -1236,22 +1329,6 @@ bool CMOVParser::ReadStsdChunk( int hti, DWORD nChunkSize )
                     -> huffman table = hex dump
 
 #endif
-	static constexpr DDEF ddef = {
-		9, "Sample Description", "'stsd'", 8, 0,
-		DDEF::DESC::DT_BYTE, 0, 3, "Version", nullptr, nullptr,
-		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags", nullptr, nullptr, // Reserved 0
-		DDEF::DESC::DT_DWORD, 0, 3, "NumberOfEntries", nullptr, nullptr,
-
-		DDEF::DESC::DT_NODELOOP, -1, 3, "Descriptions", nullptr, nullptr, 
-		DDEF::DESC::DT_DWORD, 0, 3, "Size", nullptr, nullptr, 
-		DDEF::DESC::DT_FCC, 0, 3, "DataFormat", nullptr, nullptr, 
-		DDEF::DESC::DT_BYTES, 6, 3, "Reserved", nullptr, nullptr, // Reserved 0
-		DDEF::DESC::DT_WORD, 0, 3, "DataReferenceIndex", nullptr, nullptr, 
-//		DDEF::DESC::DT_BYTES, -4, 3, "Additional Data", nullptr, nullptr, // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap3/chapter_4_section_1.html#//apple_ref/doc/uid/TP40000939-CH205-BBCCBGDG
-		DDEF::DESC::DT_BYTES_ADJUSTSIZE, -4, 3, "AdditionalData", nullptr, nullptr, // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap3/chapter_4_section_1.html#//apple_ref/doc/uid/TP40000939-CH205-BBCCBGDG
-	};
-	return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
-}
 
 bool CMOVParser::ReadTkhdChunk( int hti, DWORD nChunkSize )
 { // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_3.html#//apple_ref/doc/uid/TP40000939-CH204-25550
@@ -1265,6 +1342,15 @@ bool CMOVParser::ReadTkhdChunk( int hti, DWORD nChunkSize )
 	BYTE nVersion;
 	if ( !PeekVersion( nVersion ) )
 		return false;
+	PeekAtom( FCC('tkhd'), nChunkSize );
+	if ( nChunkSize >= 24 ) { // remember the track ID for 'tenc'
+		BYTE peek[24];
+		if ( !ReadBytes( peek, sizeof( peek ), hti, false ) || !ReadSeek( -(int)sizeof( peek ), false ) )
+			return false;
+		DWORD nTrackID;
+		memcpy( &nTrackID, peek + (nVersion == 1 ? 20 : 12), sizeof( nTrackID ) );
+		m_nCurrentTrackID = FlipBytes<DWORD>( &nTrackID );
+	}
 	if ( nVersion == 0 ) {
 		static constexpr DDEF ddef = {
 			15, "Track Header", "'tkhd'", 84, 84,
@@ -1306,7 +1392,7 @@ bool CMOVParser::ReadTkhdChunk( int hti, DWORD nChunkSize )
 		};
 		return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 	} else {
-		TRACE3( _T("%s (%s): Unexpected Version %u.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), nVersion );
+		TRACE3( "%s (%s): Unexpected Version %u.\n", __FUNCTION__, m_sIFilename.c_str(), nVersion );
 		return ReadSeekFwdDump( nChunkSize, hti );
 	}
 }
@@ -1342,46 +1428,55 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('  in'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Input"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		case FCC('  ty'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Input Type"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input Type", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		case FCC('obid'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("obid???"), fcc, nSize ); // TODO
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "obid???", fcc, nSize ); // TODO
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -1419,6 +1514,7 @@ bool CMOVParser::ReadEdtsChunk( int hti, DWORD nChunkSize )
 
            -> 4 bytes decimal playback speed = long fixed point rate (normal = 1.0)
 #endif
+	PeekAtom( FCC('edts'), nChunkSize );
 	return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 }
 
@@ -1439,6 +1535,7 @@ bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 		9, "Norwegian", DDEFV::DESC::VDTV_VALUE,
 		// ...
 	};
+	PeekAtom( FCC('mdhd'), nChunkSize );
 	BYTE nVersion;
 	if ( !PeekVersion( nVersion ) )
 		return false;
@@ -1481,7 +1578,7 @@ bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 		};
 		return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 	} else {
-		TRACE3( _T("%s (%s): Unexpected Version %u.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), nVersion );
+		TRACE3( "%s (%s): Unexpected Version %u.\n", __FUNCTION__, m_sIFilename.c_str(), nVersion );
 		return ReadSeekFwdDump( nChunkSize, hti );
 	}
 }
@@ -1570,45 +1667,50 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch ( fcc ) {
 		case FCC('gmin'): // TODO ParseGeneric...
 			if ( !ReadGminChunk( hti, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('tmcd'): // TODO Timecode, enthält tcmi
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) ) // TODO
-				return false;
-			break;
-		case FCC('text'): // TODO 
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
+		case FCC('tmcd'): // timecode media information ('tcmi')
+		case FCC('text'): // text media information (matrix)
+		case FCC('gpmd'): // GoPro metadata media information
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
-			TRACE3( _T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
+			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		}
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -1621,32 +1723,60 @@ bool CMOVParser::ReadMetaChunk(int hti, DWORD nParentSize)
 	DWORD nSize;
 	int htitmp;
 	
-	static constexpr DDEF ddef = {
-		2, "Meta", "'meta'", 4, 0,
-		DDEF::DESC::DT_BYTE, 0, 3, "Version (0)", nullptr, nullptr,
-		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags (0)", nullptr, nullptr,
-	};
-	if (Dump(hti, 8, 4 + 8, &ddef) != 4)
-		return false;
-
-	nParentSize -= 4;
-	hti++; // TODO!!!
+	// ISO 14496-12 'meta' is a full box (version/flags before the children), the QuickTime 'meta' atom
+	// is a plain container whose first child ('hdlr') starts right away.
+	bool bFullBox = true;
+	BYTE peek[8];
+	if (nParentSize >= 8) {
+		if (!ReadBytes(peek, sizeof(peek), hti, false) || !ReadSeek(-(int)sizeof(peek), false))
+			return false;
+		bFullBox = !(peek[4] == 'h' && peek[5] == 'd' && peek[6] == 'l' && peek[7] == 'r');
+	}
+	hti = OSNodeCreate(hti, GetReadPos() - 8, bFullBox ? "Meta" : "Meta (QuickTime)", FCC('meta'), nParentSize + 8);
+	if (bFullBox && nParentSize >= 4) {
+		static constexpr DDEF ddef = {
+			2, nullptr, nullptr, 4, 0,
+			DDEF::DESC::DT_BYTE, 0, 3, "Version (0)", nullptr, nullptr,
+			DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags (0)", nullptr, nullptr,
+		};
+		if (Dump(hti, 8, 4 + 8, &ddef) != 4)
+			return false;
+		nParentSize -= 4;
+	}
+	const int htiMeta = hti;
+	m_vMetaKeys.clear(); // 'keys' belong to this meta box
+	HeifBegin();
 	while (nParentSize >= 8) {
-		ASSERT(GetReadPos() == GetReadTotalBytes());
 		if (GetReadTotalBytes() >= GetReadFileSize())
 			return false;
 		if (!ReadSizeType(nSize, fcc, hti))
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if (nSize > nParentSize) {
-			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!"));
+			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!");
 			if (!Settings.bForceChunkSize)
 				nSize = nParentSize;
 			else
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
+		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
 		switch (fcc) {
-		case FCC('hdlr'): 
+		case FCC('hdlr'):
+			if ( nSize >= 20 ) {
+				BYTE h[12];
+				if ( !ReadBytes( h, sizeof( h ), hti, false ) || !ReadSeek( -(int)sizeof( h ), false ) )
+					return false;
+				memcpy( &m_Heif.fccHandler, h + 8, sizeof( FOURCC ) );
+			}
 			if (!ReadMetaHdlrChunk(hti, nSize - 8))
 				return false;
 			break;
@@ -1654,30 +1784,34 @@ bool CMOVParser::ReadMetaChunk(int hti, DWORD nParentSize)
 			if (!ReadMetaIlstChunk(hti, nSize - 8))
 				return false;
 			break;
-		case FCC('keys'): // TODO 
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("Keys Atom"), fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp)) // TODO
+		case FCC('dinf'): { // HEIF: data references of the items
+			const size_t nTrack = m_nCurTrack; // not the track's data references
+			m_nCurTrack = (size_t)-1;
+			const bool bDinf = ReadDinfChunk( hti, nSize - 8 );
+			m_nCurTrack = nTrack;
+			if ( !bDinf )
 				return false;
-			break;
-		case FCC('free'): // TODO 
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("Free Atom"), fcc, nSize);
+			break; }
+		case FCC('free'): // TODO
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "Free Atom", fcc, nSize);
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp)) // TODO
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("??? Atom"), fcc, nSize);
-			OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!"));
-			TRACE3(_T("%s (%s): Unexpected FCC %s.\n"), _T(__FUNCTION__), m_sIFilename.c_str(), FCCToString(fcc).c_str());
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
+			OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!");
+			TRACE3("%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString(fcc).c_str());
 			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
 				return false;
 			break;
 		}
 	}
 	if (nParentSize > 0) {
-		hti = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!"));
+		hti = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!");
 		if (!Settings.bForceChunkSize && !ReadSeekFwdDump(nParentSize, hti))
 			return false;
 	}
+	HeifFinish( htiMeta );
 	return true;
 }
 bool CMOVParser::ReadMetaHdlrChunk(int hti, DWORD nChunkSize)
@@ -1693,9 +1827,17 @@ bool CMOVParser::ReadMetaHdlrChunk(int hti, DWORD nChunkSize)
 		DDEF::DESC::DT_FCC, DDEF::DESC::DTL_HEX, 3, "Reserved3 (0)", nullptr, nullptr,
 		DDEF::DESC::DT_UTF8STRING_LENGTHINBYTES, 0, 3, "Name", nullptr, nullptr,
 	};
-#if 0
-#endif
-	return (Dump(hti, 8, nChunkSize + 8, &ddef) == nChunkSize);
+	static constexpr DDEF ddefNoName = { // the name (at least its terminating zero) is missing in some writers
+		7, "Meta Handler", "'hdlr'", 24, 24,
+		DDEF::DESC::DT_BYTE, 0, 3, "Version (0)", nullptr, nullptr,
+		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags (0)", nullptr, nullptr,
+		DDEF::DESC::DT_FCC, 0, 3, "Predefined/QT type (0)", nullptr, nullptr,
+		DDEF::DESC::DT_FCC, 0, 3, "Type", nullptr, nullptr,
+		DDEF::DESC::DT_FCC, DDEF::DESC::DTL_HEX, 3, "Reserved1/QT manufacturer (0)", nullptr, nullptr,
+		DDEF::DESC::DT_FCC, DDEF::DESC::DTL_HEX, 3, "Reserved2 (0)", nullptr, nullptr,
+		DDEF::DESC::DT_FCC, DDEF::DESC::DTL_HEX, 3, "Reserved3 (0)", nullptr, nullptr,
+	};
+	return (Dump(hti, 8, nChunkSize + 8, nChunkSize == 24 ? &ddefNoName : &ddef) == nChunkSize);
 }
 bool CMOVParser::ReadMetaIlstChunk(int hti, DWORD nParentSize)
 {
@@ -1704,50 +1846,35 @@ bool CMOVParser::ReadMetaIlstChunk(int hti, DWORD nParentSize)
 	int htitmp;
 
 	while (nParentSize >= 8) {
-		ASSERT(GetReadPos() == GetReadTotalBytes());
 		if (GetReadTotalBytes() >= GetReadFileSize())
 			return false;
 		if (!ReadSizeType(nSize, fcc, hti))
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if (nSize > nParentSize) {
-			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!"));
+			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!");
 			if (!Settings.bForceChunkSize)
 				nSize = nParentSize;
 			else
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
-		switch (fcc) {
-		default:
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("Item Atom"), fcc, nSize);
-			if (!ReadSizeType(nSize, fcc, hti))
-				return false;
-			if (fcc != FCC('data') || nSize > 0x7000) { // TODO nSize Problem der Scanner unten hat dann eine Len < 0 und bricht ab...
-				if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
-					return false;
-				continue;
-			}
-			/*static*/ const DDEF ddef = {
-				5, "Data", "'data'", 9, 0,
-				DDEF::DESC::DT_BYTE, DDEF::DESC::DTL_HEX, 3, "Type type (0)", nullptr, nullptr,
-				DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Type type (0)", nullptr, nullptr,
-				DDEF::DESC::DT_WORD, DDEF::DESC::DTL_HEX, 3, "Locale country", nullptr, nullptr,
-				DDEF::DESC::DT_WORD, DDEF::DESC::DTL_HEX, 3, "Locale language", nullptr, nullptr,
-				DDEF::DESC::DT_BYTES, nSize - 8, 3, "Content", nullptr, nullptr, // TODO Achtung Problem siehe oben wenn > 0x8000
-			};
-			if(Dump(htitmp, 8, nSize, &ddef) != nSize)
-				return false;
-		}
+		// Item atom (iTunes: e.g. 'Â©nam', QuickTime 'mdta': 1-based index into 'keys') with 'data' (and
+		// for freeform '----' items 'mean' and 'name') child atoms, see MOVParserBoxes.cpp
+		htitmp = OSNodeCreate(hti, GetReadPos() - 8, IlstItemName(fcc), FccText(fcc), nSize);
+		if (!ReadIlstItem(htitmp, fcc, nSize - 8))
+			return false;
 	}
 	if (nParentSize > 0) {
-		hti = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!"));
+		hti = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!");
 		if (!Settings.bForceChunkSize && !ReadSeekFwdDump(nParentSize, hti))
 			return false;
 	}
 	return true;
-
-
-
 }
 
 bool CMOVParser::ReadGminChunk( int hti, DWORD nChunkSize )
@@ -1798,6 +1925,7 @@ bool CMOVParser::ReadDinfChunk( int hti, DWORD nChunkSize )
 		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags", &ddefv1, nullptr, 
 		DDEF::DESC::DT_BYTES_ADJUSTSIZE, -4, 3, "Data", nullptr, nullptr, 
 	};
+	PeekAtom( FCC('dinf'), nChunkSize );
 	return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
 #if 0
             * 8+ bytes data (locator) information box
@@ -1851,96 +1979,124 @@ bool CMOVParser::ReadDinfChunk( int hti, DWORD nChunkSize )
 
 bool CMOVParser::ReadIodsChunk( int hti, DWORD nChunkSize )
 { 
-	hti = OSNodeCreate( hti, GetReadPos() - 8, _T("MP4 Initial Object Descriptor"), FCC('iods'), nChunkSize );
+	hti = OSNodeCreate( hti, GetReadPos() - 8, "MP4 Initial Object Descriptor", FCC('iods'), nChunkSize );
 	BYTE b;
 	TRIPLE flags;
 	WORD w;
 	DWORD d;
+	DWORD nRemain = nChunkSize; // bytes of the atom not yet consumed, the descriptor lengths are not trusted
+	int len = 0;
+	if ( nRemain < 5 )
+		goto trunc;
+	nRemain -= 5;
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("Version: ") + ToString( b ) ); // == 0x00
-	ASSERT( b == 0x00 );
+	OSNodeCreateValue( hti, "Version: " + ToString( b ) ); // == 0x00
+	if ( b != 0x00 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Version should be 0" );
 	if ( !ReadBytes( &flags, 3, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("Flags: 0x") + ToHexString( flags[0] ) + ToHexString( flags[1] ) + ToHexString( flags[2] ) ); // == 0x000000
+	OSNodeCreateValue( hti, "Flags: 0x" + ToHexString( flags[0] ) + ToHexString( flags[1] ) + ToHexString( flags[2] ) ); // == 0x000000
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("IOD Type: 0x") + ToHexString( b ) ); // == 0x10
-	ASSERT( b == 0x10 );
-r1:	if ( !ReadBytes( &b, 1, hti ) )
+	OSNodeCreateValue( hti, "IOD Type: 0x" + ToHexString( b ) ); // == 0x10
+	if ( b != 0x10 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "IOD Type should be 0x10" );
+r1:	if ( nRemain < 1 )
+		goto trunc;
+	--nRemain;
+	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
 	if ( b >= 0x80 ) {
 		if ( b == 0x80 )
-			OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (Start)") ); 
+			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Start)" ); 
 		else if ( b == 0xfe )
-			OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (End)") ); 
+			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (End)" ); 
 		else
-			OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (Unknown)") ); 
+			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Unknown)" ); 
 		goto r1; // max 3 mal
 	}
-	BYTE len = b;
-	OSNodeCreateValue( hti, _T("DescriptorTypeLength: ") + ToString( len ) );
-	ASSERT( len >= 7 );
+	len = b;
+	OSNodeCreateValue( hti, "DescriptorTypeLength: " + ToString( len ) );
+	if ( len < 7 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "DescriptorTypeLength should be >= 7" );
+	if ( nRemain < 7 )
+		goto trunc;
+	nRemain -= 7;
 	if ( !ReadBytes( &w, 2, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("OD ID: ") + ToString( FlipBytes( &w ) ) );
+	OSNodeCreateValue( hti, "OD ID: " + ToString( FlipBytes( &w ) ) );
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("ODProfileLevel: ") + ToString( b ) );
+	OSNodeCreateValue( hti, "ODProfileLevel: " + ToString( b ) );
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("SceneProfileLevel: ") + ToString( b ) );
+	OSNodeCreateValue( hti, "SceneProfileLevel: " + ToString( b ) );
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("AudioProfileLevel: ") + ToString( b ) );
+	OSNodeCreateValue( hti, "AudioProfileLevel: " + ToString( b ) );
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("VideoProfileLevel: ") + ToString( b ) );
+	OSNodeCreateValue( hti, "VideoProfileLevel: " + ToString( b ) );
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, _T("GraphicsProfileLevel: ") + ToString( b ) );
+	OSNodeCreateValue( hti, "GraphicsProfileLevel: " + ToString( b ) );
 	len -= 7;
 	while ( len >= 2 ) {
+		if ( nRemain < 2 )
+			goto trunc;
+		--nRemain;
 		if ( !ReadBytes( &b, 1, hti ) )
 			return false;
 		len--;
-		OSNodeCreateValue( hti, _T("ES ID IncludedDescriptorTypeTag: 0x") + ToHexString( b ) ); // == 0x0e
-		ASSERT( b == 0x0e );
-r2:		if ( !ReadBytes( &b, 1, hti ) )
+		OSNodeCreateValue( hti, "ES ID IncludedDescriptorTypeTag: 0x" + ToHexString( b ) ); // == 0x0e
+		if ( b != 0x0e )
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "ES ID IncludedDescriptorTypeTag should be 0x0e" );
+r2:		if ( nRemain < 1 )
+			goto trunc;
+		--nRemain;
+		if ( !ReadBytes( &b, 1, hti ) )
 			return false;
 		len--;
 		if ( b >= 0x80 ) {
 			if ( b == 0x80 )
-				OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (Start)") ); 
+				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Start)" ); 
 			else if ( b == 0xfe )
-				OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (End)") ); 
+				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (End)" ); 
 			else
-				OSNodeCreateValue( hti, _T("extended descriptor type: 0x") + ToHexString( b ) + _T(" (Unknown)") ); 
+				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Unknown)" ); 
 			goto r2; // max 3 mal
 		}
 		BYTE len2 = b;
-		OSNodeCreateValue( hti, _T("DescriptorTypeLength: ") + ToString( len2 ) );
-		ASSERT( len2 == 4 );
+		OSNodeCreateValue( hti, "DescriptorTypeLength: " + ToString( len2 ) );
+		if ( len2 > nRemain )
+			goto trunc;
+		nRemain -= len2;
 		if ( len2 == 4 ) {
 			if ( !ReadBytes( &d, 4, hti ) )
 				return false;
 			len -= 4;
-			OSNodeCreateValue( hti, _T("TrackID: 0x") + ToHexString( FlipBytes( &d ) ) );
+			OSNodeCreateValue( hti, "TrackID: 0x" + ToHexString( FlipBytes( &d ) ) );
 		} else {
-			int htitmp = OSNodeCreateValue( hti, _T("TrackID: ") );
+			int htitmp = OSNodeCreateValue( hti, "TrackID: " );
 			if ( !ReadSeekFwdDump( len2, htitmp ) )
 				return false;
 			len -= len2;
 		}
 	}
-	ASSERT( len == 0 );
-	if ( len > 0 && !ReadSeekFwdDump( len, hti ) )
+	if ( len != 0 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Descriptor Length mismatch (" + ToString( len ) + " Bytes left)" );
+	goto skip;
+trunc:
+	OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Descriptor exceeds Atom Size!" );
+skip:
+	if ( nRemain > 0 && !ReadSeekFwdDump( nRemain, hti ) ) // rest of the atom
 		return false;
 	return true;
 #if 0
 //	return ReadSeekFwdDump( nChunkSize, hti );
 	
-	// TODO das hier stimmt noch nicht, würd ich sagen
+	// TODO das hier stimmt noch nicht, wÃ¼rd ich sagen
 	// http://www.geocities.com/xhelmboyx/quicktime/formats/mp4-layout.txt
 	// http://svn.opentom.org/cgi-bin/viewcvs.cgi/trunk/21c3-video/cutting_tagging/tools/mpeg4ip-1.2/lib/mp4/iods.c?rev=664
 	static constexpr DDEFV ddefv1 = {
@@ -1996,6 +2152,19 @@ bool CMOVParser::ReadHdlrChunk( int hti, DWORD nChunkSize )
 		FCC('mjsm'), "MPEG-J", DDEFV::DESC::VDTV_VALUE,
 		FCC('tmcd'), "Timecode Media Handler", DDEFV::DESC::VDTV_VALUE,
   	};
+	// remember the media handler ('vide', 'soun', ...) for the sample descriptions of this track,
+	// QuickTime data handlers ('dhlr', in 'minf') don't count
+	PeekAtom( FCC('hdlr'), nChunkSize );
+	if ( nChunkSize >= 12 ) {
+		BYTE peek[12];
+		if ( !ReadBytes( peek, sizeof( peek ), hti, false ) || !ReadSeek( -(int)sizeof( peek ), false ) )
+			return false;
+		FOURCC fccType, fccSubtype;
+		memcpy( &fccType, peek + 4, sizeof( fccType ) );
+		memcpy( &fccSubtype, peek + 8, sizeof( fccSubtype ) );
+		if ( fccType != FCC('dhlr') )
+			m_fccHandler = fccSubtype;
+	}
 	if ( m_bMP4 ) {
 		static constexpr DDEF ddef = {
 			8, "Handler Reference", "'hdlr'", 25, 0,
@@ -2047,20 +2216,29 @@ DWORD nSize;
 int htitmp;
 
 	while ( nParentSize >= 8 ) {
-		ASSERT(GetReadPos() == GetReadTotalBytes() );
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
 			return false;
+		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
+			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
+				return false;
+			break;
+		}
 		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Token Size greater Chunk Size!") );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize )
 				nSize = nParentSize;
 			else 
 				nParentSize = nSize;
 		}
 		nParentSize -= nSize;
-		if ( (fcc & 0x000000ff) == 0xa9 ) { // TODO wird nicht angezeigt ©
+		if ( IsUdtaIsoBox( fcc ) ) { // ISO 14496-12 / 3GPP / Nero user data boxes, see MOVParserBoxes.cpp
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
+				return false;
+			continue;
+		}
+		if ( (fcc & 0x000000ff) == 0xa9 ) { // TODO wird nicht angezeigt Â©
 			static constexpr DDEF ddef = {
 				4, nullptr, nullptr, 4, 0,
 				DDEF::DESC::DT_LOOP, 0, 3, "Texts", nullptr, nullptr, // Anzahl der Loops implizit, funktioniert das?
@@ -2068,7 +2246,7 @@ int htitmp;
 				DDEF::DESC::DT_WORD, 0, 3, "Language", nullptr, nullptr, // TODO
 				DDEF::DESC::DT_MBCSSTRING, -2, 3, "Text", nullptr, nullptr, 
 			};
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Text International"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Text International", fcc, nSize );
 			if ( Dump( htitmp, 8, nSize, &ddef ) != nSize - 8 )
 				return false;
 		} else switch ( fcc ) {
@@ -2077,13 +2255,13 @@ int htitmp;
  Name of object.
  
 'ptv '
- Print to video. Display movie in full screen mode. This atom contains a 16-byte structure, described in “Print to Video (Full Screen Mode)”.
+ Print to video. Display movie in full screen mode. This atom contains a 16-byte structure, described in â€œPrint to Video (Full Screen Mode)â€.
  
 'hnti'
- Hint info atom. Data used for real-time streaming of a movie or a track. For more information, see “Movie Hint Info Atom” and “Hint Track User Data Atom”.
+ Hint info atom. Data used for real-time streaming of a movie or a track. For more information, see â€œMovie Hint Info Atomâ€ and â€œHint Track User Data Atomâ€.
  
 'hinf'
- Hint track information. Statistical data for real-time streaming of a particular track. For more information, see “Hint Track User Data Atom”.
+ Hint track information. Statistical data for real-time streaming of a particular track. For more information, see â€œHint Track User Data Atomâ€.
 
 #endif
 		case FCC('WLOC'): {
@@ -2124,12 +2302,12 @@ int htitmp;
 				return false;
 			break;
 		case FCC('Xtra'): // Microsoft mp4 Tags
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, _T("MP4 Microsoft Extra Tag Data"), fcc, (DWORD)nSize);
+			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "MP4 Microsoft Extra Tag Data", fcc, (DWORD)nSize);
 			if (nSize > 8 && !ReadSeekFwdDump((DWORD)nSize - 8, htitmp))
 				return false;
 			break; 
 		case FCC('ptv '): // TODO "Print to Video" == Fullscreen
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Print To Video"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Print To Video", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -2151,14 +2329,13 @@ An 8-bit boolean whose value is normally 1, indicating that the movie should pla
 
 #endif
 		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			ASSERT( false );
-			// fall through...
+			[[fallthrough]];
 		case FCC('name'):
 		case FCC('hnti'):
 		case FCC('hinf'):
 			// weiters kommt vor: 'ndrm', 'VERS' + 4 Bytes, ...
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, _T("Atom"), fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Atom", fcc, nSize );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
@@ -2170,7 +2347,7 @@ An 8-bit boolean whose value is normally 1, indicating that the movie should pla
 		nParentSize -= 4;
 	}
 	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, _T("Chunk Size mismatch!") );
+		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
 			return false;
 	}
@@ -2489,7 +2666,7 @@ An 8-bit boolean whose value is normally 1, indicating that the movie should pla
 {
 	FOURCC* pfcc = reinterpret_cast<DWORD*>( buffer ); 
 #ifdef _DEBUG
-	_tstring s = FCCToString( pfcc[1] );
+	std::string s = FCCToString( pfcc[1] );
 #endif
 	return ( pfcc[1] == FCC('ftyp') || pfcc[1] == FCC('mdat') || pfcc[1] == FCC('wide') || pfcc[1] == FCC('moov') || pfcc[1] == FCC('pnot') /*preview node, could by anything MACish*/);
 }
@@ -2504,7 +2681,7 @@ bool CMOVParser::PeekVersion( BYTE& nVersion )
 
 /*
 E:\Diverses\Videos\xcxcxccx>c:\tools\AVIMaster\AVIMaster.exe "04C8EB4E-7AB1-4E3C-B745-B6237B12E6CE-2929-000002575638C494_1.1 .mp4"
-AVIMaster 1.4.3 (c)2004-2006 by thozie productions, Thomas Ziegler, M³nchen
+AVIMaster 1.4.3 (c)2004-2006 by thozie productions, Thomas Ziegler, MÂ³nchen
 Contact and Bug Reports: www.thozie.de/dnn/AVIMaster.aspx, avimaster@thozie.de
 
 E:\Diverses\Videos\xccxc\04C8EB4E-7AB1-4E3C-B745-B6237B12E6CE-2929-000002575638C494_1.1*.mp4

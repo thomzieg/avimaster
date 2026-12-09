@@ -2,14 +2,21 @@
 
 #include "Parser.h"
 #include "Bitstream.h"
+#include "CodecH26x.h"
+#include "CodecVideo.h"
+#include "CodecAudio.h"
+#include <memory>
+
+struct MPGPESHeader;
+struct MPGAudioStats;
 
 class CMPGParser : public CParser
 {
 public:
-	CMPGParser( class CIOService& ioservice);
+	CMPGParser( CIOService& ioservice );
 	virtual ~CMPGParser();
 
-	void Parse( const _tstring& sIFilename );
+	void Parse( const std::string& sIFilename );
 	virtual bool ReadFile(int hti) override;
 	virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
 	static bool Probe( BYTE buffer[12] );
@@ -29,6 +36,8 @@ protected:
 		MT_TS_DVB,
 		MT_TS_ATSC,
 		MT_AUDIO,
+		MT_ADTS,
+		MT_LATM,
 	};
 	MPEG_TYPE m_eMPEG_TYPE;
 	bool ProbeTransportPaket(int hti, enum MPEG_TYPE eType);
@@ -37,16 +46,16 @@ protected:
 	{
 	public:
 		CMPGESParser( CMPGParser* pParser ) : Bitstream( pParser->Bitstream ) { m_pParser = pParser; nCountPackets = 0; nCountChunks = 0; pBuffer = nullptr; nBufferSize = 0; m_nIFrameSeen = 0; m_nGOPSize = 0; }
-		virtual ~CMPGESParser() { delete pBuffer; }
+		virtual ~CMPGESParser() { delete[] pBuffer; }
 
 		DWORD nCountPackets, nCountChunks;
 
 		virtual bool Parse(int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk) = 0;
 		BYTE* pBuffer;
 		DWORD nBufferSize;
-		_tstring m_sGOP; WORD m_nGOPSize; int m_nIFrameSeen;
+		std::string m_sGOP; WORD m_nGOPSize; int m_nIFrameSeen;
 		CMPGParser* m_pParser;
-		class Bitstream& Bitstream;
+		class Bitstream& Bitstream; // class: the member has the name of its type
 	};
 
 	class CMPGESVideoParser : public CMPGESParser
@@ -70,26 +79,6 @@ protected:
 	protected:
 
 	#pragma pack(push,1)
-		struct MPEGAUDIOFRAMEHEADER {
-			DWORD frame_sync1 : 8;
-
-			DWORD protection_bit : 1;
-			DWORD layer_description : 2; // TODO enum
-			DWORD audio_version : 2; // TODO enum
-			DWORD frame_sync2 : 3;
-
-			DWORD private_bit : 1;
-			DWORD padding_bit : 1;
-			DWORD sampling_rate_frequency_index : 2;
-			DWORD bitrate_index : 4;
-
-			DWORD emphasis : 2; // TODO enum
-			DWORD original : 1;
-			DWORD copyright : 1;
-			DWORD mode_extension : 2; // TODO enum
-			DWORD channel_mode : 2; // TODO enum
-		};
-
 		struct MPEGAUDIOTAGID3V1 {
 			char tag[3]; // "GAT"
 			char title[30];
@@ -124,7 +113,7 @@ protected:
 	};
 
 	bool ParseTransportDump( int hti );
-	bool SkipPacket( int hti, _tstring sTitle, BYTE bType, bool bHasExtension = false );
+	bool SkipPacket( int hti, const std::string& sTitle, BYTE bType, bool bHasExtension = false );
 	WORD DumpPESExtension( int hti );
 	bool ReadPSTimestamp( int hti, bool bWithExtension, QWORD& r ); // ProgramStream
 	bool ReadTSTimestamp( int hti, QWORD& r ); // Transport Stream
@@ -143,6 +132,120 @@ protected:
 	} ParserFactory;
 
 	Bitstream Bitstream;
+
+public:
+	// Elementary stream codecs, taken from the PMT/PSM or detected in the PES payload
+	enum class ECODEC : BYTE { EC_UNKNOWN, EC_PRIVATE, EC_MPEG1V, EC_MPEG2V, EC_MPEG4V, EC_H264, EC_HEVC, EC_VVC, EC_VC1, EC_JPEG2000,
+		EC_MPEGA, EC_AAC_ADTS, EC_AAC_LATM, EC_AC3, EC_EAC3, EC_AC4, EC_DTS, EC_TRUEHD, EC_LPCM, EC_SMPTE302M, EC_OPUS,
+		EC_DVBSUB, EC_TELETEXT, EC_PGS, EC_SUBPIC, EC_SCTE27, EC_SCTE35, EC_METADATA, EC_AV1 };
+	typedef std::vector<std::pair<int, std::string>> LINES; // verbosity level and text (level 0: warning, -1: error)
+	struct ESDESC { // facts collected from the descriptors of a program or elementary stream
+		DWORD nRegistration = 0;
+		bool bAC3 = false, bEAC3 = false, bDTS = false, bAAC = false, bDVBSub = false, bTeletext = false, bCUEI = false, bHDMV = false;
+		std::string sLang;
+	};
+
+protected:
+	struct ESSTATE { DWORD nDecoded = 0; bool bOK = false; bool bWarned = false; ECODEC eDetected = ECODEC::EC_UNKNOWN; }; // eDetected: codec of a private/unknown stream type from the payload
+	struct MPGTIMELINE { // PTS/DTS of one PES stream
+		QWORD nPES = 0, nPTS = 0, nDTS = 0;
+		bool bHave = false, bHaveDecode = false;
+		QWORD nFirstRaw = 0, nLastRaw = 0, nLastDecodeRaw = 0;
+		long long nLast = 0, nMin = 0, nMax = 0; // unwrapped, relative to the first PTS
+		QWORD nGaps = 0, nBackwards = 0, nDTSAfterPTS = 0;
+		std::vector<QWORD> vGapPos, vBackPos, vDTSPos;
+	};
+	struct PCRSAMPLE { double x; double y; DWORD nSeg; };
+	struct TSPID {
+		BYTE nKind = 0; BYTE nStreamType = 0; WORD nProgram = 0; ECODEC eCodec = ECODEC::EC_UNKNOWN; std::string sLabel; bool bPCRPID = false;
+		QWORD nPackets = 0, nPayloadBytes = 0, nFirstPos = 0;
+		int nLastCC = -1; bool bLastDup = false; QWORD nCCErrors = 0, nDuplicates = 0, nTEI = 0, nScrambled = 0; std::vector<QWORD> vCCErrPos;
+		QWORD nPCR = 0; bool bLastPCR = false; QWORD nLastPCR = 0, nLastPCRPacket = 0; double fPCRUnwrapped = 0;
+		double fIntMin = 0, fIntMax = 0, fIntSum = 0; QWORD nInt = 0, nIntGT40 = 0, nIntGT100 = 0, nIntPackets = 0, nPCRDiscFlag = 0, nPCRJumps = 0; DWORD nPCRSeg = 0;
+		std::vector<QWORD> vPCRGT40Pos, vPCRJumpPos; std::vector<PCRSAMPLE> vPCR;
+		std::vector<BYTE> vSection; bool bSection = false; QWORD nSectionPos = 0; DWORD nSectionErrors = 0;
+		std::vector<BYTE> vPES; bool bPES = false, bPESBroken = false; QWORD nPESPos = 0, nPESTotal = 0, nPESStarts = 0, nPESLenErrors = 0; WORD nPESLength = 0; DWORD nPESErrors = 0; bool bPESHeaderDone = false, bPESDecoded = false;
+		ESSTATE es; MPGTIMELINE tl;
+		std::shared_ptr<codec::CH26xStream> pH26x; bool bH26xSkip = false; // H.264/HEVC/VVC: whole stream analysis
+		std::shared_ptr<codec::CVideoStream> pVideo; // MPEG-1/2 video, MPEG-4 Visual, VC-1: whole stream analysis (CodecVideo.h)
+		std::shared_ptr<codec::CAudioStream> pAudio; // sync word based audio: whole stream analysis (CodecAudio.h)
+	};
+	struct TSTABLE { bool bHave = false, bWarnedChange = false; BYTE nVersion = 0; DWORD nCRC = 0; QWORD nSeen = 0, nShown = 0, nCRCErrors = 0; };
+	struct PSSTREAM { QWORD nPackets = 0, nBytes = 0; ESSTATE es; MPGTIMELINE tl; std::shared_ptr<codec::CVideoStream> pVideo; bool bVideoInit = false; std::shared_ptr<codec::CAudioStream> pAudio; }; // pVideo/pAudio: whole stream analysis (CodecVideo.h, CodecAudio.h)
+	struct BLOCK { std::vector<BYTE> v; QWORD nPos = 0; DWORD nLen = 0; };
+
+	// Transport Stream state
+	int m_htiTS = 0;
+	bool m_bTSBluRay = false, m_bTSFastStop = false, m_bTSHaveATS = false;
+	DWORD m_nTSPaketSize = 188, m_nTSLastATS = 0;
+	QWORD m_nTSPackets = 0, m_nTSSyncLoss = 0, m_nTSSyncSkipped = 0, m_nTSCRCErrors = 0, m_nTSEITSchedule = 0, m_nTSATS = 0, m_nTSAFErrors = 0, m_nTSSectionErrors = 0;
+	std::string m_sTSUTC;
+	std::map<WORD, TSPID> m_mTSPID;
+	std::map<QWORD, TSTABLE> m_mTSTable;
+	// Program Stream state
+	std::map<WORD, PSSTREAM> m_mPSStream; // stream_id, private stream 1: 0xBD00 | substream_id
+	QWORD m_nPSVideoFrom = 0; // file position of the first PES packet of the whole stream video analysis (quiet analysis)
+	BYTE m_anPSMStreamType[256] = {};
+	bool m_bPSM = false, m_bPSHaveSCR = false, m_bPSRateBound = false, m_bPSFastStop = false;
+	BYTE m_nPSMVersion = 0;
+	QWORD m_nPSMRepeats = 0, m_nPSQuietStart = (QWORD)-1, m_nPSPacks = 0, m_nPSResync = 0, m_nPSQuietUnits = 0;
+	QWORD m_nPSLastSCR = 0, m_nPSLastSCRPos = 0, m_nPSInt = 0, m_nPSIntGT700 = 0, m_nPSSCRJumps = 0, m_nPSRateBytes = 0;
+	double m_fPSIntMin = 0, m_fPSIntMax = 0, m_fPSIntSum = 0, m_fPSRateSec = 0;
+	std::vector<QWORD> m_vPSSCRPos;
+	DWORD m_nPSMuxMin = 0, m_nPSMuxMax = 0, m_nPSRateBound = 0;
+
+	const BYTE* BlockGet( BLOCK& b, QWORD nPos, DWORD n );
+	void PSVideoPES( BLOCK& b, BYTE code, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
+	void PSAudioPES( BLOCK& b, BYTE code, WORD nKey, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
+	QWORD BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode );
+	QWORD TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix );
+	void TSPacket( int hti, const BYTE* p, QWORD nPos, bool bTrace, QWORD nIndex, const BYTE* pPrefix );
+	TSPID& TSGetPID( WORD pid );
+	void TSRegisterPSI( WORD pid, BYTE nKind, WORD nProgram );
+	std::string TSPIDLabel( WORD pid );
+	void TSNotePCR( TSPID& t, QWORD nPCR, QWORD nPos, bool bDisc );
+	void TSFeedPSI( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError );
+	void TSSectionBytes( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bAllowStart, QWORD nPos );
+	void TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos );
+	void TSPAT( int hti, const BYTE* p, DWORD n );
+	void TSPMT( int hti, const BYTE* p, DWORD n );
+	void TSNIT( int hti, const BYTE* p, DWORD n );
+	void TSSDT( int hti, const BYTE* p, DWORD n );
+	void TSEIT( int hti, const BYTE* p, DWORD n );
+	void TSTOT( int hti, const BYTE* p, DWORD n );
+	void TSSCTE35( int hti, const BYTE* p, DWORD n );
+	void Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESDESC* pInfo, BYTE nStreamType );
+	void TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError, bool bTrace );
+	void TSDecodePES( TSPID& t, WORD pid );
+	void TSFinishPES( TSPID& t, WORD pid, bool bEOF );
+	void TSSummary( int hti );
+	void ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es );
+	void PrintLines( int hti, const LINES& v, int nLevelOffset );
+	static void TimelineNote( MPGTIMELINE& t, QWORD nPos, bool bPTS, QWORD nPTS, bool bDTS, QWORD nDTS, bool bCheckOrder );
+	void TimelinePrint( int hti, const MPGTIMELINE& t );
+	bool ParseMuxFrameTrace( int hti, DWORD& nSize );
+	void PSReset();
+	void PSNoteSCR( QWORD nPos, QWORD nSCR, DWORD nMuxRate );
+	void PSNoteRateBound( DWORD n ) { if ( !m_bPSRateBound || n > m_nPSRateBound ) m_nPSRateBound = n; m_bPSRateBound = true; }
+	void PSNotePES( WORD nKey, QWORD nPos, const MPGPESHeader* pHdr, DWORD nSize );
+	bool PSWantsPayload( BYTE bType ) const;
+	bool PSPayloadPacket( int hti, BYTE bType, DWORD nLen, QWORD nPESStart, const MPGPESHeader* pHdr );
+	void PSMap( int hti, const BYTE* p, DWORD n );
+	void PSNav( int hti, const BYTE* p, DWORD n );
+	bool PSQuietScan( int hti, QWORD nPos );
+	void PSSummary( int hti );
+	// raw audio files: MPEG audio (Layer I/II/III), AAC ADTS, AAC LOAS/LATM
+	bool RawAudioFile( int hti, QWORD nStart ); // audio data from nStart up to the trailing tags (ID3v1, APE, Lyrics3)
+	bool RawAudio( int hti, QWORD nStart, QWORD nEnd );
+	bool SyncAudioFile( int hti, codec::EAudio e, QWORD nStart, QWORD nEnd ); // raw AC-3/E-AC-3, DTS, TrueHD/MLP elementary stream (CodecAudio.h)
+	bool RawValidAt( int nFormat, BLOCK& b, QWORD nPos, QWORD nEnd, DWORD nFree, DWORD nCount );
+	QWORD RawResync( int nFormat, BLOCK& b, BLOCK& b2, QWORD nFrom, QWORD nEnd, DWORD nFree );
+	bool RawProbeLATM( QWORD nPos );
+	void RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, QWORD nTo, QWORD nStart, QWORD nEnd, bool bTrace );
+	DWORD MPAFreeFormatSize( BLOCK& b, QWORD nPos, QWORD nEnd, const codec::MpaHeader& h );
+	bool MPAFile( int hti, QWORD nStart, QWORD nEnd );
+	bool ADTSFile( int hti, QWORD nStart, QWORD nEnd );
+	bool LATMFile( int hti, QWORD nStart, QWORD nEnd );
 
 public:
 	static const WORD m_nMinHeaderSize;

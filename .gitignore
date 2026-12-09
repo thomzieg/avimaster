@@ -1,0 +1,9 @@
+# build output and IDE state
+build/
+.vs/
+Debug/
+Debug64/
+Release/
+Release64/
+x64/
+*.user

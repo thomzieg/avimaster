@@ -1,12 +1,14 @@
 #include "Helper.h"
-#ifdef _CONSOLE
 #pragma warning(push, 3)
 #include <iostream>
 #include <fcntl.h>
+#include <algorithm>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <vector>
 #pragma warning(pop)
-#else
-#include "AVIMasterDlg.h"
-#endif
 
 #include "IOBase.h"
 #include "Main.h"
@@ -19,6 +21,12 @@
 #include "RIFFParser.h"
 #include "RIFFSpecParser.h"
 #include "MKVParser.h"
+#include "FLVParser.h"
+#include "OGGParser.h"
+#include "FLACParser.h"
+#include "ESParser.h"
+#include "IVFParser.h"
+#include "MXFParser.h"
 
 #if defined(LINUX32) || defined(LINUX64)
 #include <unistd.h>
@@ -26,56 +34,167 @@
 #define _fileno fileno
 #endif
 
-#if (defined(_WIN32) || defined(_WIN64)) && defined(_DEBUG)
-#ifdef _CONSOLE
-//#define new _NEW_CRT
-#else
-#define new DEBUG_NEW
-#endif
-#endif
-
-
-#ifdef _CONSOLE
-#if defined(_WIN32) || defined(_WIN64)
 __declspec(noreturn)
-#endif
-void Usage( _tostream& o, bool bAll )
+void Usage( std::ostream& o, bool bAll )
 {
 #if defined(_WIN32) || defined(_WIN64)
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]" << std::endl;
+//	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]\n"; // writing (CAVIWriter) is not wired up in the console version
+	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi\n";
 #else
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]" << std::endl;
+//	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]\n";
+	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi\n";
 #endif
-	o << " -t####  Parsing Trace: #### Number of 'movi','indx','idx1'-Entries shown (5)" << std::endl;
+	o << " -t####  Parsing Trace: #### Number of 'movi','indx','idx1' and MP4 table entries shown (15)\n";
 	if ( bAll ) {
-	o << " -tm#### Parsing Trace: #### Number of 'movi'-Entries shown" << std::endl;
-	o << " -ti#### Parsing Trace: #### Number of 'indx'-Entries shown" << std::endl;
-	o << " -tx#### Parsing Trace: #### Number of 'idx1'-Entries shown" << std::endl;
+	o << " -tm#### Parsing Trace: #### Number of 'movi'-Entries shown\n";
+	o << " -ti#### Parsing Trace: #### Number of 'indx'-Entries shown\n";
+	o << " -tx#### Parsing Trace: #### Number of 'idx1' and MP4 table entries shown (-v3)\n";
 	}
-	o << " -v[#]   Parsing Trace: Show 1:Parse/2:Dumps/3:Verbose/4,5,6:Debug (2)" << std::endl;
-	o << " -p####  Fastmode (only partial Parsing), Parse #### 'movi'-entries (all)" << std::endl;
-	o << " -c      Don't Check 'idx1'-and 'indx'-Entries against 'movi'-Entries (on)" << std::endl;
-	o << " -mr     Force parsing with Intel byte ordering, -mx with Network Byte Ordering (Apple)" << std::endl; // RMF, QT, RIFF
+	o << " -v[#]   Parsing Trace: Show 1:Parse/2:Dumps/3:Verbose/4,5,6:Debug (2)\n";
+	o << " -p####  Fastmode (only partial Parsing), Parse #### 'movi'-entries (all)\n";
+	o << " -c      Don't Check 'idx1'-and 'indx'-Entries against 'movi'-Entries (on)\n";
+	o << " -mi     Force parsing with Intel byte ordering, -mx with Network Byte Ordering (Apple)\n"; // RMF, QT, RIFF
 #ifdef _DEBUG
-	o << " -mt     Force parsing as MPEG2 file (Program or Transport Stream)" << std::endl;
+	o << " -mt     Force parsing as MPEG2 file (Program or Transport Stream)\n";
 #endif
-	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)" << std::endl;
-	o << " -h      Show extended help" << std::endl;
+	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
+	o << " -h      Show extended help\n";
 	o << std::ends;
 	exit( 1 );
 }
+
+static QWORD DoWork(Settings Settings, const std::string& sIFilename, QWORD& nChecksum);
+static bool Recurse(CommandLine::WorkList& worklist, const std::string& sReadFileSpec, const std::string& sDir);
+static int AVIMasterMain(const std::vector<std::string>& vArgs);
+
+namespace fs = std::filesystem;
+static std::string PathToString(const fs::path& path);
+static fs::path PathFromString(const std::string& s);
+
+std::string sProgramTitle = "AVIMaster 2.0.0";
+
+#if defined(_WIN32) || defined(_WIN64)
+// Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.
+int __cdecl wmain(int argc, wchar_t* argv[])
+{
+	std::vector<std::string> vArgs;
+	vArgs.reserve((size_t)argc);
+	for (int i = 0; i < argc; ++i)
+		vArgs.push_back(WideToUtf8(argv[i]));
+	return AVIMasterMain(vArgs);
+}
+
+// Text output is UTF-8. Redirected to a file or a pipe the bytes are written unchanged (UTF-8 without BOM).
+// A console gets UTF-16 by WriteConsoleW instead, so all characters show regardless of the console code page.
+class CConsoleStreambuf : public std::streambuf
+{
+public:
+	explicit CConsoleStreambuf(win::HANDLE h) : m_h(h) { setp(m_aBuffer, m_aBuffer + sizeof(m_aBuffer)); }
+	CConsoleStreambuf(const CConsoleStreambuf&) = delete;
+	CConsoleStreambuf& operator=(const CConsoleStreambuf&) = delete;
+protected:
+	int_type overflow(int_type c) override
+	{
+		if (!Write())
+			return traits_type::eof();
+		if (!traits_type::eq_int_type(c, traits_type::eof())) {
+			*pptr() = traits_type::to_char_type(c);
+			pbump(1);
+		}
+		return traits_type::not_eof(c);
+	}
+	int sync() override { return Write() ? 0 : -1; }
+private:
+	// writes the buffer; an incomplete UTF-8 sequence at its end is kept for the next call
+	bool Write()
+	{
+		const size_t n = (size_t)(pptr() - pbase());
+		size_t nComplete = n;
+		for (size_t k = 1; k <= 3 && k <= n; ++k) {
+			const unsigned char c = static_cast<unsigned char>(m_aBuffer[n - k]);
+			if ((c & 0xC0) == 0x80)
+				continue; // continuation byte
+			const size_t nLen = (c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 1);
+			if (nLen > k)
+				nComplete = n - k;
+			break;
+		}
+		bool bOk = true;
+		if (nComplete > 0) {
+			const std::wstring w = Utf8ToWide(std::string_view(m_aBuffer, nComplete)); // invalid sequences become U+FFFD
+			for (size_t nPos = 0; nPos < w.size() && bOk; ) {
+				win::DWORD nWritten = 0;
+				bOk = win::WriteConsoleW(m_h, w.data() + nPos, (win::DWORD)std::min<size_t>(w.size() - nPos, 0x4000), &nWritten, nullptr) != 0 && nWritten > 0;
+				nPos += nWritten;
+			}
+		}
+		std::memmove(m_aBuffer, m_aBuffer + nComplete, n - nComplete);
+		setp(m_aBuffer, m_aBuffer + sizeof(m_aBuffer));
+		pbump((int)(n - nComplete));
+		return bOk;
+	}
+	const win::HANDLE m_h;
+	char m_aBuffer[4096];
+};
+
+// Redirects std::cout/std::cerr to the console as long as it exists, if they are attached to a console
+class CConsoleOutput
+{
+public:
+	CConsoleOutput()
+	{
+		Attach(std::cout, STD_OUTPUT_HANDLE, m_pOut, m_pOldOut);
+		Attach(std::cerr, STD_ERROR_HANDLE, m_pErr, m_pOldErr);
+	}
+	~CConsoleOutput()
+	{
+		if (m_pOut) {
+			std::cout.flush();
+			std::cout.rdbuf(m_pOldOut);
+		}
+		if (m_pErr) {
+			std::cerr.flush();
+			std::cerr.rdbuf(m_pOldErr);
+		}
+	}
+	CConsoleOutput(const CConsoleOutput&) = delete;
+	CConsoleOutput& operator=(const CConsoleOutput&) = delete;
+private:
+	// a console handle: character device that has a console mode (NUL is a character device too, but no console)
+	static bool IsConsole(win::HANDLE h)
+	{
+		win::DWORD nMode = 0;
+		return h != nullptr && win::GetFileType(h) == FILE_TYPE_CHAR && win::GetConsoleMode(h, &nMode) != 0;
+	}
+	static void Attach(std::ostream& o, win::DWORD nStdHandle, std::unique_ptr<CConsoleStreambuf>& pBuf, std::streambuf*& pOld)
+	{
+		const win::HANDLE h = win::GetStdHandle(nStdHandle);
+		if (!IsConsole(h))
+			return;
+		o.flush();
+		pBuf = std::make_unique<CConsoleStreambuf>(h);
+		pOld = o.rdbuf(pBuf.get());
+	}
+	std::unique_ptr<CConsoleStreambuf> m_pOut, m_pErr;
+	std::streambuf* m_pOldOut = nullptr;
+	std::streambuf* m_pOldErr = nullptr;
+};
+#else
+int main(int argc, char* argv[])
+{
+	return AVIMasterMain(std::vector<std::string>(argv, argv + argc));
+}
 #endif
 
-static QWORD DoWork(class Settings Settings, const _tstring& sIFilename, QWORD& nChecksum);
-static bool Recurse(CommandLine::WorkList& worklist, _tstring sReadFileSpec, _tstring sDir);
-
-std::string sProgramTitle = "AVIMaster 1.6.0";
-
-#ifdef _CONSOLE
-int __cdecl _tmain(int argc, _TCHAR* argv[] )
+static int AVIMasterMain(const std::vector<std::string>& vArgs)
 {
 #if defined(_WIN32) || defined(_WIN64)
 	_CrtSetDbgFlag( _CRTDBG_ALLOC_MEM_DF | /*_CRTDBG_CHECK_CRT_DF |*/ _CRTDBG_LEAK_CHECK_DF );
+	// Debug builds: report failed ASSERTs on stderr (and the debugger) instead of a modal dialog, so batch runs never block
+	_CrtSetReportMode( _CRT_ASSERT, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG );
+	_CrtSetReportFile( _CRT_ASSERT, _CRTDBG_FILE_STDERR );
+	_CrtSetReportMode( _CRT_ERROR, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG );
+	_CrtSetReportFile( _CRT_ERROR, _CRTDBG_FILE_STDERR );
 	win::COORD c;
 	c.X = 120;
 	c.Y = 9999;
@@ -91,31 +210,30 @@ int __cdecl _tmain(int argc, _TCHAR* argv[] )
 	ASSERT( FlipBytes( &w ) == 0x0201 ); // Flip does work
 #endif
 
-#ifdef _UNICODE
-	if ( !_isatty(_fileno(stdout ) ) )
-		_setmode(_fileno(stdout), _O_WTEXT );
-//	_setmode( _fileno( stderr ), _O_BINARY );
+#if defined(_WIN32) || defined(_WIN64)
+	static CConsoleOutput s_ConsoleOutput; // UTF-16 to a console, UTF-8 to files and pipes; destroyed before the streams
 #endif
 
-	_tcerr << ToString( sProgramTitle ) + _T(" (c)2004-2020 by thozie productions, Thomas Ziegler, München") << std::endl;
-	_tcerr << _T("Contact and Bug Reports: www.thozie.de/avimaster, avimaster@thozie.de") << std::endl;
-	if ( !_isatty(_fileno(stdout ) ) ) {
-		_tcout << std::endl << ToString( sProgramTitle ) + ToString( _T(" (c)2004-2020 by thozie productions, Thomas Ziegler, München") ) << std::endl;
-		_tcout << _T("Contact and Bug Reports: www.thozie.de/avimaster, avimaster@thozie.de") << std::endl;
+	if ( _isatty(_fileno(stdout ) ) ) { // banner only once: on the console, or at the start of the redirected output
+		std::cerr << sProgramTitle + " (c)2004-2026 by thozie productions, Thomas Ziegler, MÃ¼nchen" << '\n';
+		std::cerr << "Contact and Bug Reports: https://github.com/thomzieg/avimaster" << '\n';
+	} else {
+		std::cout << '\n' << sProgramTitle + " (c)2004-2026 by thozie productions, Thomas Ziegler, MÃ¼nchen" << '\n';
+		std::cout << "Contact and Bug Reports: https://github.com/thomzieg/avimaster" << '\n';
 	}
 
-	if ( argc <= 1 ) {
-		Usage( _tcout, false );
+	if ( vArgs.size() <= 1 ) {
+		Usage( std::cout, false );
 	}
 
-	class Settings Settings;
-	CommandLine cl( Settings, argc, argv );
+	Settings Settings;
+	CommandLine cl( Settings, vArgs );
 	switch ( cl.GetError() ) {
 	case CommandLine::CLError::CL_MESSAGE:
-			_tcout << cl.GetMessage() << std::endl;
+			std::cout << cl.GetMessage() << '\n';
 			exit( 4 );
 		case CommandLine::CLError::CL_USAGE:
-			Usage( _tcout, true );
+			Usage( std::cout, true );
 	}
 
 	QWORD nTotalSize = 0; int nCount = 0;
@@ -125,10 +243,10 @@ int __cdecl _tmain(int argc, _TCHAR* argv[] )
 	win::QueryPerformanceFrequency( &nFrequency );
 #endif
 
-	std::unordered_map<QWORD, std::vector<_tstring>> dups;
+	std::unordered_map<QWORD, std::vector<std::string>> dups;
 
-	CommandLine::WorkList wl = cl.GetWorkList();
-	for ( int i = 0; i < wl.size(); i++ ) {
+	const CommandLine::WorkList& wl = cl.GetWorkList();
+	for ( size_t i = 0; i < wl.size(); i++ ) {
 
 #if defined(_WIN32) || defined(_WIN64)
 		win::QueryPerformanceCounter( &nCounterStart );
@@ -138,11 +256,11 @@ int __cdecl _tmain(int argc, _TCHAR* argv[] )
 		++nCount;
 		if (nChecksum > 0)
 		{
-			auto x = dups.find(nChecksum);
+			const auto x = dups.find(nChecksum);
 			if(x != dups.end())
 				x->second.push_back(wl[i]);
 			else {
-				std::vector<_tstring> v;
+				std::vector<std::string> v;
 				v.push_back(wl[i]);
 				dups[nChecksum] = v;
 			}
@@ -155,85 +273,57 @@ int __cdecl _tmain(int argc, _TCHAR* argv[] )
 
 #if defined(_WIN32) || defined(_WIN64)
 		if ( _isatty(_fileno(stdout ) ) ) {
-			_tcout << _T("Next File... [ENTER]") << std::endl;
-			_TCHAR s;
-			_tcin.get( s );
+			std::cout << "Next File... [ENTER]\n";
+			char cKey;
+			std::cin.get( cKey );
 		}
 #endif
 	}
 
 #if defined(_WIN32) || defined(_WIN64)
 	fTotalCounts = ((double)((int)(fTotalCounts * 100))) / 100;
-	_tcout << std::endl << "Total Files processed: " << nCount << ", Total Size: " << nTotalSize << " (" << nTotalSize / 1024 / 1024 << "MB)" << ", Elapsed Time [s]: " << fTotalCounts << std::endl;
+	std::cout << '\n' << "Total Files processed: " << nCount << ", Total Size: " << nTotalSize << " (" << nTotalSize / 1024 / 1024 << "MB)" << ", Elapsed Time [s]: " << fTotalCounts << '\n';
 #else
-	_tcout << std::endl << "Total Files processed: " << nCount << ", Total Size: " << nTotalSize << " (" << nTotalSize / 1024 / 1024 << "MB)" << std::endl;
+	std::cout << '\n' << "Total Files processed: " << nCount << ", Total Size: " << nTotalSize << " (" << nTotalSize / 1024 / 1024 << "MB)" << '\n';
 #endif
 
 
 	for (const auto& v : dups) {
-		auto f = v.second;
+		const auto& f = v.second;
 		if (f.size() > 1)
 		{
 			for (const auto& x : f)
-				_tcout << std::endl << "Duplicates: " << x;
-			_tcout << std::endl;
+				std::cout << '\n' << "Duplicates: " << x;
+			std::cout << '\n';
 		}
 	}
 
 
 	if (_isatty(_fileno(stdout))) {
-		_tcout << "End... [ENTER]" << std::endl;
-		_TCHAR s;
-		_tcin.get(s);
+		std::cout << "End... [ENTER]\n";
+		char cKey;
+		std::cin.get(cKey);
 	}
-	else
-		_tcerr << std::endl;
-
-	if (!_isatty(_fileno(stdout)))
-		_tcerr << std::endl;
 	return 0;
 }
-#endif
 
-#if defined(_WIN32) || defined(_WIN64)
-CommandLine::CommandLine( class Settings& Settings, win::LPTSTR lpCommandLine )
+CommandLine::CommandLine( Settings& Settings, const std::vector<std::string>& vArgs )
 {
 	m_eCLError = CLError::CL_OK;
-	int argc = 1;
-	_TCHAR *argv[100]; // HACK
-	_TCHAR *p = lpCommandLine;
-	_TCHAR *pb = p;
-	bool bQuote = false;
-	argv[0] = nullptr;
-	while ( *p ) {
-		if ( *p == _T('\"') )
-			bQuote = !bQuote;
-		if ( !bQuote && *p == _T(' ') ) {
-			if ( pb + 1 < p )
-				argv[argc++] = pb;
-			pb = p + 1;
-			*p = _T('\0');
-		}
-		p++;
-	}
-	argv[argc++] = pb;
-	Parse( Settings, argc, argv );
-}
-#endif
-
-CommandLine::CommandLine( class Settings& Settings, int argc, _TCHAR* argv[] )
-{
-	m_eCLError = CLError::CL_OK;
-	Parse( Settings, argc, argv );
+	Parse( Settings, vArgs );
 }
 
-void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
+void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vArgs )
 {
 	bool bOverwrite = false;
 	int nFilecount = 0;
-	_tstring sReadFileSpec;
+	std::string sReadFileSpec;
+	const int argc = (int)vArgs.size();
+	std::vector<const char*> argv;
+	for ( const auto& s : vArgs )
+		argv.push_back( s.c_str() );
 	for ( int i = 1; i < argc && m_eCLError == CLError::CL_OK; ++i ) {
-		if ( argv[i][0] != _T('-') ) {
+		if ( argv[i][0] != '-' ) {
 			if ( nFilecount == 0 ) {
 				sReadFileSpec = argv[i];
 				nFilecount = 1;
@@ -241,29 +331,29 @@ void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
 				m_eCLError = CLError::CL_USAGE;
 		} else {
 			int j = -1;
-			if ( _tcslen( argv[i] ) > 2 )
-				j = _tstoi( argv[i] + 2 );
-			switch( tolower( argv[i][1] ) ) {
-			case _T('v'): // -v Verbosity
-				Settings.nVerbosity = (_tcslen( argv[i] ) > 2 ? j : 1);
+			if ( strlen( argv[i] ) > 2 )
+				j = atoi( argv[i] + 2 );
+			switch( tolower( static_cast<unsigned char>( argv[i][1] ) ) ) {
+			case 'v': // -v Verbosity
+				Settings.nVerbosity = (strlen( argv[i] ) > 2 ? j : 1);
 				break;
-			case _T('p'): // -pnnnn Fastmode
+			case 'p': // -pnnnn Fastmode
 				Settings.nFastmodeCount = (DWORD)j;
 				break;
-			case _T('n'): // -n Subchunk Lengh
+			case 'n': // -n Subchunk Lengh
 				Settings.bForceChunkSize = true;
 				break;
-			case _T('m'): // -m Force RIFF
-				if ( _tcslen( argv[i] ) != 3 )
+			case 'm': // -m Force RIFF
+				if ( strlen( argv[i] ) != 3 )
 					m_eCLError = CLError::CL_USAGE;
 				switch ( argv[i][2] ) {
-				case _T('x'):
+				case 'x':
 					Settings.eForce = Settings::EFORCE::EM_FORCERIFFNETWORK;
 					break;
-				case _T('i'):
+				case 'i':
 					Settings.eForce = Settings::EFORCE::EM_FORCERIFFINTEL;
 					break;
-				case _T('t'):
+				case 't':
 					Settings.eForce = Settings::EFORCE::EM_FORCEMPEG;
 					break;
 				default:
@@ -271,27 +361,27 @@ void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
 					break;
 				}
 				break;
-			case _T('k'): // -k Tight
+			case 'k': // -k Tight
 				Settings.bTight = true;
 				break;
-			case _T('o'): // -o Overwrite
+			case 'o': // -o Overwrite
 				bOverwrite = true;
 				break;
-			case _T('h'): // -h Extended Help
+			case 'h': // -h Extended Help
 				m_eCLError = CLError::CL_USAGE;
 				break;
-			case _T('f'): // -fvnn.nn Set fps and adjust Audio Length als, -fa fix audio
-				if ( _tcslen( argv[i] ) < 3 )
+			case 'f': // -fvnn.nn Set fps and adjust Audio Length als, -fa fix audio
+				if ( strlen( argv[i] ) < 3 )
 					m_eCLError = CLError::CL_USAGE;
 				switch ( argv[i][2] ) {
-				case _T('v'):
-					if ( _tcslen( argv[i] ) < 3 || !isdigit( argv[i][3] ) )
+				case 'v':
+					if ( strlen( argv[i] ) < 3 || !isdigit( static_cast<unsigned char>( argv[i][3] ) ) )
 						m_eCLError = CLError::CL_USAGE;
-					Settings.fSetVideoFPS = _tstof( argv[i] + 3 );
+					Settings.fSetVideoFPS = atof( argv[i] + 3 );
 					if ( Settings.fSetVideoFPS < 1.0 || Settings.fSetVideoFPS >= 100.0 )
 						m_eCLError = CLError::CL_USAGE;
 					break;
-				case _T('a'):
+				case 'a':
 					Settings.bFixAudio = true;
 					break;
 				default:
@@ -299,28 +389,28 @@ void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
 					break;
 				}
 				break;
-			case _T('t'): // -txnnnn
-				if ( _tcslen( argv[i] ) < 2 )
+			case 't': // -txnnnn
+				if ( strlen( argv[i] ) < 2 )
 					m_eCLError = CLError::CL_USAGE;
 				if ( Settings.nVerbosity == 0 )
 					Settings.nVerbosity = 1;
-				if ( isdigit( argv[i][2] ) ) { // -tnnnn
+				if ( isdigit( static_cast<unsigned char>( argv[i][2] ) ) ) { // -tnnnn
 					Settings.nTraceMoviEntries = (DWORD)j;
 					Settings.nTraceIdx1Entries = (DWORD)j;
 					Settings.nTraceIndxEntries = (DWORD)j;
 					break;
 				}
-				if ( _tcslen( argv[i] ) < 4 || !isdigit( argv[i][3] ) )
+				if ( strlen( argv[i] ) < 4 || !isdigit( static_cast<unsigned char>( argv[i][3] ) ) )
 					m_eCLError = CLError::CL_USAGE;
-				j = _tstoi( argv[i] + 3 );
-				switch ( tolower( argv[i][2] ) ) {
-				case _T('m'):
+				j = atoi( argv[i] + 3 );
+				switch ( tolower( static_cast<unsigned char>( argv[i][2] ) ) ) {
+				case 'm':
 					Settings.nTraceMoviEntries = (DWORD)j;
 					break;
-				case _T('x'):
+				case 'x':
 					Settings.nTraceIdx1Entries = (DWORD)j;
 					break;
-				case _T('i'):
+				case 'i':
 					Settings.nTraceIndxEntries = (DWORD)j;
 					break;
 				default:
@@ -328,7 +418,7 @@ void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
 					break;
 				}
 				break;
-			case _T('c'): // -c Check Index
+			case 'c': // -c Check Index
 				Settings.bCheckIndex = false;
 				break;
 			default:
@@ -337,49 +427,116 @@ void CommandLine::Parse( class Settings& Settings, int argc, _TCHAR* argv[] )
 			}
 		}
 	}
+	if ( m_eCLError == CLError::CL_OK && nFilecount == 0 )
+		m_eCLError = CLError::CL_USAGE; // no file given
 	if ( m_eCLError != CLError::CL_OK )
 		return;
 
-	_TCHAR sDrive[_MAX_DRIVE], sPath[_MAX_PATH], sFName[_MAX_FNAME], sExt[_MAX_EXT], fullpath[_MAX_PATH];
-	_tsplitpath( _tfullpath( fullpath, sReadFileSpec.c_str(), _MAX_PATH ), sDrive, sPath, sFName, sExt );
+	std::error_code ec;
+	fs::path pathFull = fs::absolute( PathFromString( sReadFileSpec ), ec ); // like _fullpath(): GetFullPathNameW()
+	if ( ec )
+		pathFull = PathFromString( sReadFileSpec );
+	const PathParts parts = SplitPath( PathToString( pathFull ) );
 
-	_tstring sDir = sDrive;
-	sDir += sPath;
-	_tstring sFile = sFName;
-	sFile += sExt;
-
-	Recurse(m_vWorkList, sFile, sDir);
-
+	Recurse( m_vWorkList, parts.sName + parts.sExt, parts.sDrive + parts.sDir );
 }
 
-#include <filesystem>
-#include <string>
-
-namespace fs = std::filesystem;
-
-static bool Recurse(CommandLine::WorkList& worklist, _tstring sReadFileSpec, _tstring sDir)
+#if defined(_WIN32) || defined(_WIN64)
+// Windows file names: the OS and std::filesystem use UTF-16, the program UTF-8
+static std::string PathToString(const fs::path& path)
 {
-	if (sReadFileSpec.find_first_of(_T("*?")) == _tstring::npos) 
+	return WideToUtf8(path.native());
+}
+static fs::path PathFromString(const std::string& s)
+{
+	return fs::path(Utf8ToWide(s));
+}
+static bool WildcardCharEqual(wchar_t a, wchar_t b)
+{
+	return towlower(a) == towlower(b); // Windows file names are case-insensitive
+}
+#else
+static std::string PathToString(const fs::path& path)
+{
+	return path.string();
+}
+static fs::path PathFromString(const std::string& s)
+{
+	return fs::path(s);
+}
+static bool WildcardCharEqual(char a, char b)
+{
+	return a == b;
+}
+#endif
+
+// Matches a file name against a pattern with '*' (any sequence) and '?' (any single character).
+// Windows compares UTF-16 code units, so '?' stands for one character of the name.
+template<typename CharT> static bool MatchWildcard(const CharT* pPattern, const CharT* pName)
+{
+	const CharT* pStar = nullptr;     // position of the last '*' in pattern
+	const CharT* pStarName = nullptr; // position in name where the last '*' started matching
+	while (*pName) {
+		if (*pPattern == '*') {
+			pStar = pPattern++;
+			pStarName = pName;
+		}
+		else if (*pPattern == '?' || (*pPattern && WildcardCharEqual(*pPattern, *pName))) {
+			++pPattern;
+			++pName;
+		}
+		else if (pStar) { // let the last '*' swallow one more character
+			pPattern = pStar + 1;
+			pName = ++pStarName;
+		}
+		else
+			return false;
+	}
+	while (*pPattern == '*')
+		++pPattern;
+	return *pPattern == 0;
+}
+
+// Without wildcards sReadFileSpec is taken as is. With wildcards all files matching the pattern
+// in sDir and (recursively) in its subdirectories are added, files of a directory before its subdirectories.
+static bool Recurse(CommandLine::WorkList& worklist, const std::string& sReadFileSpec, const std::string& sDir)
+{
+	if (sReadFileSpec.find_first_of("*?") == std::string::npos)
 	{
 		worklist.push_back(sDir + sReadFileSpec);
 		return true;
 	}
-	for (const auto& entry : fs::directory_iterator(sDir)) {
-		if (entry.is_directory()) 
-			Recurse(worklist, sReadFileSpec, entry.path());
-		else if (entry.is_regular_file()) 
-			worklist.push_back(entry.path());
+	const fs::path::string_type sPattern = PathFromString(sReadFileSpec).native();
+	std::error_code ec;
+	std::vector<fs::path> vFiles, vDirs;
+	for (fs::directory_iterator it(PathFromString(sDir), fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+		std::error_code ec2;
+		if (it->is_directory(ec2) && !it->is_symlink(ec2)) // don't follow links/junctions (cycles)
+			vDirs.push_back(it->path());
+		else if (it->is_regular_file(ec2) && MatchWildcard(sPattern.c_str(), it->path().filename().c_str()))
+			vFiles.push_back(it->path());
 	}
+	const auto lessName = [](const fs::path& a, const fs::path& b) {
+#if defined(_WIN32) || defined(_WIN64)
+		return _wcsicmp(a.c_str(), b.c_str()) < 0; // Explorer-like order, case-insensitive
+#else
+		return a.native() < b.native();
+#endif
+	};
+	std::sort(vFiles.begin(), vFiles.end(), lessName);
+	std::sort(vDirs.begin(), vDirs.end(), lessName);
+	for (const auto& f : vFiles)
+		worklist.push_back(PathToString(f));
+	for (const auto& d : vDirs)
+		Recurse(worklist, sReadFileSpec, PathToString(d));
 	return true;
 }
 
-static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChecksum)
+static QWORD DoWork( Settings Settings, const std::string& sIFilename, QWORD& nChecksum)
 {
-#ifdef _CONSOLE
-	_tcout << std::endl;
-#endif
-	class ior ior;
-	BYTE buffer[12];
+	std::cout << '\n';
+	ior ior;
+	BYTE buffer[12] = {};
 	QWORD nFileSize = 0;
 	bool bOk = true;
 
@@ -388,7 +545,8 @@ static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChec
 		if ( ior.GetFileSize() >= sizeof( buffer ) ) 
 			bOk &= ior.ReadN( buffer, sizeof( buffer ) );
 		bOk &= ior.Close();
-	}
+	} else
+		return 0; // cannot open file
 	if ( !bOk )
 		return 0;
 
@@ -410,6 +568,10 @@ static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChec
 		CASFParser p( io );
 		p.Parse( sIFilename );
 		nChecksum = p.GetChecksum();
+	} else if ( CIVFParser::Probe( buffer ) ) {
+		CIOService io(Settings);
+		CIVFParser p( io );
+		p.Parse( sIFilename );
 	} else if ( CRIFFSpecParser::Probe( buffer ) ) {
 		CIOService io(Settings);
 		CRIFFSpecParser p( io );
@@ -418,6 +580,22 @@ static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChec
 		CIOService io(Settings);
 		CRIFFParser p( io );
 		p.Parse( sIFilename );
+	} else if ( Settings.eForce != Settings::EFORCE::EM_FORCEMPEG && CFLVParser::Probe( buffer ) ) {
+		CIOService io(Settings);
+		CFLVParser p( io );
+		p.Parse( sIFilename );
+	} else if ( Settings.eForce != Settings::EFORCE::EM_FORCEMPEG && COGGParser::Probe( buffer ) ) {
+		CIOService io(Settings);
+		COGGParser p( io );
+		p.Parse( sIFilename );
+	} else if ( Settings.eForce != Settings::EFORCE::EM_FORCEMPEG && (CFLACParser::Probe( buffer ) || CFLACParser::ProbeID3( buffer, sIFilename ) || CFLACParser::ProbeOther( buffer, sIFilename )) ) { // native FLAC, also with ID3v2 tag in front, headerless or after junk (checked before MPEG audio)
+		CIOService io(Settings);
+		CFLACParser p( io );
+		p.Parse( sIFilename );
+	} else if ( Settings.eForce != Settings::EFORCE::EM_FORCEMPEG && CMXFParser::Probe( buffer, sIFilename ) ) { // MXF partition pack, also after a run-in
+		CIOService io(Settings);
+		CMXFParser p( io );
+		p.Parse( sIFilename );
 	} else if ( Settings.eForce == Settings::EFORCE::EM_FORCEMPEG || CMPGParser::Probe( buffer ) ) {
 		CIOService io(Settings);
 		CMPGParser p( io );
@@ -425,6 +603,10 @@ static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChec
 	} else if ( CMKVParser::Probe(buffer) ) {
 		CIOService io(Settings);
 		CMKVParser p(io);
+		p.Parse(sIFilename);
+	} else if ( Settings.eForce == Settings::EFORCE::EM_FORCENONE && CRawVideoParser::Probe( buffer, sIFilename ) ) { // raw H.264/H.265/H.266 elementary stream
+		CIOService io(Settings);
+		CRawVideoParser p(io);
 		p.Parse(sIFilename);
 	}
 	else {
@@ -437,46 +619,46 @@ static QWORD DoWork( Settings Settings, const _tstring& sIFilename, QWORD& nChec
 			Settings.eForce = e;
 		} else {
 			CIOService ios( Settings );
-			_tstring sSummary;
-			int hti = ios.OSNodeFileNew( 0, sIFilename );
-			int htitmp =
-				ios.OSNodeCreate( hti, 0, _T("Probe") ); // TODO ToString(fcc)
+			std::string sSummary;
+			const int hti = ios.OSNodeFileNew( 0, sIFilename );
+			const int htitmp =
+				ios.OSNodeCreate( hti, 0, "Probe" ); // TODO ToString(fcc)
 			ios.DumpBytes( buffer, 12, htitmp );
-			ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, _T("Unexpected Token!") );
+			ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
 			const DWORD* fcc = reinterpret_cast<const DWORD*>( buffer ); 
 
 			if ( buffer[0] == 'P' && buffer[1] == 'K' ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably ZIP (.zip)") );
-				sSummary = _T("This might be a .ZIP file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably ZIP (.zip)" );
+				sSummary = "This might be a .ZIP file.";
 			} else if ( buffer[0] == 'M' && buffer[1] == 'Z' ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably a Windows Executable (.exe)") );
-				sSummary = _T("This might be a .EXE file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably a Windows Executable (.exe)" );
+				sSummary = "This might be a .EXE file.";
 			} else if ( buffer[0] == 0xbc || buffer[0] == 0xe9 ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably a Windows Executable (.com)") );
-				sSummary = _T("This might be a .COM file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably a Windows Executable (.com)" );
+				sSummary = "This might be a .COM file.";
 			} else if ( fcc[0] == 0x46445025 ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably Adobe PDF (.pdf)") );
-				sSummary = _T("This might be a .PDF file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Adobe PDF (.pdf)" );
+				sSummary = "This might be a .PDF file.";
 			} else if ( fcc[0] == 0xe0ffd8ff ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably JPG (.jpg)") );
-				sSummary = _T("This might be a .JPG file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably JPG (.jpg)" );
+				sSummary = "This might be a .JPG file.";
 	#if 0
 			} else if ( fcc[1] == 0x766f6f6d /*'moov'*/ || fcc[1] == 0x746f6e70 /*pnot - preview node, could by anything MACish*/ ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably Quicktime (.mov)") );
-				sSummary = _T("This might be a .MOV (Quicktime) file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Quicktime (.mov)" );
+				sSummary = "This might be a .MOV (Quicktime) file.";
 			} else if ( fcc[0] == 0x464d522e ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably Real Media (.rm)") );
-				sSummary = _T("This might be a .RM (Real Media) file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Real Media (.rm)" );
+				sSummary = "This might be a .RM (Real Media) file.";
 	#endif
 			} else if ( fcc[0] == 0x5367674f ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably Ogg Vorbis (.ogg)") );
-				sSummary = _T("This might be a Ogg Vorbis file.");
+				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Ogg (.ogg), but the page version is not 0" );
+				sSummary = "This might be an Ogg file with an unsupported version.";
 			}
 			else if (fcc[0] == 0x2000d8b7) { // Header 0xB7 0xD8 0x00 0x20 0x37 0x49 0xDA 0x11 0xA6 0x4E 0x00 0x07 0xE9 0x5E 0xAD 0x8D
-				ios.OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_INFO, _T("File is presumably Windows Recorded TV Show (.wtv)"));
-				sSummary = _T("This might be a Windows Recorded TV Show file.");
+				ios.OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Windows Recorded TV Show (.wtv)");
+				sSummary = "This might be a Windows Recorded TV Show file.";
 			} else
-				sSummary = _T("This file is not recognized.");
+				sSummary = "This file is not recognized.";
 			ios.OSNodeFileEnd( hti, sSummary );
 		}
 	}

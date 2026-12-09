@@ -1,6 +1,6 @@
-// stdafx.h : Includedatei für Standardsystem-Includedateien,
-// oder häufig verwendete, projektspezifische Includedateien,
-// die nur in unregelmäßigen Abständen geändert werden.
+// stdafx.h : Includedatei fÃ¼r Standardsystem-Includedateien,
+// oder hÃ¤ufig verwendete, projektspezifische Includedateien,
+// die nur in unregelmÃ¤ÃŸigen AbstÃ¤nden geÃ¤ndert werden.
 
 #pragma once
 
@@ -8,37 +8,37 @@
 //#define VC_EXTRALEAN		// Selten verwendete Teile der Windows-Header nicht einbinden
 #endif
 
-// Ändern Sie folgende Definitionen für Plattformen, die älter als die unten angegebenen sind.
-// Unter MSDN finden Sie die neuesten Informationen über die entsprechenden Werte für die unterschiedlichen Plattformen.
-#ifndef WINVER				// Lassen Sie die Verwendung von Features spezifisch für Windows 95 und Windows NT 4 oder später zu.
-#define WINVER 0x0601		// Ändern Sie den entsprechenden Wert, um auf Windows 98 und mindestens Windows 2000 abzuzielen.
+// Ã„ndern Sie folgende Definitionen fÃ¼r Plattformen, die Ã¤lter als die unten angegebenen sind.
+// Unter MSDN finden Sie die neuesten Informationen Ã¼ber die entsprechenden Werte fÃ¼r die unterschiedlichen Plattformen.
+#ifndef WINVER				// Lassen Sie die Verwendung von Features spezifisch fÃ¼r Windows 95 und Windows NT 4 oder spÃ¤ter zu.
+#define WINVER 0x0601		// Ã„ndern Sie den entsprechenden Wert, um auf Windows 98 und mindestens Windows 2000 abzuzielen.
 #endif
 
-#ifndef _WIN32_WINNT		// Lassen Sie die Verwendung von Features spezifisch für Windows NT 4 oder später zu.
-#define _WIN32_WINNT 0x0601		// Ändern Sie den entsprechenden Wert, um auf Windows 98 und mindestens Windows 2000 abzuzielen.
+#ifndef _WIN32_WINNT		// Lassen Sie die Verwendung von Features spezifisch fÃ¼r Windows NT 4 oder spÃ¤ter zu.
+#define _WIN32_WINNT 0x0601		// Ã„ndern Sie den entsprechenden Wert, um auf Windows 98 und mindestens Windows 2000 abzuzielen.
 #endif						
 
-#ifndef _WIN32_WINDOWS		// Lassen Sie die Verwendung von Features spezifisch für Windows 98 oder später zu.
-#define _WIN32_WINDOWS 0x0601 // Ändern Sie den entsprechenden Wert, um auf mindestens Windows Me abzuzielen.
+#ifndef _WIN32_WINDOWS		// Lassen Sie die Verwendung von Features spezifisch fÃ¼r Windows 98 oder spÃ¤ter zu.
+#define _WIN32_WINDOWS 0x0601 // Ã„ndern Sie den entsprechenden Wert, um auf mindestens Windows Me abzuzielen.
 #endif
 
-#ifndef _WIN32_IE			// Lassen Sie die Verwendung von Features spezifisch für IE 4.0 oder später zu.
-#define _WIN32_IE 0x0601	// Ändern Sie den entsprechenden Wert, um auf mindestens IE 5.0 abzuzielen.
+#ifndef _WIN32_IE			// Lassen Sie die Verwendung von Features spezifisch fÃ¼r IE 4.0 oder spÃ¤ter zu.
+#define _WIN32_IE 0x0601	// Ã„ndern Sie den entsprechenden Wert, um auf mindestens IE 5.0 abzuzielen.
 #endif
 
 #define _ATL_CSTRING_EXPLICIT_CONSTRUCTORS	// einige CString-Konstruktoren sind explizit
 
 #define _ALLOW_RTCc_IN_STL
 
-// Deaktiviert das Ausblenden von einigen häufigen und oft ignorierten Warnungen
+// Deaktiviert das Ausblenden von einigen hÃ¤ufigen und oft ignorierten Warnungen
 #define _AFX_ALL_WARNINGS
 
 #include <afxwin.h>         // MFC-Kern- und -Standardkomponenten
 #include <afxext.h>         // MFC-Erweiterungen
 
-#include <afxdtctl.h>		// MFC-Unterstützung für allgemeine Steuerelemente von Internet Explorer 4
+#include <afxdtctl.h>		// MFC-UnterstÃ¼tzung fÃ¼r allgemeine Steuerelemente von Internet Explorer 4
 #ifndef _AFX_NO_AFXCMN_SUPPORT
-#include <afxcmn.h>			// MFC-Unterstützung für allgemeine Windows-Steuerelemente
+#include <afxcmn.h>			// MFC-UnterstÃ¼tzung fÃ¼r allgemeine Windows-Steuerelemente
 #endif // _AFX_NO_AFXCMN_SUPPORT
 #include <afxdisp.h>
 

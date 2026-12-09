@@ -14,7 +14,6 @@ bool io::Seek( __int64 n, bool bCount )
 	if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_CURRENT ) != 0 )	{
 		if ( bCount )
 			m_nTotalBytes += n;
-		ASSERT( m_nTotalBytes < 20i64 * 1024 * 1024 * 1024 ); 
 		return true;
 	}
 	return Error( false );
@@ -29,11 +28,11 @@ QWORD io::GetPos() const
 	return 0;
 }
 bool    io::SetPos( QWORD n ) { return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
-bool    io::SetPosStart() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != INVALID_SET_FILE_POINTER ); }
-bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = (__int64)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != INVALID_SET_FILE_POINTER ); }
+bool    io::SetPosStart() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); } // SetFilePointerEx returns BOOL
+bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = (__int64)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
 // bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_END ) != INVALID_SET_FILE_POINTER ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
-// TODO würde sich das cachen der FileSize für ior lohnen?
+// TODO wÃ¼rde sich das cachen der FileSize fÃ¼r ior lohnen?
 // win::SYSTEMTIME io::GetFileDate() const { 
 //	win::FILETIME ftWrite; 
 //	win::SYSTEMTIME stUTC, stLocal; 
@@ -56,23 +55,20 @@ bool io::Close()
 bool io::Error( bool b ) const 
 { 
 	if ( b ) return true; 
-	_TCHAR* lpMsgBuf;
-	if (!win::FormatMessage( FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+	wchar_t* lpMsgBuf = nullptr;
+	if (!win::FormatMessageW( FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
 		nullptr, win::GetLastError(), MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), // Default language
-		(_TCHAR*) &lpMsgBuf, 0, nullptr ))
+		reinterpret_cast<wchar_t*>( &lpMsgBuf ), 0, nullptr ))
 	{
 	// Handle the error.
 	return false;
 	}
-#ifdef _CONSOLE
-	_tcout << lpMsgBuf;
-	ASSERT( _tcout.good() );
-	if ( !_isatty( _fileno( stderr ) ) ) _tcerr << std::endl << lpMsgBuf; 
-#else
-	AfxMessageBox( lpMsgBuf, MB_ICONEXCLAMATION | MB_OK );
-#endif
+	const std::string sMsg = WideToUtf8( lpMsgBuf );
+	std::cout << sMsg;
+	ASSERT( std::cout.good() );
+	if ( !_isatty( _fileno( stderr ) ) ) std::cerr << '\n' << sMsg;
 	win::LocalFree( lpMsgBuf );
-	return false; 
+	return false;  
 }
 
 
@@ -82,7 +78,6 @@ DWORD r;
 	if ( win::ReadFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &r ), nullptr ) != 0 && n == r ) {
 		if ( bCount ) 
 			m_nTotalBytes += n;
-		ASSERT( m_nTotalBytes < 20i64 * 1024 * 1024 * 1024 ); 
 		return true;
 	}
 	n = r;
@@ -97,9 +92,9 @@ DWORD w;
 	if ( last_buffer ) {
 #if 0 // def _DEBUG
 		if ( !/*win::*/HasOverlappedIoCompleted( Overlapped ) )
-			_tcerr << _T("P2\n");
+			std::cerr << "P2\n";
 		else
-			_tcerr << _T("F2\n");
+			std::cerr << "F2\n";
 #endif
 		WaitForCompletion();
 	}
@@ -121,12 +116,12 @@ DWORD w;
 	if ( win::WriteFile( m_fh, last_buffer, n, reinterpret_cast<win::LPDWORD>( &w ), Overlapped ) == 0 ) {
 		if ( win::GetLastError() != ERROR_IO_PENDING )
 			return Error( false );
-//		_tcerr << _T("P1\n");
+//		std::cerr << "P1\n";
 	} else {
-//		_tcerr << _T("F1\n");
+//		std::cerr << "F1\n";
 	}
 	if ( !bAsync ) {
-//		_tcerr << _T("W1\n");
+//		std::cerr << "W1\n";
 		WaitForCompletion();
 	}
 
@@ -156,7 +151,7 @@ DWORD r;
 	return Error( false ); 
 }
 
-bool ior::Open( const _tstring& sFilename ) 
+bool ior::Open( const std::string& sFilename ) 
 { 
 	ASSERT( !m_bOpen );	
 	nFileSize = 0;
@@ -165,7 +160,7 @@ bool ior::Open( const _tstring& sFilename )
 #ifdef _DEBUG
 //	win::HANDLE	fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 //	win::LockFile( fh, 0, 0, -1, -1 );
-//	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
+//	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
 #endif
 
 #if 0
@@ -187,9 +182,9 @@ bool ior::Open( const _tstring& sFilename )
 #endif....
 #endif
 
-	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
-//	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
-//	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+//	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
+//	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 	if ( m_fh != INVALID_HANDLE_VALUE ) {
 		m_nTotalBytes = 0; 
 		m_sFileName = sFilename;
@@ -199,16 +194,16 @@ bool ior::Open( const _tstring& sFilename )
 	return Error( false ); 
 }
 
-bool iow::OpenExisting( const _tstring& sFilename ) 
+bool iow::OpenExisting( const std::string& sFilename ) 
 { 
 	ASSERT( !m_bOpen );
 	m_bCheckSize = false;
 #ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 	win::ULONG_PTR k = 0x1234;
 	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
 #else
-	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 #endif
 	if ( m_fh != INVALID_HANDLE_VALUE ) {
 		m_nTotalBytes = 0; 
@@ -218,16 +213,16 @@ bool iow::OpenExisting( const _tstring& sFilename )
 	}
 	return Error( false ); 
 }
-bool iow::OpenCreate( const _tstring& sFilename ) 
+bool iow::OpenCreate( const std::string& sFilename ) 
 { 
 	ASSERT( !m_bOpen );
 	m_bCheckSize = true;
 #ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 	win::ULONG_PTR k = 0x1234;
 	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
 #else
-	m_fh = win::CreateFile( sFilename.c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 #endif
 	if ( m_fh != INVALID_HANDLE_VALUE ) {
 		m_nTotalBytes = 0; 
@@ -291,9 +286,9 @@ bool iow::Write( const void *p, DWORD n, bool bAsync, bool bCount )
 	}
 	return Error( false ); 
 }
-bool ior::Open( const _tstring& sFilename ) 
+bool ior::Open( const std::string& sFilename ) 
 { 
-	m_fh = fopen64( sFilename.c_str(), _T("rb") ); 
+	m_fh = fopen64( sFilename.c_str(), "rb" ); 
 	if ( m_fh ) {
 		m_nTotalBytes = 0; 
 		m_sFileName = sFilename;
@@ -302,9 +297,9 @@ bool ior::Open( const _tstring& sFilename )
 	}
 	return Error( false ); 
 }
-bool iow::OpenCreate( const _tstring& sFilename ) 
+bool iow::OpenCreate( const std::string& sFilename ) 
 { 
-	m_fh = fopen64( sFilename.c_str(), _T("wb") ); 
+	m_fh = fopen64( sFilename.c_str(), "wb" ); 
 	if ( m_fh ) {
 		m_nTotalBytes = 0; 
 		m_sFileName = sFilename;
@@ -337,7 +332,7 @@ bool iow::Preallocate(QWORD nSize) {
 
 // Useful helper function for enabling a single privilege 
 #if 0 // defined(_WIN32) || defined(_WIN64)
-bool EnablePrivilege( win::HANDLE htok, const _TCHAR* pszPriv, win::TOKEN_PRIVILEGES* tpOld ) 
+bool EnablePrivilege( win::HANDLE htok, const char* pszPriv, win::TOKEN_PRIVILEGES* tpOld ) 
 { 
 	win::TOKEN_PRIVILEGES tp; 
 	tp.PrivilegeCount = 1; 

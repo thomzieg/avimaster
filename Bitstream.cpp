@@ -1,14 +1,6 @@
 #include "Helper.h"
 #include "Bitstream.h"
 
-#if (defined(_WIN32) || defined(_WIN64)) && defined(_DEBUG)
-#ifdef _CONSOLE
-//#define new _NEW_CRT
-#else
-#define new DEBUG_NEW
-#endif
-#endif
-
 bool Bitstream::ReadBits( DWORD n )
 {
 	nFTotal += n;
@@ -42,8 +34,10 @@ bool Bitstream::ReadBits( DWORD n )
 		bRet = false;
 	}
 	BYTE* p = new BYTE[n];
-	if ( !ReadN( p, n ) )
+	if ( !ReadN( p, n ) ) {
+		delete[] p;
 		return false;
+	}
 	for ( DWORD i = 0; i < n; ++i ) {
 		BYTE b = p[i];
 		for ( int j = 0; j < 8; ++j ) {
@@ -95,10 +89,9 @@ WORD Bitstream::FindMarker( bool bSkip )
 	ASSERT( size() == 0 );
 	DWORD o = nBufferSize;
 
-	// Wenn ein Buffer vorhanden ist, ist der Marker entwder an Position 0, oder keiner vorhanden, aber natürlich können ein oder zwei 0 am Ende sein vom nächstne Marker
+	// Wenn ein Buffer vorhanden ist, ist der Marker entwder an Position 0, oder keiner vorhanden, aber natÃ¼rlich kÃ¶nnen ein oder zwei 0 am Ende sein vom nÃ¤chstne Marker
 	if ( nBufferSize > 0 && pBuffer[nBufferSize - 1] == 0x00 ) {
 		if ( nBufferSize > 1 && pBuffer[nBufferSize - 2] == 0x00 ) {
-			ASSERT( nBufferSize - 2 <= MAXWORD ); 
 			BYTE b;
 			if ( !ReadN( &b, 1 ) )
 				return 0;
@@ -115,8 +108,7 @@ WORD Bitstream::FindMarker( bool bSkip )
 			}
 			goto w;
 		} else {
-w:			ASSERT( nBufferSize - 1 <= MAXWORD && o - 1 <= MAXWORD ); 
-			BYTE b1, b2;
+w:			BYTE b1, b2;
 			if ( !ReadN( &b1, 1 ) )
 				return 0;
 			if ( !ReadN( &b2, 1 ) )
@@ -138,23 +130,34 @@ w:			ASSERT( nBufferSize - 1 <= MAXWORD && o - 1 <= MAXWORD );
 		ClearBuffer();
 
 	DWORD w = 0x0000ffff;
-	WORD n = 0;
+	DWORD n = 0; // DWORD: gaps > 64 KB must not wrap the seek distance
+	bool bFound = false;
 	for( ;; ) {
 		if ( !ReadN( reinterpret_cast<BYTE*>( &w ) + 2, 1 ) )
 			break;
 		++n;
-		if ( (w & 0x00ffffff) == 0x00010000 )
+		if ( (w & 0x00ffffff) == 0x00010000 ) {
+			bFound = true;
 			break;
+		}
 		w >>= 8;
 	}
+	if ( !bFound ) { // EOF without marker: all remaining bytes belong to the data (n may be < 3)
+		if ( !bSkip )
+			ReadSeek( -(long long)n );
+		else {
+			nFTotal += (QWORD)n * 8;
+			nCTotal += (QWORD)n * 8;
+		}
+		return (WORD)(n + o);
+	}
 	if ( !bSkip )
-		ReadSeek( -(int)n );
+		ReadSeek( -(long long)n );
 	else {
 		ReadSeek( -3 ); 
 		nFTotal += (n - 3) * 8; 
 		nCTotal += (n - 3) * 8; 
 	}
-	ASSERT( n - 3 + o <= MAXWORD );
 	return (WORD)(n - 3 + o);
 }
 
@@ -184,8 +187,8 @@ WORD Bitstream::SkipPadding() // Skip 0xff Padding Bytes
 	ASSERT( IsAligned() );
 	WORD n = 0;
 	for( ;; ) {
-		if ( size() < 8 )
-			ReadBits( 8u - (DWORD)size() );
+		if ( size() < 8 && (!ReadBits( 8u - (DWORD)size() ) || size() < 8) )
+			return n; // EOF
 		for ( WORD i = 0; i < 8; ++i ) {
 			if ( !at( i ) )
 				return n;

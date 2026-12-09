@@ -21,13 +21,13 @@ namespace win {
 #endif
 #pragma warning(pop)
 
-bool MakeSplitFilename( const _tstring& sFilename, WORD nPart, _tstring& sSplitFilename );
+bool MakeSplitFilename( const std::string& sFilename, WORD nPart, std::string& sSplitFilename );
 #if defined(_WIN32) || defined(_WIN64)
 __declspec(noreturn) 
 #endif
-void Usage( _tostream& o, bool bAll );
+void Usage( std::ostream& o, bool bAll );
 #if 0 // defined(_WIN32) || defined(_WIN64)
-bool EnablePrivilege( win::HANDLE htok, const _TCHAR* pszPriv, win::TOKEN_PRIVILEGES* tpOld );
+bool EnablePrivilege( win::HANDLE htok, const char* pszPriv, win::TOKEN_PRIVILEGES* tpOld );
 #endif
 
 class io {
@@ -41,7 +41,7 @@ protected:
 
 	FHANDLE m_fh;
 	QWORD m_nTotalBytes;
-	_tstring  m_sFileName;
+	std::string  m_sFileName;
 	bool    m_bOpen;
 public:
 	io() { m_nTotalBytes = 0; m_fh = 0; m_bOpen = false; };
@@ -54,9 +54,9 @@ public:
 	QWORD GetPos() const;
 	QWORD GetTotalBytes() const { return m_nTotalBytes; };
 	QWORD GetFileSize() const;
-//	win::SYSTEMTIME GetFileDate() const; // Beim findfirst wird eine FileTime zurückgeliefert...
+//	win::SYSTEMTIME GetFileDate() const; // Beim findfirst wird eine FileTime zurÃ¼ckgeliefert...
 	//time_t GetFileDate() const;
-	const _tstring& GetFileName() const { return m_sFileName; };
+	const std::string& GetFileName() const { return m_sFileName; };
 	void  AddTotalBytes( QWORD nOffset ) { m_nTotalBytes += nOffset; };
 	bool IsOpen() const { return m_bOpen; }
 protected:
@@ -73,7 +73,7 @@ protected:
 
 public:
 	ior() : io() { nFileSize = 0; }
-	bool Open( const _tstring& sFilename );
+	bool Open( const std::string& sFilename );
 	bool Read( void *p, DWORD& n, bool bCount = true );
 	bool ReadN( void *p, DWORD n, bool bCount = true ) { DWORD m = n; return Read( p, m, bCount ) && m == n; }
 	QWORD GetFileSize() const { if ( nFileSize == 0 ) nFileSize = io::GetFileSize(); return nFileSize; }
@@ -100,14 +100,14 @@ public:
 	bool  Seek( __int64 nOff, bool bCount = true ) { pos += nOff; if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&pos), nullptr, FILE_BEGIN ) != 0 ) { if ( bCount ) m_nTotalBytes += nOff; return true; } return Error( false ); }
 	QWORD GetPos() const { return pos; }
 	bool  Close() { if ( last_buffer ) WaitForCompletion(); return io::Close(); } // MUST be called to eat the completion message
-	bool WaitForCompletion() { win::DWORD t; win::ULONG_PTR k; VERIFY( win::GetQueuedCompletionStatus( m_io, &t, &k, &Overlapped, INFINITE ) ); ASSERT( t == last_len ); delete last_buffer; last_buffer = nullptr; return true; }
+	bool WaitForCompletion() { win::DWORD t; win::ULONG_PTR k; VERIFY( win::GetQueuedCompletionStatus( m_io, &t, &k, &Overlapped, INFINITE ) ); ASSERT( t == last_len ); delete[] last_buffer; last_buffer = nullptr; return true; }
 	QWORD GetFileSize() const { ASSERT( nPreAllocateSize > 0 || io::GetFileSize() == m_nTotalBytes ); return m_nTotalBytes; }
 #else
 	iow() : io() { };
 	QWORD GetFileSize() const { ASSERT(io::GetFileSize() == m_nTotalBytes); return m_nTotalBytes; }
 #endif
-	bool OpenExisting( const _tstring& sFilename );
-	bool OpenCreate( const _tstring& sFilename );
+	bool OpenExisting( const std::string& sFilename );
+	bool OpenCreate( const std::string& sFilename );
 	bool Write(const void *p, DWORD n, bool bAsync, bool bCount = true);
 	bool Read( void *p, DWORD& n );
 	bool ExtendNull( QWORD nSize );

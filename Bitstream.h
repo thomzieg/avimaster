@@ -77,9 +77,9 @@ template<typename T>inline T Bitstream::GetAnnouncedBits( WORD n )
 #if 0
 		if ( nVerbosity > 4 ) {
 			if ( nCTotal++ % 8 == 0 ) // Achtung nCTotal += n; nicht vergessen wenn man das wieder rausnimmt
-				_tcout << "-";
+				std::cout << "-";
 
-			_tcout << (int)front();
+			std::cout << (int)front();
 		} else
 #endif
 			++nCTotal;
@@ -96,7 +96,7 @@ template<>inline bool Bitstream::GetAnnouncedBits<bool>( WORD n )
 #if 0
 	if ( nVerbosity > 4 ) {
 		if ( nCTotal % 8 == 0 )
-			_tcout << "-";
+			std::cout << "-";
 	}
 #endif
 
@@ -111,7 +111,7 @@ template<>inline bool Bitstream::GetAnnouncedBits<bool>( WORD n )
 
 #if 0
 	if ( nVerbosity > 4 ) {
-		_tcout << (int)t;
+		std::cout << (int)t;
 	}
 #endif
 
@@ -126,8 +126,14 @@ template<typename T>T Bitstream::GetAnnouncedFlippedBits( WORD n )
 	T t = 0;
 	if ( n > size() ) {
 		if ( n % 8 == 0 && size() == 0 ) {
-			ReadN( &t, n/8u );
-			return t; // is also valid for failure of previous line
+			BYTE b[sizeof( T )];
+			if ( !ReadN( b, n/8u ) )
+				return t;
+			nFTotal += n;
+			nCTotal += n;
+			for ( WORD i = 0; i < n/8u; ++i ) // big endian, same result as the bit path below
+				t = (T)((t << 8) | b[i]);
+			return t;
 		}
 		if ( !ReadBits( (DWORD)(n - (DWORD)size()) ) )
 			return t;
@@ -140,15 +146,15 @@ template<typename T>T Bitstream::GetAnnouncedFlippedBits( WORD n )
 #if 0
 		if ( Settings.nVerbosity > 4 ) {
 			if ( nCTotal++ % 8 == 0 ) // Achtung nCTotal += n; nicht vergessen wenn man das wieder rausnimmt
-				_tcout << "-";
+				std::cout << "-";
 
-			_tcout << (int)front();
+			std::cout << (int)front();
 		} else
 #endif
 			++nCTotal;
 
 		pop_front();
 	}
-	return FlipBytes( &t );
+	return t; // already built MSB first, no FlipBytes
 }
 

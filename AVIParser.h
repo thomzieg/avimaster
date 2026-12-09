@@ -1,6 +1,10 @@
 #pragma once
 
 #include "RIFFParser.h"
+#include "CodecH26x.h"
+#include "CodecVideo.h"
+#include "CodecAudio.h"
+#include <memory>
 
 #pragma pack(push,1)
 
@@ -30,7 +34,7 @@ struct  AVIMAINHEADER {
 	DWORD  dwReserved[4];
 	double GetFPS() const { return 1.0/((double)(dwMicroSecPerFrame == 0 ? 1 : dwMicroSecPerFrame) / 1000000); }
 	DWORD GetLengthMSec() const { return (DWORD)((double)dwMicroSecPerFrame / 1000 * dwTotalFrames + .5); }
-	_tstring GetLengthString() const { return FramesToLengthString( dwTotalFrames, GetFPS() ); }
+	std::string GetLengthString() const { return FramesToLengthString( dwTotalFrames, GetFPS() ); }
 };
 
 struct AVIEXTHEADER {
@@ -64,7 +68,7 @@ struct AVISTREAMHEADER {
 	} rcFrame;
 	double GetFPS() const { return (double)dwRate / (dwScale == 0 ? 1 : dwScale); }
 	DWORD GetLengthMSec() const { double f = GetFPS(); if ( f < 0.01 ) return 0; return (DWORD)(dwLength / f * 1000 + .5); };
-	_tstring GetLengthString() const { return FramesToLengthString( dwLength, GetFPS() ); }
+	std::string GetLengthString() const { return FramesToLengthString( dwLength, GetFPS() ); }
 	bool IsVideoStream() const { return fccType == FCC('vids') || fccType == FCC('iavs'); }
 	AVISTREAMHEADER() { memset( this, '\0', sizeof( AVISTREAMHEADER ) ); } // ACHTUNG funktioniert nur, solange da drin kein map<> oder sowas vorkommt!
 };
@@ -364,7 +368,7 @@ struct AVIMetaIndex {
 	};
 	DWORD  nEntriesInUse;
 	FOURCC  dwChunkId; // 'tcdl' for Timecode discontinuity index
-	enum { // dwOffset of AVI_INDEX_OF_CHUNKS (StandardIndex)
+	enum : unsigned { // dwOffset of AVI_INDEX_OF_CHUNKS (StandardIndex)
 		AVISTDINDEX_DELTAFRAME = ( 0x80000000), // Delta frames have the high bit set
 		AVISTDINDEX_SIZEMASK   = (~0x80000000)
 	};
@@ -526,7 +530,7 @@ typedef struct _avitcdlindex_entry {
     TIMECODE time;
     DWORD    dwSMPTEflags;
     DWORD    dwUser;
-    TCHAR    szReelId[12];
+    char    szReelId[12];
     } AVITCDLINDEX_ENTRY;
 
 typedef struct _avitcdlindex {
@@ -725,6 +729,13 @@ struct AVIStreamElement {
 	~AVIStreamElement() { delete[] data.pb; }
 };
 
+// Aggregated problem: number of occurrences plus the first examples
+struct AVIProblemList {
+	DWORD nCount = 0;
+	std::vector<std::string> vExamples;
+	bool Add() { return nCount++ < 5; } // true: the caller should add an example
+};
+
 struct AVIStreamHeader {
 	AVISTREAMHEADER  m_AVIStrhChunk;
 	AVIStreamElement m_AVIStrfChunk;
@@ -755,6 +766,57 @@ struct AVIStreamHeader {
 		return nCount;
 	}
 
+	struct Analysis { // payload analysis, collected while reading 'movi', evaluated in CheckConsistency()
+		int nCodecKind = -1; // AVI_CODEC_xxx (AVIParser.cpp), -1 = not yet determined
+		// MPEG-4 ASP: packed bitstream (several coded VOPs in one chunk), checked here with the chunk numbers
+		bool bPrevPacked = false;
+		DWORD nMPEG4Chunks = 0, nPackedChunks = 0, nFirstPackedChunk = 0, nDummyChunks = 0;
+		// MPEG-4 ASP and the other codecs of the shared codec module (CodecVideo.h): MPEG-1/2, VC-1, WMV7/8, MS-MPEG-4, H.263, AV1, VP8/VP9
+		std::shared_ptr<codec::CVideoStream> pVideo; // created with the first chunk
+		bool bVideoSizeChecked = false;
+		QWORD nVideoRead = 0; // bytes read for the analysis (AVI_VIDEO_READ_BUDGET, AVIParser.cpp)
+		// H.264/HEVC/VVC: SPS found (size checked against 'strf'), chunks analysed
+		bool bSPSFound = false;
+		DWORD nH264ChunksChecked = 0;
+		// MJPEG
+		DWORD nMJPGChunksChecked = 0, nMJPGTwoImages = 0;
+		int nAVI1Polarity = -1; // -1 = no 'AVI1' APP0 marker found
+		bool bMJPGNoSOI = false;
+		// Audio
+		bool bFirstAudioChecked = false;
+		std::shared_ptr<codec::CAudioStream> pAudio; // MPEG audio, AC-3, DTS, ADTS: whole stream analysis (CodecAudio.h)
+		QWORD nAudioRead = 0; // bytes read for the audio analysis (AVI_AUDIO_READ_BUDGET, AVIParser.cpp)
+		// GAB2 subtitles
+		DWORD nGAB2Chunks = 0;
+		// frame types from the bitstream (vids), AVI_FT_xxx (AVIParser.cpp)
+		bool bVideoInit = false, bIntraCodec = false, bXsub = false;
+		DWORD nVideoChunks = 0; // '##dc'/'##db' chunks including empty ones
+		DWORD nFrameTypes[6] = { 0, 0, 0, 0, 0, 0 }; // unknown, key, recovery point, I (not IDR), inter, not coded/empty
+		DWORD nH264Classified = 0, nH264Capped = 0; // H.264 chunks classified, of which only the first bytes were scanned
+		std::shared_ptr<codec::CH26xStream> pH26x; // H.264/HEVC/VVC (CodecH26x.h), created with the first chunk
+		AVIProblemList plDropped; // zero-size video chunks
+		// XSUB bitmap subtitles (DXSB/DXSA)
+		DWORD nXsubChunks = 0;
+		AVIProblemList plXsub;
+		// palette changes '##pc'
+		DWORD nPalChanges = 0;
+		AVIProblemList plPal;
+		// A/V interleave (auds), times in ms
+		DWORD nIlChunks = 0, nIlVideoAtFirst = 0, nIlVideoAtLast = 0, nIlMaxGapChunk = 0, nIlDriftMaxChunk = 0, nIlPendMinChunk = 0, nIlPendMaxChunk = 0;
+		QWORD nIlBytes = 0, nIlLastEndPos = 0, nIlMaxGap = 0;
+		bool bIlPreload = false, bIlDrift = false, bIlPending = false;
+		double dIlEnd = 0.0, dIlMaxChunkDur = 0.0, dIlMaxChunkDurIl = 0.0, dIlPreload = 0.0;
+		double dIlDriftStart = 0.0, dIlDriftMaxRel = 0.0, dIlDriftEnd = 0.0;
+		double dIlPendFirst = 0.0, dIlPendLast = 0.0, dIlPendMin = 0.0, dIlPendMax = 0.0;
+		// OpenDML index verification
+		struct OdmlSuperEntry { QWORD qwOffset; DWORD dwSize; DWORD dwDuration; };
+		struct OdmlStdIndex { QWORD nPos; DWORD nSize; DWORD nEntries; QWORD nTicks; };
+		std::vector<OdmlSuperEntry> vOdmlSuper; // 'indx' super index entries
+		std::vector<OdmlStdIndex> vOdmlStd; // 'ix##' chunks seen in 'movi'
+		DWORD nOdmlStdChunks = 0, nOdmlEntries = 0, nOdmlChecked = 0, nOdmlFirstRiff = 0;
+		QWORD nOdmlLastPos = 0;
+		AVIProblemList plOdmlHeader, plOdmlTarget, plOdmlSize, plOdmlField2, plOdmlOrder, plSuperTarget, plSuperSize, plSuperDuration, plSuperUnreferenced;
+	} m_Analysis;
 	QWORD nStreamSize; 
 	DWORD nInitialFrames;
 	DWORD nMaxElementSize;
@@ -773,17 +835,17 @@ struct AVIStreamHeader {
 class CAVIParser : public CRIFFParser
 {
 public:
-	CAVIParser( class CIOService& ioservice);
+	CAVIParser( CIOService& ioservice );
 	virtual ~CAVIParser();
 
-	void Parse( const _tstring& sIFilename);
+	void Parse( const std::string& sIFilename);
 	static bool Probe( BYTE buffer[12] );
 
 	struct DVFRAMEINFO {
 		bool b16to9;
 		bool bPAL;
-		_tstring sTimecode;
-		_tstring sCreatedDate, sCreatedTime;
+		std::string sTimecode;
+		std::string sCreatedDate, sCreatedTime;
 		dv_aaux_as_pc4_t aaux_as_pc4;
 		// BYTE vaux_vs_pc3;
 	};
@@ -815,6 +877,10 @@ public:
 		QWORD m_nFilePos;
 		const BYTE* m_pData;
 		WORD  m_nSegment;
+		DWORD m_nChunkNo = 0; // 'movi' entry number
+		DWORD m_nFrameNo = 0; // frame number in its video stream
+		BYTE  m_nFrameType = 0; // AVI_FT_xxx from the bitstream (vids)
+		BYTE  m_nIndexKey = 0; // 1 'idx1' matched, 2 'idx1' key frame, 4 'ix##' matched, 8 'ix##' key frame
 //		const AVIStreamHeader* m_pAVIStreamHeader;
 		AVIFrameEntry( WORD nSegment, FOURCC fcc, DWORD nOffset, DWORD nSize, QWORD nFilePos )
 		{
@@ -836,7 +902,7 @@ public:
 			m_nFlags = 0; // ...
 			m_pData = pData;
 		}
-		~AVIFrameEntry() { delete m_pData; }
+		~AVIFrameEntry() { delete[] m_pData; }
 		bool IsStreamEqual( WORD nStream ) const { return HIFCC_NUM( m_fcc ) == nStream; }
 		FOURCC RenumberStream( std::pair<WORD, WORD> StreamNr ) { if ( HIFCC_NUM(m_fcc) == StreamNr.first ) return SETHIFCC_NUM( m_fcc, StreamNr.second ); else return m_fcc; }
 	};
@@ -848,14 +914,14 @@ public:
 		DWORD m_nFlags; // from 'idx1'
 		QWORD m_nMoviFilePos;
 		int  m_nAssigned;
-		_tstring m_sMessage;
+		BYTE m_nSource; // 1 'idx1', 2 OpenDML 'ix##'
+		std::string m_sMessage;
 #ifdef _DEBUG
 		bool  m_bIdx1;
 #endif
-		AVIIndexEntry( WORD nSegment, const AVIMetaIndex *mi, WORD i, QWORD nFileMoviPos )
+		AVIIndexEntry( WORD nSegment, const AVIMetaIndex *mi, DWORD i, QWORD nFileMoviPos )
 		{
-			ASSERT( mi->StandardIndex.qwBaseOffset + mi->StandardIndex.aIndex[i].dwOffset - nFileMoviPos < ((QWORD)1 << 32) );
-			ASSERT( mi->bIndexType == AVIMetaIndex::AVI_INDEX_OF_CHUNKS && mi->bIndexSubType == AVIMetaIndex::AVI_INDEX_SUB_DEFAULT );
+			m_nSource = 2; // offset and index type come from the file, verified in CAVIParser::VerifyStdIndex()
 			m_nOffset = (DWORD)(mi->StandardIndex.qwBaseOffset + mi->StandardIndex.aIndex[i].dwOffset - nFileMoviPos);
 			m_nSize = mi->StandardIndex.aIndex[i].dwSize & AVIMetaIndex::AVISTDINDEX_SIZEMASK;
 			m_nFlags = (DWORD)((mi->StandardIndex.aIndex[i].dwSize & AVIMetaIndex::AVISTDINDEX_DELTAFRAME) == 0 ? AVIINDEXENTRY::AVIIF_KEYFRAME : 0);
@@ -868,8 +934,7 @@ public:
 		}
 		AVIIndexEntry( const AVIINDEXENTRY *ie, int nSkew, QWORD nFileMoviPos )
 		{
-			ASSERT( ie->dwChunkOffset >= 4 );
-			ASSERT( ((DWORD)(ie->dwChunkOffset - nSkew)) < (DWORD)0x80000000 ); // stimmt nicht ganz...
+			m_nSource = 1; // offset comes from the file, mismatches are reported by CAVIParser::CheckIndexEntry()
 			m_nOffset = ie->dwChunkOffset - nSkew;
 			m_nSize = ie->dwChunkLength;
 			m_nFlags = ie->dwFlags;
@@ -910,7 +975,24 @@ public:
 		AVIMAINHEADER m_AVIMainHeader;
 		AVIEXTHEADER  m_AVIExtHeader;
 		bool m_bExtHeader, m_bIsInterleaved, m_bMustUseIndex, m_bIntraFrameIndex, m_bHasIdx1;
-		std::vector<AVIStreamHeader *> m_vpAVIStreamHeader; // gehört nach class Streams?
+		bool m_bIdx1Absolute = false; // 'idx1' offsets relative to the file start instead of 'movi'
+		WORD m_nStrlCount = 0; // number of 'strl' lists in 'hdrl'
+		struct Interleave { // A/V interleave state while reading 'movi'
+			int nPrimaryVideo = -2; // stream number of the main video stream, -1 none, -2 not yet determined
+			DWORD nChunks = 0, nVideoChunks = 0; // data chunks, chunks of the main video stream
+			int nLastKind = 0; // previous chunk: 1 video, 2 audio
+			double dLastTime = 0.0, dMaxDist = 0.0;
+			DWORD nMaxDistChunk = 0;
+			BYTE aPattern[48] = {}; // 'V', 'A', 'o' of the first chunks
+			DWORD nPattern = 0;
+			DWORD nRecLists = 0, nRecEmpty = 0, nInRec = 0, nOutsideRec = 0, nBeforeRec = 0;
+			QWORD nRecEnd = 0;
+			AVIProblemList plRec;
+		} m_Interleave;
+		DWORD m_nOdmlEntriesSeen = 0, m_nOdmlReads = 0; // OpenDML index verification over all streams
+		bool m_bOdmlSampled = false;
+		std::vector<QWORD> m_vRiffSizes; // size of each 'RIFF' 'AVI '/'AVIX' segment
+		std::vector<AVIStreamHeader *> m_vpAVIStreamHeader; // gehÃ¶rt nach class Streams?
 		mvAVIINDEXENTRIES m_mvpIndexEntries;
 		vAVIFRAMEENTRIES m_vpFrameEntries;
 		//vAVIWRITEINDEXENTRIES m_vWriteIndexEntry; // per stream
@@ -927,7 +1009,7 @@ public:
 	inline bool ISFCC_VALID( FOURCC fcc ) const
 	{
 		return (fcc == FCC('LIST') || fcc == FCC('JUNK') || fcc == FCC('RIFF') || fcc == FCC('rec ') || fcc == FCC('idx1') 
-				|| ((LOFCC(fcc) == LOFCC(FCC('##__')) || LOFCC(fcc) == LOFCC(FCC('##32')) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())
+				|| (((LOFCC(fcc) == LOFCC(FCC('##__')) || LOFCC(fcc) == LOFCC(FCC('##32'))) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())
 #if 0
 				|| LOFCC(fcc) == LOFCC(FCC('##wb')) || LOFCC(fcc) == LOFCC(FCC('##db'))
 				|| LOFCC(fcc) == LOFCC(FCC('##ix')) || LOFCC(fcc) == LOFCC(FCC('##dc')) 
@@ -972,10 +1054,34 @@ public:
 	void RIFFDumpAvi_StrfAudsHeader( int hti, const WAVEFORMATEX* wf, DWORD nSize, const AVISTREAMHEADER* pash ) const;
 
 protected:
+	// payload analysis (MPEG-4 ASP, H.264, MJPEG, MPEG audio, AC-3, DTS, GAB2), camera metadata, size/limit checks
+	BYTE AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, DWORD nChunk, bool bTraced, DWORD nFullSize, std::span<const BYTE> tail = {} );
+	void AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nRead, DWORD nSize, DWORD nChunkNo, QWORD nPos, bool bTraced );
+	void TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD nChunkNo );
+	void TrackRecList( QWORD nListPos, DWORD nSize );
+	QWORD VerifyStdIndex( const AVIMetaIndex* mi, DWORD nSize, QWORD nChunkPos, WORD nStream, bool bInMovi );
+	void VerifyOdmlIndexes();
+	bool ReadAt( QWORD nPos, void* p, DWORD n );
+	bool RIFFDumpAvi_VideoExtraData( int hti, const my::BITMAPINFOHEADER* bh, DWORD nSize ) const;
+	void RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DWORD nSize ) const;
+	void AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, bool bTraced );
+	void AnalyzeAudioChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize );
+	void DumpGAB2Chunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize );
+	ERET RIFFReadAvi_NcdtList( int hti, DWORD nParentSize );
+	ERET RIFFReadAvi_IditChunk( int hti, DWORD nSize );
+	bool IsIdx1Absolute( const AVIINDEXENTRY* ie, QWORD nReadFileMoviPos ) const;
+	void RIFFCheckAvi_MP3Muxing( int hti, const WAVEFORMATEX* wf, const AVISTREAMHEADER* pash ) const;
+	void RIFFDumpAvi_AACConfig( int hti, const WAVEFORMATEX* wf, DWORD nSize ) const;
+	void CheckStreamAnalysis( int hti, const AVIStreamHeader* pash ) const;
+	void CheckFileLimits( int hti ) const;
+	void CheckInterleave( int hti ) const;
+	void CheckKeyFrames( int hti, const AVIStreamHeader* pash ) const;
+	void ReportProblems( int hti, const AVIProblemList& pl, CIOService::EPRIORITY e, const std::string& sText ) const;
+	static std::string GetAudioFormatName( DWORD nTag );
 	void DumpWriteIndexEntries( int hti, const vAVIINDEXENTRIES *ie, DWORD nIndex ) const;
 	void DumpWriteIndexEntry( int hti, const AVIIndexEntry* ie, DWORD nIndex, bool bMessage ) const;
 
-	_tstring GetVideoFormat( FOURCC fcc ) const;
+	std::string GetVideoFormat( FOURCC fcc ) const;
 	
 	void CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI );
 	bool AssignFramesIndex( int hti );

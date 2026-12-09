@@ -6,17 +6,17 @@
 class CAVIWriter : public CIOServiceHelper
 {
 public:
-	CAVIWriter( class CIOService& ioservice, CAVIParser::AVIFileHeader* pAVIDesc );
+	CAVIWriter( CIOService& ioservice, CAVIParser::AVIFileHeader* pAVIDesc );
 	~CAVIWriter();
 
-	bool WriteAVIFile( int hti, const _tstring& sOFilename );
+	bool WriteAVIFile( int hti, const std::string& sOFilename );
 
 protected:
 	bool Save( int hti );
 	DWORD CalcStreamHeaderSize( WORD nStream ) const;
 	bool WriteHeader_Phase1( int hti );
 	bool WriteHeader_Phase2( int hti );
-	int  WriteChunkMovi( int hti, WORD nSegmentCount ); // -1 Fehler, 0 fertig, 1 n‰chster Chunk
+	int  WriteChunkMovi( int hti, WORD nSegmentCount ); // -1 Fehler, 0 fertig, 1 n√§chster Chunk
 	bool WriteChunkIdx1( int hti, DWORD nvFrameEntryStartPos, QWORD nWriteFileMoviPos );
 	bool WriteStandardIndex( int hti, FOURCC fcc, WORD nCount, DWORD nFrameEntryStartPos, QWORD nPosIndx, QWORD nPosMovi, bool bDump, bool bTight );
 	bool WriteMetaIndex( int hti, WORD nStream, bool bDump );
@@ -32,7 +32,7 @@ protected:
 	DWORD m_nSegment1Size;
 	DWORD m_nvFrameEntryPos;
 	QWORD m_nSizePayload;
-	_tstring m_sOFilename;
+	std::string m_sOFilename;
 
 	CAVIParser::AVIFileHeader* m_pAVIDesc;
 

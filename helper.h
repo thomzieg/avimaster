@@ -30,18 +30,16 @@
 #include <stdlib.h>
 #include <set>
 #include <functional>
+#include <format>
+#include <string_view>
+#include <type_traits>
 
 
 #if defined(LINUX32) || defined(LINUX64)
-#ifndef _CONSOLE
-#define _CONSOLE
-#endif
 #define POSIX_SOURCE
-//#define _UNICODE
 #include <uchar.h>
 #endif
 
-#ifdef _CONSOLE
 #if defined(_WIN32) || defined(_WIN64)
 #define NOMINMAX 
 #include <crtdbg.h>
@@ -57,58 +55,28 @@ namespace win {
 #endif
 #endif  // _DEBUG
 
-#else // !_CONSOLE
-#include "stdafx.h"
-#define win
-#endif // _CONSOLE
 #include <assert.h>
-#if defined(_WIN32) || defined(_WIN64)
-#include <tchar.h>
-#else // !WIN
+#if !defined(_WIN32) && !defined(_WIN64)
 #include <dirent.h>
-#endif // WIN
+#endif // !WIN
 
 #pragma warning(pop)
 
 
-#ifdef _UNICODE
-typedef std::wstring _tstring;
-typedef std::wstringstream _tstringstream;
-typedef std::wostream _tostream;
-#define _tcout std::wcout
-#define _tcerr std::wcerr
-#define _tcin std::wcin
-//#define _T(a) L##a
-#else
-typedef std::string _tstring;
-typedef std::stringstream _tstringstream;
-typedef std::ostream _tostream;
-#define _tcout std::cout
-#define _tcerr std::cerr
-#define _tcin std::cin
-//#define _T(a) a
-#endif  // _UNICODE
+// All strings are UTF-8 encoded std::string (the sources are compiled with /execution-charset:utf-8).
+// Only at the boundaries to the OS (file names, console) Windows gets UTF-16.
 
 #ifdef _DEBUG
 #define VERIFY(a) ASSERT(a)
-#ifdef _CONSOLE
 #define ASSERT(a) _ASSERTE(a)
 
-#ifdef UNICODE
-#define TRACE2(t,a,b) { wchar_t _s[1024]; _stprintf( _s, t, a, b ); _tcerr << _s; }
-#define TRACE3(t,a,b,c) { wchar_t _s[1024]; _stprintf( _s, t, a, b, c ); _tcerr << _s; }
-#else
-#define TRACE2(t,a,b) { char _s[1024]; _stprintf( _s, t, a, b ); _tcerr << _s; }
-#define TRACE3(t,a,b,c) { char _s[1024]; _stprintf( _s, t, a, b, c ); _tcerr << _s; }
-#endif
-#endif
-#else
+#define TRACE2(t,a,b) { char _s[1024]; snprintf( _s, sizeof( _s ), t, a, b ); std::cerr << _s; }
+#define TRACE3(t,a,b,c) { char _s[1024]; snprintf( _s, sizeof( _s ), t, a, b, c ); std::cerr << _s; }
+#else // release
 #define VERIFY(a) ((void)(a))
-#ifdef _CONSOLE
-#define ASSERT(a) _ASSERTE(a)
+#define ASSERT(a) ((void)0)
 #define TRACE2(t,a,b)
 #define TRACE3(t,a,b,c)
-#endif
 #endif
 
 typedef const char char08; // UTF-8, MBCS Windows
@@ -117,9 +85,7 @@ typedef const char16_t char16; // UTF-16, Windows
 
 #if defined(_WIN32) || defined(_WIN64)
 typedef unsigned __int64 QWORD;
-#ifdef _CONSOLE
 typedef unsigned __int32 DWORD;
-#endif
 typedef unsigned __int16 WORD;
 typedef unsigned __int8  BYTE;
 #else // Linux
@@ -127,30 +93,16 @@ typedef unsigned long long QWORD;
 typedef unsigned int   DWORD;
 typedef unsigned short WORD;
 typedef unsigned char  BYTE;
-typedef char _TCHAR;
 typedef long long __int64;
 typedef unsigned int UINT;
 #define MAXDWORD 0xffffffff
 #define MAXWORD 0xffff
-#define _T(a) a
 #define _W64
 #define _ASSERTE(a) assert(a)
 #define __cdecl
 #define _isatty isatty
 #define __iscsym(a) (isalnum(a) || a == '_') 
 #define _file _fileno // cout->_fileno
-#define _tcslen strlen
-#define _tstoi atoi
-#define _tstof atof
-#define _tcsncmp strncmp
-#define _tcscmp strcmp
-#define _tcsncpy strncpy
-#define _tgetcwd getcwd
-#define _tcscat strcat
-#define _tcsstr strstr
-#define _tcstol strtol
-#define _taccess access
-#define _tmain main
 #define gmtime_s(a,b) gmtime_r(b,a)
 #define WINDOWS_TICK 10000000
 #define SEC_TO_UNIX_EPOCH 11644473600LL
@@ -162,10 +114,8 @@ inline time_t WindowsTickToUnixSeconds(long long windowsTicks)
 typedef BYTE TRIPLE[3];
 typedef QWORD DWORDLONG;
 typedef wchar_t WCHAR;
-#ifdef _CONSOLE
 typedef QWORD LONGLONG;
 typedef DWORD BOOL;
-#endif
 typedef long LONG;
 typedef short SHORT;
 typedef unsigned short USHORT;
@@ -192,56 +142,79 @@ typedef DWORD ULONG_PTR;
 #define _MAX_EXT    _MAX_PATH /* max. length of extension component */
 #endif
 
-#ifdef _CONSOLE
 struct GUID {
     DWORD Data1;
     WORD Data2;
     WORD Data3;
     BYTE Data4[8];
 };
-#endif
 
 #undef LOWORD
 #undef HIWORD
 	inline WORD LOWORD( DWORD n ) { return static_cast<WORD>( n & 0x0000ffff ); }
 	inline WORD HIWORD( DWORD n ) { return static_cast<WORD>( n >> 16 ); }
 
-	inline std::wstring ToWideString( const char* pStr, size_t len = -1 ); 
-	inline std::string ToNarrowString( const wchar_t* pws, size_t len );
-	inline std::wstring ToWideString( const std::string& str ) { return ToWideString( str.c_str(), str.length() ); }
-	inline std::string ToNarrowString( const std::wstring& str ) { return ToNarrowString( str.c_str(), str.length() ); }
+	inline std::string ToStringFromLatin1( const char08* p, size_t len ); // every byte is the code point U+0000..U+00FF
+#if defined(_WIN32) || defined(_WIN64)
+	inline std::wstring Utf8ToWide( std::string_view s ); // only for the W-APIs of Windows (file names, console)
+	inline std::string WideToUtf8( std::wstring_view s );
+#endif
 
-	// ToString( t, iomanip& m );
-	template<typename T> inline _tstring ToString( T t ) { _tstringstream s; s << t; return s.str(); };
-//	template<> inline _tstring ToString<BYTE>( BYTE t ) { _tstringstream s; if ( isprint( t ) ) s << '\'' << (char)t << '\'' << " (" << t << ')'; else s << t; return s.str(); };
-#ifdef _UNICODE
-	template<> inline _tstring ToString<BYTE>( BYTE t ) { _tstringstream s; s << t; return s.str(); };
-#else
-	template<> inline _tstring ToString<BYTE>( BYTE t ) { _tstringstream s; s << (WORD)t; return s.str(); };
-#endif
-	template<> inline _tstring ToString<_TCHAR>( _TCHAR t ) { _tstringstream s; s << _T('\'') << (_TCHAR)t << _T('\'') << _T(" (") << (WORD)t << _T(')'); return s.str(); };
-#if !defined(LINUX64) // ???
-	template<> inline _tstring ToString<size_t>( size_t t ) { _tstringstream s; s << (unsigned __int64)t; return s.str(); };
-#endif
-	template<> inline _tstring ToString<GUID>( GUID t ) { _tstringstream s; s.fill( _T('0') ); s.flags( std::ios::right ); s << _T("{") << std::hex << std::setw(8) << t.Data1 << _T("-") << std::setw(4) << (DWORD)t.Data2 << _T("-") << std::setw(4) << (DWORD)t.Data3 << _T("-") << std::setw(2) << (DWORD)t.Data4[0] << std::setw(2) << (DWORD)t.Data4[1] << _T("-") << std::setw(2) << (DWORD)t.Data4[2] << std::setw(2) << (DWORD)t.Data4[3] << std::setw(2) << (DWORD)t.Data4[4] << std::setw(2) << (DWORD)t.Data4[5] << std::setw(2) << (DWORD)t.Data4[6] << std::setw(2) << (DWORD)t.Data4[7] << _T("}"); return s.str(); }; // cast to DWORD as WORD is wchar_t
-	template<> inline _tstring ToString<const _tstring&>( const _tstring& t ) { return t; }
-	template<> inline _tstring ToString<const _TCHAR*>( const _TCHAR* t ) { return _tstring( t ); }
-	inline _tstring ToStringFromUTF8(const char08* t, size_t len);
-	inline _tstring ToStringFromUTF16(const char16* t, size_t len);
-	//inline _tstring ToStringFromUTF32(const char32* t, size_t len);
-	inline _tstring ToStringFromMBCS(const char08* t, size_t len);
-//	inline _tstring ToString( const _TCHAR* t, size_t len ) { return _tstring( t, len ); }
-#ifdef _UNICODE
-	inline _tstring ToString( const std::string& t ) { return ToWideString( t ); } // wird als Template nicht gegriffen
-//	template<> inline _tstring ToString<const std::string&>( const std::string& t ) { return ToWideString( t ); }
-	template<> inline std::wstring ToString<const char*>( const char* t ) { return ToWideString( t ); }
-	inline std::wstring ToString( const char* t, size_t len ) { return ToWideString( t, len ); }
-#else // MBCS
-	//inline std::string ToString( const std::wstring& t ) { return ToNarrowString( t ); } // wird als Template nicht gegriffen
-//	template<> inline std::string ToString<const std::wstring&>( const std::wstring& t ) { return ToNarrowString( t ); }
-	template<> inline std::string ToString<const wchar_t*>( const wchar_t* t ) { return ToNarrowString( t ); }
-	inline std::string ToString( const wchar_t* t, size_t len ) { return ToNarrowString( t, len ); }
-#endif // _UNICODE
+	// Numbers become decimal text. A char is taken as a Latin-1 character, as the former UTF-16 streams did.
+	template<typename T> inline std::string ToString( T t )
+	{
+		if constexpr ( std::is_same_v<T, char> )
+			return ToStringFromLatin1( &t, 1 );
+		else if constexpr ( std::is_same_v<T, bool> )
+			return t ? "1" : "0";
+		else if constexpr ( std::is_integral_v<T> )
+			return std::to_string( t );
+		else if constexpr ( std::is_same_v<T, const char*> || std::is_same_v<T, char*> )
+			return std::string( t );
+		else {
+			std::ostringstream s;
+			s << t;
+			return s.str();
+		}
+	}
+	inline std::string ToString( const std::string& t ) { return t; }
+	template<> inline std::string ToString<GUID>( GUID t )
+	{
+		return std::format( "{{{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}}}", t.Data1, t.Data2, t.Data3,
+			t.Data4[0], t.Data4[1], t.Data4[2], t.Data4[3], t.Data4[4], t.Data4[5], t.Data4[6], t.Data4[7] );
+	}
+	inline std::string ToStringFromUTF8(const char08* t, size_t len);
+	inline std::string ToStringFromUTF16(const char16* t, size_t len);
+	//inline std::string ToStringFromUTF32(const char32* t, size_t len);
+	inline std::string ToStringFromMBCS(const char08* t, size_t len);
+
+	// Length of UTF-8 text in characters, counted like UTF-16 (a supplementary character counts 2), for limits of shown text
+	inline size_t TextLength( std::string_view s )
+	{
+		size_t n = 0;
+		for ( const char ch : s ) {
+			const unsigned char c = static_cast<unsigned char>( ch );
+			if ( (c & 0xC0) != 0x80 )
+				n += (c >= 0xF0 ? 2 : 1);
+		}
+		return n;
+	}
+	// Byte offset after the first nChars characters (counted like TextLength()), never inside a UTF-8 sequence
+	inline size_t TextOffset( std::string_view s, size_t nChars )
+	{
+		size_t n = 0, i = 0;
+		for ( ; i < s.size(); ++i ) {
+			const unsigned char c = static_cast<unsigned char>( s[i] );
+			if ( (c & 0xC0) == 0x80 )
+				continue;
+			const size_t w = (c >= 0xF0 ? 2 : 1);
+			if ( n + w > nChars )
+				break;
+			n += w;
+		}
+		return i;
+	}
+	inline std::string TextLeft( std::string_view s, size_t nChars ) { return std::string( s.substr( 0, TextOffset( s, nChars ) ) ); }
 
 	template<typename T> static inline T FlipBytes( const T* t );
 	template<> inline BYTE FlipBytes<BYTE>( const BYTE* t ) { return *t; }
@@ -254,50 +227,70 @@ struct GUID {
 	template<> inline QWORD FlipBytes<QWORD>( /*[Pre(ValidElements=1)]*/const QWORD* t ) { 
 		const BYTE* p = reinterpret_cast<const BYTE*>( t ); return (QWORD)p[7] | (QWORD)p[6] << 8 | (QWORD)p[5] << 16 | (QWORD)p[4] << 24 | (QWORD)p[3] << 32 | (QWORD)p[2] << 40 | (QWORD)p[1] << 48 | (QWORD)p[0] << 56; }
 
-#if !defined(_WIN32) && !defined(_WIN64)
-inline void _tsplitpath( const _TCHAR* path, _TCHAR* drive, _TCHAR* dir, _TCHAR* fname, _TCHAR* ext );
+	bool PartMetInfo( const std::string& sMetFile, std::string& sFilename ); // TODO in IOService oder IOBase verlagern???
+	// Splits a path like _splitpath(): drive "X:", directory up to and including the last separator, name, extension from the last '.' on.
+	// Works on UTF-8 as all separators are ASCII.
+	struct PathParts { std::string sDrive, sDir, sName, sExt; };
+	inline PathParts SplitPath( std::string_view s )
+	{
+		PathParts r;
+#if defined(_WIN32) || defined(_WIN64)
+		if ( s.size() >= 2 && s[1] == ':' ) {
+			r.sDrive = s.substr( 0, 2 );
+			s.remove_prefix( 2 );
+		}
+		const size_t nSep = s.find_last_of( "\\/" );
+#else
+		const size_t nSep = s.rfind( '/' );
 #endif
-	bool PartMetInfo( const _tstring& sMetFile, _tstring& sFilename ); // TODO in IOService oder IOBase verlagern???
-	inline _tstring FilenameAppend( const _tstring& sFilepath, const _tstring sAppend ) // Appends to name (leaving extension at end)
-	{
-		_TCHAR sDrive[_MAX_DRIVE], sPath[_MAX_PATH], sFName[_MAX_FNAME], sExt[_MAX_EXT];
-		_tsplitpath( sFilepath.c_str(), sDrive, sPath, sFName, sExt );
-		return (_tstring)sDrive + (_tstring)sPath + (_tstring)sFName + sAppend + (_tstring)sExt;
+		if ( nSep != std::string_view::npos ) {
+			r.sDir = s.substr( 0, nSep + 1 );
+			s.remove_prefix( nSep + 1 );
+		}
+		const size_t nDot = s.rfind( '.' );
+		if ( nDot != std::string_view::npos ) {
+			r.sExt = s.substr( nDot );
+			s = s.substr( 0, nDot );
+		}
+		r.sName = s;
+		return r;
 	}
-	inline _tstring FilenameExtensionReplace( const _tstring& sFilepath, const _tstring sNewExtension )
+	inline std::string FilenameAppend( const std::string& sFilepath, const std::string& sAppend ) // Appends to name (leaving extension at end)
 	{
-		_TCHAR sDrive[_MAX_DRIVE], sPath[_MAX_PATH], sFName[_MAX_FNAME];
-		_tsplitpath( sFilepath.c_str(), sDrive, sPath, sFName, nullptr );
-		return (_tstring)sDrive + (_tstring)sPath + (_tstring)sFName + sNewExtension;
+		const PathParts p = SplitPath( sFilepath );
+		return p.sDrive + p.sDir + p.sName + sAppend + p.sExt;
 	}
-	inline _tstring FilenameGetExtension( const _tstring& sFilepath ) 
+	inline std::string FilenameExtensionReplace( const std::string& sFilepath, const std::string& sNewExtension )
 	{
-		_TCHAR sExt[_MAX_FNAME];
-		_tsplitpath( sFilepath.c_str(), nullptr, nullptr, nullptr, sExt );
-		return (_tstring)sExt;
+		const PathParts p = SplitPath( sFilepath );
+		return p.sDrive + p.sDir + p.sName + sNewExtension;
 	}
-	inline _tstring FilenameGetNameExt( const _tstring& sFilepath ) 
+	inline std::string FilenameGetExtension( const std::string& sFilepath )
 	{
-		_TCHAR sFName[_MAX_FNAME], sExt[_MAX_FNAME];
-		_tsplitpath( sFilepath.c_str(), nullptr, nullptr, sFName, sExt );
-		return (_tstring)sFName + (_tstring)sExt;
+		return SplitPath( sFilepath ).sExt;
 	}
-
-	template<typename T> static inline _tstring ToHexString( T t ) 
-	{ 
-		_tstringstream s; s.fill( _T('0') ); 
-		s.flags( std::ios::right ); 
-		s << std::hex << std::setw( sizeof( t ) * 2 ) << t; 
-		return s.str(); };
-	template<> inline _tstring ToHexString( BYTE t ) 
-	{ 
-		_tstringstream s; s.fill( _T('0') ); 
-		s.flags( std::ios::right ); 
-		s << std::hex << std::setw( 2 ) << (WORD)t; 
-		return s.str(); };
-	static inline _tstring FCCToString( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); _tstring s = _T("'"); s += !isprint(p[0]) ? _T(' ') : (_TCHAR)p[0]; s += !isprint(p[1]) ? _T(' ') : (_TCHAR)p[1]; s += !isprint(p[2]) ? _T(' ') : (_TCHAR)p[2]; s += !isprint(p[3]) ? _T(' ') : (_TCHAR)p[3]; s+= _T("'"); return s; };
-	static inline _tstring DurationToLengthString( DWORD lengthms, double fps ) { if ( fps < 0.01 ) return _T("\?\?\? fps < 0.01"); _tstringstream s; s.fill( _T('0') ); s.flags( std::ios::right ); s << (int)((double)lengthms / 1000 / 60 / 60) << _T(':') << std::setw(2) << (int)((double)lengthms / 1000 / 60)%60 << _T(':') << std::setw(2) << (int)((double)lengthms / 1000)%60 << _T(':') << std::setw(2) << (int)(fmod( (double)lengthms / 1000, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << _T(" (") << fps << _T(" fps") << (fps == 25.0 ? _T(", PAL)") : ((int)(fps * 100) == 2997 || fps == 30.0 ? _T(", NTSC)") : _T(")"))); return s.str(); }
-	static inline _tstring FramesToLengthString( DWORD frames, double fps ) { if ( fps < 0.01 ) return _T("\?\?\? fps < 0.01"); _tstringstream s; s.fill( _T('0') ); s.flags( std::ios::right ); s << (int)(frames / fps / 60 / 60) << _T(':') << std::setw(2) << (int)(frames / fps / 60)%60 << _T(':') << std::setw(2) << (int)(frames / fps)%60 << _T(':') << std::setw(2) << (int)(fmod( frames, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << _T(" (") << fps << _T(" fps") << (fps == 25.0 ? _T(", PAL)") : ((int)(fps * 100) == 2997 || fps == 30.0 ? _T(", NTSC)") : _T(")"))); return s.str(); }
+	inline std::string FilenameGetNameExt( const std::string& sFilepath )
+	{
+		const PathParts p = SplitPath( sFilepath );
+		return p.sName + p.sExt;
+	}
+	// zero padded to the size of the type, negative values as two's complement
+	template<typename T> static inline std::string ToHexString( T t )
+	{
+		static_assert( !std::is_same_v<T, char> && !std::is_same_v<T, wchar_t> && !std::is_same_v<T, bool>, "ToHexString of a character" );
+		if constexpr ( std::is_integral_v<T> )
+			return std::format( "{:0{}x}", static_cast<std::make_unsigned_t<T>>( t ), sizeof( t ) * 2 );
+		else {
+			std::ostringstream s;
+			s.fill( '0' );
+			s.flags( std::ios::right );
+			s << std::hex << std::setw( sizeof( t ) * 2 ) << t;
+			return s.str();
+		}
+	}
+	static inline std::string FCCToString( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); std::string s = "'"; s += !isprint(p[0]) ? ' ' : (char)p[0]; s += !isprint(p[1]) ? ' ' : (char)p[1]; s += !isprint(p[2]) ? ' ' : (char)p[2]; s += !isprint(p[3]) ? ' ' : (char)p[3]; s+= "'"; return s; };
+	static inline std::string DurationToLengthString( DWORD lengthms, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)((double)lengthms / 1000 / 60 / 60) << ':' << std::setw(2) << (int)((double)lengthms / 1000 / 60)%60 << ':' << std::setw(2) << (int)((double)lengthms / 1000)%60 << ':' << std::setw(2) << (int)(fmod( (double)lengthms / 1000, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
+	static inline std::string FramesToLengthString( DWORD frames, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)(frames / fps / 60 / 60) << ':' << std::setw(2) << (int)(frames / fps / 60)%60 << ':' << std::setw(2) << (int)(frames / fps)%60 << ':' << std::setw(2) << (int)(fmod( frames, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
 
 	static inline DWORD GCD( DWORD a, DWORD b );
 	static inline int BCD2Int( BYTE bcd ) { return 10 * ((bcd & 0xf0) >> 4) + (bcd & 0x0f); }
@@ -306,83 +299,131 @@ inline void _tsplitpath( const _TCHAR* path, _TCHAR* drive, _TCHAR* dir, _TCHAR*
 	// Count set 1 bits
 	static inline int BitsUsed( DWORD x ) { int numBits = 0; while (x != 0) { x >>= 1; ++numBits; } return numBits; }
 
-inline std::wstring ToWideString( const char* pns, size_t len ) 
+inline std::string ToStringFromLatin1( const char08* p, size_t len )
 {
-	size_t l = (len != (size_t)-1 ? len : strlen( pns ));
-	ASSERT( l < UINT_MAX / sizeof( wchar_t ) );
-//	if ( l >= UINT_MAX / sizeof( wchar_t ) )
-//		l = (UINT_MAX / sizeof( wchar_t )) - sizeof( wchar_t );
-	wchar_t* pws = new wchar_t[l + 1];
-	l = mbstowcs( pws, pns, l );
-	ASSERT( l != (size_t)-1 );
-	if ( l == (size_t)-1 ) {
-		delete[] pws;
-		return  L"";
+	std::string s;
+	s.reserve( len );
+	for ( size_t i = 0; i < len; ++i ) {
+		const unsigned char c = static_cast<unsigned char>( p[i] );
+		if ( c < 0x80 )
+			s += static_cast<char>( c );
+		else {
+			s += static_cast<char>( 0xC0 | (c >> 6) );
+			s += static_cast<char>( 0x80 | (c & 0x3F) );
+		}
 	}
-	pws[l] = L'\0';
-	std::wstring ws( pws );
-	delete[] pws;
-	return ws;
+	return s;
 }
 
-inline _tstring ToStringFromMBCS(const char08* ps, size_t len)
+#if defined(_WIN32) || defined(_WIN64)
+inline std::wstring Utf8ToWide( std::string_view s )
+{
+	if ( s.empty() || s.size() > (size_t)INT_MAX )
+		return std::wstring();
+	// invalid sequences become U+FFFD
+	const int n = win::MultiByteToWideChar( CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0 );
+	if ( n <= 0 )
+		return std::wstring();
+	std::wstring w( (size_t)n, L'\0' );
+	if ( win::MultiByteToWideChar( CP_UTF8, 0, s.data(), (int)s.size(), w.data(), n ) <= 0 )
+		return std::wstring();
+	return w;
+}
+inline std::string WideToUtf8( std::wstring_view w )
+{
+	if ( w.empty() || w.size() > (size_t)INT_MAX )
+		return std::string();
+	// unpaired surrogates become U+FFFD
+	const int n = win::WideCharToMultiByte( CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr );
+	if ( n <= 0 )
+		return std::string();
+	std::string s( (size_t)n, '\0' );
+	if ( win::WideCharToMultiByte( CP_UTF8, 0, w.data(), (int)w.size(), s.data(), n, nullptr, nullptr ) <= 0 )
+		return std::string();
+	return s;
+}
+#endif
+
+inline std::string ToStringFromMBCS(const char08* ps, size_t len)
 {
 	ASSERT(len != (size_t)-1);
+	if (len == 0 || len == (size_t)-1)
+		return std::string(); // MultiByteToWideChar() returns 0 for empty input
 #if defined(_WIN32) || defined(_WIN64)
-#if defined( _UNICODE )
-	wchar_t* buff1 = new wchar_t[len + 1];
-	if (win::MultiByteToWideChar(CP_UTF8, 0, ps, (int)len, buff1, (int)len) == 0)
-		exit(1);
-	buff1[len] = L'\0';
-	_tstring s = _tstring(buff1);
-	delete[] buff1;
-	return s;
-#else
-	return _tstring(ps, len);
-#endif
+	if (len > (size_t)INT_MAX)
+		return std::string();
+	const int n = win::MultiByteToWideChar(CP_ACP, 0, ps, (int)len, nullptr, 0); // MBCS = ANSI code page
+	if (n <= 0)
+		return std::string();
+	std::wstring w((size_t)n, L'\0');
+	if (win::MultiByteToWideChar(CP_ACP, 0, ps, (int)len, w.data(), n) <= 0)
+		return std::string();
+	w.resize(wcslen(w.c_str())); // stops at an embedded NUL
+	return WideToUtf8(w);
 #else // Linux
 	wchar_t* pws = new wchar_t[len + 1];
 	char* loc = std::setlocale(LC_CTYPE, "en_US.cp1252");
 	len = mbstowcs(pws, ps, len);
 	ASSERT(len >= 0);
 	pws[len] = L'\0';
-	_tstring s = ToStringFromUTF16((const char16*)pws, len);
+	std::string s = ToStringFromUTF16((const char16*)pws, len);
 	delete[] pws;
 	std::setlocale(LC_CTYPE, loc);
 	return s;
 #endif
 }
-inline _tstring ToStringFromUTF8(const char08* ps, size_t len)
+// Formats seconds relative to 1970-01-01 00:00:00 UTC as "YYYY-MM-DD hh:mm:ss".
+// Works for dates before 1970 as well (e.g. QuickTime 1904 or NTP 1900 epoch), unlike gmtime().
+inline std::string FormatUTCDateTime(long long nSeconds)
+{
+	long long nDays = nSeconds / 86400, nRem = nSeconds % 86400;
+	if (nRem < 0) {
+		nRem += 86400;
+		--nDays;
+	}
+	// civil_from_days (H. Hinnant), proleptic Gregorian calendar
+	nDays += 719468;
+	const long long nEra = (nDays >= 0 ? nDays : nDays - 146096) / 146097;
+	const long long nDoe = nDays - nEra * 146097;                                 // [0, 146096]
+	const long long nYoe = (nDoe - nDoe / 1460 + nDoe / 36524 - nDoe / 146096) / 365; // [0, 399]
+	const long long nDoy = nDoe - (365 * nYoe + nYoe / 4 - nYoe / 100);          // [0, 365]
+	const long long nMp = (5 * nDoy + 2) / 153;                                    // [0, 11]
+	const long long nDay = nDoy - (153 * nMp + 2) / 5 + 1;                         // [1, 31]
+	const long long nMonth = nMp < 10 ? nMp + 3 : nMp - 9;                         // [1, 12]
+	const long long nYear = nYoe + nEra * 400 + (nMonth <= 2 ? 1 : 0);
+	std::stringstream ss;
+	ss.fill('0');
+	ss << std::setw(4) << nYear << "-" << std::setw(2) << nMonth << "-" << std::setw(2) << nDay << " "
+	   << std::setw(2) << nRem / 3600 << ":" << std::setw(2) << (nRem / 60) % 60 << ":" << std::setw(2) << nRem % 60;
+	return ss.str();
+}
+inline std::string ToStringFromUTF8(const char08* ps, size_t len)
 {
 #if defined(_WIN32) || defined(_WIN64)
 	if (len == (size_t)-1)
 		len = strlen((const char*)ps);
-	wchar_t* buff1 = new wchar_t[len + 1];
-	int rc = win::MultiByteToWideChar(CP_UTF8, 0, ps, (int)len, buff1, (int)len + 1);
-	if (rc == 0 || rc > (int)len)
-		exit(1);
-	buff1[len] = _T('\0');
-#if defined( _UNICODE )
-	_tstring s = _tstring(buff1);
-	delete[] buff1;
-	return s;
-#else
-	char* buff2 = new char[len + 1];
-	if (win::WideCharToMultiByte(CP_UTF8, 0, buff1, -1, buff2, (int)len + 1, nullptr, nullptr) == 0)
-		exit(1);
-	_tstring s = _tstring(buff2);
-	delete[] buff1;
-	delete[] buff2;
-	return s;
-#endif
+	if (len == 0 || len > (size_t)INT_MAX)
+		return std::string();
+	// validated by a round trip: invalid sequences become U+FFFD, the result must never overflow or abort
+	std::wstring w = Utf8ToWide(std::string_view(ps, len));
+	w.resize(wcslen(w.c_str())); // stops at an embedded NUL as before
+	return WideToUtf8(w);
 #else // Linux
-	return _tstring(ps, len);
+	return std::string(ps, len);
 #endif
 }
-inline _tstring ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t len)
+inline std::string ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t len)
 {
+	// len counts UTF-16 code units, (size_t)-1 = until NUL; stops early at a NUL inside len
+	size_t l = 0;
+	if (len == (size_t)-1)
+		l = std::char_traits<char16_t>::length(pws);
+	else
+		while (l < len && pws[l] != 0)
+			++l;
+	if (l == 0)
+		return std::string();
 #if defined(LINUX32) || defined(LINUX64)
-	size_t l = (len != (size_t)-1 ? len : std::char_traits<char16_t>::length(pws));
 	char* pns = new char[l * 2 + 1];
 	//	l = wcstombs( pns, pws, l );
 
@@ -393,97 +434,21 @@ inline _tstring ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t len)
 	}
 
 	l = l * 2; // ...
-	//	if ( l == (size_t)-1 ) { // es gibt keine negativen Rückgabewerte...
+	//	if ( l == (size_t)-1 ) { // es gibt keine negativen RÃ¼ckgabewerte...
 	//		ASSERT( false );
-	if (l == 0) { // Falls l == 0 beim Aufruf ist es ok, wenn 0 zurückkommt..
+	if (l == 0) { // Falls l == 0 beim Aufruf ist es ok, wenn 0 zurÃ¼ckkommt..
 		delete[] pns;
 		return "";
 	}
 	pns[l] = '\0';
-	_tstring ns(pns);
+	std::string ns(pns);
 	delete[] pns;
 	return ns;
 #else
-	return _tstring((const wchar_t*)pws);
+	return WideToUtf8(std::wstring_view((const wchar_t*)pws, l));
 #endif
 }
-inline std::string ToNarrowString( const wchar_t* pws, size_t len )
-{
-	size_t l = (len != (size_t)-1 ? len : wcslen( pws ));
-	char* pns = new char[l * 2 + 1];
-//	l = wcstombs( pns, pws, l );
-#if !defined(_WIN32) && !defined(_WIN64)
-	l = wcstombs( pns, pws, l );
-#else
-	// Vorteil: wandelt auch, wenn nicht alle Zeichen wandelbar sind (fügt '?' ein)
-	l = (size_t)win::WideCharToMultiByte( CP_OEMCP, 0, pws, (int)l, pns, (int)l * 2 + 1, nullptr, nullptr );
-#endif
-//	if ( l == (size_t)-1 ) { // es gibt keine negativen Rückgabewerte...
-//		ASSERT( false );
-	if ( l == 0 ) { // Falls l == 0 beim Aufruf ist es ok, wenn 0 zurückkommt..
-		delete[] pns;
-		return "";
-	}
-	pns[l] = '\0';
-	std::string ns( pns );
-	delete[] pns;
-	return ns;
-}
 
-#if !defined(_WIN32) && !defined(_WIN64)
-inline void _tsplitpath( const _TCHAR* path, _TCHAR* drive, _TCHAR* dir, _TCHAR* fname, _TCHAR* ext )
-{
-	_tstring s = path;
-	size_t pos;
-	pos = s.find( ':' );
-	if ( drive ) {
-		if ( pos != _tstring::npos ) {
-			size_t l = std::min<size_t>( _MAX_DRIVE, pos + 1 );
-			_tcsncpy( drive, s.c_str(), l );
-			drive[l] = _T('\0');
-		} else
-			*drive = _T('\0');
-	}
-	if ( pos != _tstring::npos )
-		s = s.substr( pos + 1 );
-
-#if defined(_WIN32) || defined(_WIN64)
-	pos = s.rfind( '\\' );
-#else
-	pos = s.rfind( '/' );
-#endif
-	if ( dir ) {
-		if ( pos != _tstring::npos ) {
-			size_t l = std::min<size_t>( _MAX_DIR, pos + 1 );
-			_tcsncpy( dir, s.c_str(), l );
-			dir[l] = _T('\0');
-		} else
-			*dir = _T('\0');
-	}
-	if ( pos != _tstring::npos )
-		s = s.substr( pos + 1 );
-
-	pos = s.rfind( '.' );
-	if ( ext ) { // including "."
-		if ( pos != _tstring::npos ) {
-			size_t l = std::min<size_t>( _MAX_EXT, s.length() - pos + 1 );
-			_tcsncpy( ext, s.c_str() + pos, l );
-			ext[l] = _T('\0');
-		} else
-			*ext = _T('\0');
-	}
-	if ( pos != _tstring::npos )
-		s = s.substr( 0, pos );
-
-	if ( fname ) {
-		_tcsncpy( fname, s.c_str(), _MAX_FNAME );
-	}
-}
-inline _TCHAR* _tfullpath( _TCHAR* absPath, const _TCHAR* relPath, size_t maxLength )
-{
-	return realpath( relPath, absPath );
-}
-#endif // WIN
 
 inline unsigned long ConvertExtended( const BYTE* buffer ) 
 {

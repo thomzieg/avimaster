@@ -1,15 +1,16 @@
 #pragma once
 
 #include "IOService.h"
+#include "CodecCommon.h"
 
 class CParser : public CIOServiceHelper
 {
 public:
-	CParser( class CIOService& ioservice );
+	CParser( CIOService& ioservice );
 	virtual ~CParser() {};
 
-	//virtual void Parse( const _tstring& sIFilename, const _tstring& sOFilename ) = 0;
-	void Parse(const _tstring& sIFilename);
+	//virtual void Parse( const std::string& sIFilename, const std::string& sOFilename ) = 0;
+	void Parse(const std::string& sIFilename);
 	virtual bool ReadFile(int /*hti*/) { ASSERT(false); return false; }
 	virtual bool ReadChunk(int /*hti*/, QWORD /*nSize*/) { ASSERT(false); return false; }
 	QWORD GetChecksum() const { return m_nChecksum; }
@@ -19,14 +20,14 @@ protected:
 
 	struct DDEFV {
 		DWORD nFieldCount;
-		enum { VDT_INFIX, VDT_POSTFIX } eType; // One Value or multiple Values
+		enum { VDT_INFIX, VDT_POSTFIX, VDT_VIDEOFOURCC, VDT_WAVEFORMATTAG } eType; // One Value or multiple Values, or a lookup in the shared codec name tables (CodecNames.h)
 		struct DESC {
 			union {
 				DWORD_PTR nValue;
 				const char* sValue;
 			};
 			const char* sDescription;
-			enum { VDTV_BITFIELD, VDTV_BITVALUE, VDTV_VALUE } eValue; // VALUE für INFIX, oder Bit oder Geundeter Value
+			enum { VDTV_BITFIELD, VDTV_BITVALUE, VDTV_VALUE } eValue; // VALUE fÃ¼r INFIX, oder Bit oder Geundeter Value
 		} desc[99];
 	};
 
@@ -50,10 +51,15 @@ protected:
 		} desc[99];
 	};
 
-	struct value { value( const _tstring _s ) { s = _s; } value ( DWORD _dw ) { dw = _dw; } DWORD dw; _tstring s; }; // union geht nicht...
+	static constexpr DDEFV ddefvVideoFourCC = { 0, DDEFV::VDT_VIDEOFOURCC }; // BITMAPINFOHEADER biCompression / FourCC -> codec::BitmapCompressionName()
+	static constexpr DDEFV ddefvWaveFormatTag = { 0, DDEFV::VDT_WAVEFORMATTAG }; // WAVEFORMATEX wFormatTag -> codec::WaveFormatTagName()
+
+	struct value { value( const std::string& _s ) : dw( 0 ), s( _s ) {} value( DWORD _dw ) : dw( _dw ) {} DWORD dw; std::string s; }; // union geht nicht...
 	typedef std::vector<value> VALUE_STACK;
+	static void SetStackValue( VALUE_STACK& vs, DWORD nField, const value& v ); // stack index == field index, overwrite on every loop pass
 	struct LOOP_STACK_ENTRY {
 		int hti;
+		int hticur; // current item node of the outer loop, restored when the nested loop ends
 		DWORD nField;
 		DWORD nCount;
 		DWORD nSize;
@@ -63,14 +69,17 @@ protected:
 	
 	virtual DWORD ParserCallback( const std::string& /*sGuid*/, DWORD /*nSize*/, const BYTE* /*buffer*/, DWORD /*pos*/, int /*hti*/, const VALUE_STACK& /*vstack*/, DWORD /*nField*/ ) const { ASSERT( false ); return 0; }
 
-	// Hier bei nSize die Gesamtgröße, also bereits gelesen (nFileOffset) + noch zu lesen reinstecken 
+	// Hier bei nSize die GesamtgrÃ¶ÃŸe, also bereits gelesen (nFileOffset) + noch zu lesen reinstecken 
 	DWORD Dump( int hti, DWORD nFilePosOffset, DWORD nSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) { return Dump( hti, nFilePosOffset, nSize, nSize, ddef, nMaxCount ); }
 	DWORD Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 );
 	// hier bei nSize nur was noch zu lesen ist reinstecken
 	DWORD Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) const;
-	template<typename T> inline DWORD X( T t, int& hti, const _tstring& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount ) const;
-	template<typename T> inline _tstring& Values(bool bInfix, int hti, T t, _tstring& s, const CParser::DDEFV* ddef) const;
-	template<typename T> inline _tstring& ValuesString( T t, _tstring& s, const CParser::DDEFV* ddef ) const;
+	template<typename T> inline DWORD X( T t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount ) const;
+	template<typename T> inline std::string& Values(bool bInfix, int hti, T t, std::string& s, const CParser::DDEFV* ddef) const;
+	template<typename T> inline std::string& ValuesString( T t, std::string& s, const CParser::DDEFV* ddef ) const;
+
+	// emits the lines of a shared codec decoder (CodecCommon.h) below hti, honouring the verbosity of each line
+	void EmitCodecOutput( int hti, const codec::CCodecOutput& out, int nLevelOffset = 0 ) const;
 
 	DWORD DumpBitmapinfo( DWORD& nWidth, DWORD& nHeight, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, bool bDumpExtraData ) const;
 
@@ -79,12 +88,12 @@ protected:
 	bool DumpGenericMBCSTextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName);
 
 protected:
-	_tstring m_sIFilename;
+	std::string m_sIFilename;
 	QWORD m_nSizePayload = 0;
 	QWORD m_nJunkSize = 0;
 	QWORD m_nChecksum = 0;
-	_tstring m_sSummary;
+	std::string m_sSummary;
 };
 
-template<> inline DWORD CParser::X<GUID>(GUID t, int& hti, const _tstring& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount) const;
-template<> inline DWORD CParser::X<BYTE>(BYTE t, int& hti, const _tstring& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount) const;
+template<> inline DWORD CParser::X<GUID>(GUID t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount) const;
+template<> inline DWORD CParser::X<BYTE>(BYTE t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount) const;

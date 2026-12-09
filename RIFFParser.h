@@ -159,16 +159,16 @@ public:
 	// http://www.microsoft.com/whdc/device/audio/Non-PCM.mspx
 
 
-#define KSDATAFORMAT_SUBTYPE_ANALOG _T("{6dba3190-67bd-11cf-a0f7-0020afd156e4}")
-#define KSDATAFORMAT_SUBTYPE_PCM _T("{00000001-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_IEEE_FLOAT _T("{00000003-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_DRM _T("{00000009-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_ALAW _T("{00000006-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_MULAW _T("{00000007-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_ADPCM _T("{00000002-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_MPEG _T("{00000050-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_WAVEFORMATEX _T("{00000000-0000-0010-8000-00aa00389b71}")
-#define KSDATAFORMAT_SUBTYPE_DOLBY_AC3_SPDIF _T("{00000092-0000-0010-8000-00aa00389b71}")
+#define KSDATAFORMAT_SUBTYPE_ANALOG "{6dba3190-67bd-11cf-a0f7-0020afd156e4}"
+#define KSDATAFORMAT_SUBTYPE_PCM "{00000001-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_IEEE_FLOAT "{00000003-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_DRM "{00000009-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_ALAW "{00000006-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_MULAW "{00000007-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_ADPCM "{00000002-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_MPEG "{00000050-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_WAVEFORMATEX "{00000000-0000-0010-8000-00aa00389b71}"
+#define KSDATAFORMAT_SUBTYPE_DOLBY_AC3_SPDIF "{00000092-0000-0010-8000-00aa00389b71}"
 
 #define IS_VALID_WAVEFORMATEX_GUID(Guid) (!memcmp(((USHORT*)&KSDATAFORMAT_SUBTYPE_WAVEFORMATEX) + 1, ((USHORT*)(Guid)) + 1, sizeof(GUID) - sizeof(USHORT)))
 #define EXTRACT_WAVEFORMATEX_ID(Guid)    (USHORT)((Guid)->Data1)
@@ -251,7 +251,7 @@ public:
 
 	enum class ERET { ER_OK, ER_NOTCONSUMED, ER_SIZE, ER_EOF, ER_TOKEN_RIFF, ER_TOKEN_movi, ER_TOKEN_idx1 };
 
-	CRIFFParser( class CIOService& ioservice);
+	CRIFFParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
@@ -275,6 +275,7 @@ public:
 	static inline FOURCC SETHIFCC_NUM( FOURCC& fcc, WORD n ) { BYTE* p = reinterpret_cast<BYTE*>( &fcc ); p[1] = (BYTE)((n & 0x0f) + 0x30); p[0] = (BYTE)(((n & 0xf0) >> 4) + 0x30); return fcc; }
 
 protected:
+	bool m_bChunkExceedsFileReported = false; // "Chunk size greater File size" is reported only once per file (nested chunks of a cut chunk would repeat it)
 	bool ReadType( DWORD& fcc, int hti ) { return ReadBytes( &fcc, sizeof( fcc ), hti ); }
 	bool ReadSize( DWORD& n, int hti );
 	bool ReadTypeSize( FOURCC& fcc, DWORD& n, int hti ) { return ReadType( fcc, hti ) && ReadSize( n, hti ); }
@@ -292,5 +293,5 @@ protected:
 //	bool RIFFDumpFileChunk( int hti, DWORD nSize );
 	bool RIFFDumpVersChunk( int hti, DWORD nSize );
 
-	static _tstring GetAudioFormat( DWORD nFormat );
+	static std::string GetAudioFormat( DWORD nFormat );
 };
