@@ -58,7 +58,7 @@ public:
 	QWORD U64() { return UN( 8 ); }
 	short S16() { return static_cast<short>( U16() ); }
 	long S32() { return static_cast<long>( U32() ); }
-	__int64 S64() { return static_cast<__int64>( U64() ); }
+	long long S64() { return static_cast<long long>( U64() ); }
 	QWORD UN( DWORD nBytes ) // 1..8 bytes
 	{
 		if ( !Has( nBytes ) ) {
@@ -135,7 +135,7 @@ using CBitReader = codec::CBitReader; // MSB first, bounds checked (CodecCommon.
 // formatting helpers
 
 static std::string Num( QWORD n ) { return ToString( n ); }
-static std::string Num( __int64 n ) { return ToString( n ); }
+static std::string Num( long long n ) { return ToString( n ); }
 static std::string Num( DWORD n ) { return ToString( n ); }
 static std::string Num( long n ) { return ToString( n ); }
 static std::string Num( WORD n ) { return ToString( (DWORD)n ); }
@@ -186,7 +186,7 @@ static std::string Seconds( QWORD nTime, DWORD nTimescale ) // " (12.345 s)"
 	if ( nTimescale == 0 )
 		return "";
 	std::stringstream s;
-	s << std::fixed << std::setprecision( 3 ) << " (" << (double)(__int64)nTime / (double)nTimescale << " s)";
+	s << std::fixed << std::setprecision( 3 ) << " (" << (double)(long long)nTime / (double)nTimescale << " s)";
 	return s.str();
 }
 
@@ -453,7 +453,7 @@ void CMOVParser::Value( int hti, int nLevel, const std::string& sName, const std
 	OSNodeCreateValue( hti, nLevel, sName + ": " + sValue );
 }
 
-void CMOVParser::HexValue( int hti, int nLevel, const std::string& sName, CBoxReader& r, DWORD nBytes )
+void CMOVParser::HexValue( int hti, int nLevel, const std::string& sName, CBoxReader& r, DWORD nBytes ) const
 {
 	const DWORD nShowMax = Settings.nVerbosity >= 4 ? 256 : 32;
 	const BYTE* p = r.Bytes( nBytes );
@@ -476,7 +476,7 @@ void CMOVParser::MoreEntries( int hti, DWORD nShown, DWORD nTotal ) const
 		OSNodeCreateValue( hti, "... " + Num( nTotal - nShown ) + " more entries (-tx#### shows more)" );
 }
 
-void CMOVParser::DecodeFullBoxHeader( int hti, CBoxReader& r, BYTE& nVersion, DWORD& nFlags, int nLevel )
+void CMOVParser::DecodeFullBoxHeader( int hti, CBoxReader& r, BYTE& nVersion, DWORD& nFlags, int nLevel ) const
 {
 	nVersion = r.U8();
 	nFlags = r.U24();
@@ -708,7 +708,7 @@ struct CMOVIsoBoxDesc {
 	return p && p->bTopLevel;
 }
 
-bool CMOVParser::SkipInvalidAtom( int hti, FOURCC fcc, DWORD nSize, DWORD& nParentSize )
+bool CMOVParser::SkipInvalidAtom( int hti, FOURCC fcc, DWORD nSize, DWORD& nParentSize ) const
 {
 	OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Invalid Atom Size " + Num( nSize ) + " for " + FCCToString( fcc ) + "!" );
 	// the 8 header bytes are read already, there is no way to find the next atom
@@ -840,7 +840,7 @@ void CMOVParser::DecodeChildBoxes( int hti, CBoxReader& r )
 // -------------------------------------------------------------------------------------------------------------------------
 // fragmented MP4
 
-void CMOVParser::Box_ftyp( int hti, CBoxReader& r )
+void CMOVParser::Box_ftyp( int hti, CBoxReader& r ) 
 {
 	Value( hti, 2, "MajorBrand", FCCToString( r.Fcc() ) );
 	Value( hti, 2, "MinorVersion", Num( r.U32() ) );
@@ -910,7 +910,7 @@ void CMOVParser::Box_mfhd( int hti, CBoxReader& r )
 		m_vMfhd.push_back( { nSequence, m_nCurMoofPos } );
 }
 
-void CMOVParser::Box_tfhd( int hti, CBoxReader& r )
+void CMOVParser::Box_tfhd( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -990,7 +990,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 		if ( t.nTrackID == m_Tfhd.nTrackID && (t.fccHandler == FCC('vide') || t.fccHandler == FCC('soun')) )
 			pVideo = &t;
 	const size_t nMaxFrag = Settings.nVerbosity >= 4 ? MAX_CHECK_SAMPLES : MAX_VIDEO_SAMPLES;
-	QWORD nSamplePos = (f & 0x000001) ? m_Tfhd.nBase + (QWORD)(__int64)nDataOffset : m_Tfhd.nNext;
+	QWORD nSamplePos = (f & 0x000001) ? m_Tfhd.nBase + (QWORD)(long long)nDataOffset : m_Tfhd.nNext;
 	auto AddSample = [&]( DWORD i, DWORD nSize, DWORD nFlags ) {
 		if ( !pVideo )
 			return;
@@ -1007,7 +1007,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 		}
 		if ( pVideo )
 			pVideo->nFragSamples += nCount - nAdded;
-		m_Tfhd.nNext = ((f & 0x000001) ? m_Tfhd.nBase + (QWORD)(__int64)nDataOffset : m_Tfhd.nNext) + (QWORD)nCount * nDefSize;
+		m_Tfhd.nNext = ((f & 0x000001) ? m_Tfhd.nBase + (QWORD)(long long)nDataOffset : m_Tfhd.nNext) + (QWORD)nCount * nDefSize;
 	}
 
 	const bool bPerSample = (f & 0x000f00) != 0; // without per sample fields all samples use the defaults
@@ -1050,7 +1050,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_mehd( int hti, CBoxReader& r )
+void CMOVParser::Box_mehd( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1074,7 +1074,7 @@ void CMOVParser::Box_trex( int hti, CBoxReader& r )
 	m_mTrex[nTrackID] = trex;
 }
 
-void CMOVParser::Box_tfra( int hti, CBoxReader& r )
+void CMOVParser::Box_tfra( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1094,14 +1094,14 @@ void CMOVParser::Box_tfra( int hti, CBoxReader& r )
 	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
 }
 
-void CMOVParser::Box_mfro( int hti, CBoxReader& r )
+void CMOVParser::Box_mfro( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	Value( hti, 2, "MfraSize", Num( r.U32() ) );
 }
 
-void CMOVParser::Box_emsg( int hti, CBoxReader& r )
+void CMOVParser::Box_emsg( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1130,7 +1130,7 @@ void CMOVParser::Box_emsg( int hti, CBoxReader& r )
 	HexValue( hti, 3, "MessageData", r, r.Remaining() );
 }
 
-void CMOVParser::Box_prft( int hti, CBoxReader& r )
+void CMOVParser::Box_prft( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1251,7 +1251,7 @@ void CMOVParser::Box_ctts( int hti, CBoxReader& r )
 	const DWORD nCount = r.U32();
 	Value( hti, 2, "EntryCount", Num( nCount ) );
 	QWORD nCttsSamples = 0;
-	__int64 nMaxOffset = 0;
+	long long nMaxOffset = 0;
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
 		const DWORD nSampleCount = r.U32();
 		const DWORD nRaw = r.U32();
@@ -1273,7 +1273,7 @@ void CMOVParser::Box_ctts( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_cslg( int hti, CBoxReader& r )
+void CMOVParser::Box_cslg( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1467,7 +1467,7 @@ void CMOVParser::DecodeChunkOffsets( int hti, CBoxReader& r, bool b64 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, Num( nBeyondEOF ) + " chunk offsets point beyond the end of the file (truncated file?)!" );
 }
 
-void CMOVParser::Box_stsh( int hti, CBoxReader& r )
+void CMOVParser::Box_stsh( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1505,7 +1505,7 @@ void CMOVParser::Box_sdtp( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_subs( int hti, CBoxReader& r )
+void CMOVParser::Box_subs( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1527,7 +1527,7 @@ void CMOVParser::Box_subs( int hti, CBoxReader& r )
 	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
 }
 
-void CMOVParser::Box_sbgp( int hti, CBoxReader& r )
+void CMOVParser::Box_sbgp( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1609,7 +1609,7 @@ void CMOVParser::Box_sgpd( int hti, CBoxReader& r )
 	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
 }
 
-void CMOVParser::Box_saiz( int hti, CBoxReader& r )
+void CMOVParser::Box_saiz( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1631,7 +1631,7 @@ void CMOVParser::Box_saiz( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_saio( int hti, CBoxReader& r )
+void CMOVParser::Box_saio( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1703,7 +1703,7 @@ void CMOVParser::Box_senc( int hti, CBoxReader& r )
 	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
 }
 
-void CMOVParser::Box_pssh( int hti, CBoxReader& r )
+void CMOVParser::Box_pssh( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1738,7 +1738,7 @@ void CMOVParser::Box_tenc( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_schm( int hti, CBoxReader& r )
+void CMOVParser::Box_schm( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -1756,7 +1756,7 @@ void CMOVParser::Box_schm( int hti, CBoxReader& r )
 		Value( hti, 3, "SchemeUri", Utf8( r.CString() ) );
 }
 
-void CMOVParser::Box_frma( int hti, CBoxReader& r )
+void CMOVParser::Box_frma( int hti, CBoxReader& r ) 
 {
 	Value( hti, 2, "DataFormat", FCCToString( r.Fcc() ) );
 }
@@ -1845,7 +1845,7 @@ bool CMOVParser::ReadIlstItem( int hti, FOURCC fcc, DWORD nPayloadSize )
 	return true;
 }
 
-void CMOVParser::DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r )
+void CMOVParser::DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r ) const
 {
 	const DWORD nType = r.U32() & 0x00ffffff; // 8-bit version (0) + 24-bit type indicator
 	const DWORD nLocale = r.U32();
@@ -1881,7 +1881,7 @@ void CMOVParser::DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r )
 	case 21: // signed big endian integer
 		if ( n == 1 || n == 2 || n == 4 || n == 8 ) {
 			const QWORD v = r.UN( n );
-			const __int64 s = n == 8 ? (__int64)v : (__int64)(v << (64 - 8 * n)) >> (64 - 8 * n);
+			const long long s = n == 8 ? (long long)v : (long long)(v << (64 - 8 * n)) >> (64 - 8 * n);
 			Value( hti, 2, "Value", Num( s ) );
 		}
 		else
@@ -2362,7 +2362,7 @@ void CMOVParser::Box_alac( int hti, CBoxReader& r )
 	}
 	DecodeAudioBox( hti, r, codec::EAudio::Alac );
 }
-void CMOVParser::Box_chan( int hti, CBoxReader& r )
+void CMOVParser::Box_chan( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -2403,7 +2403,7 @@ void CMOVParser::Box_colr( int hti, CBoxReader& r )
 		HexValue( hti, 3, "ICC Profile", r, r.Remaining() );
 }
 
-void CMOVParser::Box_pasp( int hti, CBoxReader& r )
+void CMOVParser::Box_pasp( int hti, CBoxReader& r ) 
 {
 	const DWORD h = r.U32(), v = r.U32();
 	Value( hti, 2, "PixelAspectRatio", Num( h ) + ":" + Num( v ) );
@@ -2422,7 +2422,7 @@ void CMOVParser::Box_btrt( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_clap( int hti, CBoxReader& r )
+void CMOVParser::Box_clap( int hti, CBoxReader& r ) 
 {
 	static constexpr const char* sNames[] = { "Width", "Height", "HorizOffset", "VertOffset" };
 	for ( const auto sName : sNames ) {
@@ -2431,18 +2431,18 @@ void CMOVParser::Box_clap( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_fiel( int hti, CBoxReader& r )
+void CMOVParser::Box_fiel( int hti, CBoxReader& r ) 
 {
 	const BYTE nFields = r.U8(), nDetail = r.U8();
 	Value( hti, 2, "Fields", nFields == 1 ? "1 (progressive)" : Num( nFields ) + " (interlaced), detail " + Num( nDetail ) );
 }
 
-void CMOVParser::Box_gama( int hti, CBoxReader& r )
+void CMOVParser::Box_gama( int hti, CBoxReader& r ) 
 {
 	Value( hti, 2, "Gamma", Fixed16_16( r.U32() ) );
 }
 
-void CMOVParser::Box_mdcv( int hti, CBoxReader& r )
+void CMOVParser::Box_mdcv( int hti, CBoxReader& r ) 
 {
 	std::stringstream s;
 	s << std::setprecision( 4 );
@@ -2459,13 +2459,13 @@ void CMOVParser::Box_mdcv( int hti, CBoxReader& r )
 	Value( hti, 2, "Luminance (max/min)", l.str() );
 }
 
-void CMOVParser::Box_clli( int hti, CBoxReader& r )
+void CMOVParser::Box_clli( int hti, CBoxReader& r ) 
 {
 	const WORD nMaxCLL = r.U16(), nMaxFALL = r.U16();
 	Value( hti, 2, "MaxCLL/MaxFALL (cd/m2)", Num( nMaxCLL ) + "/" + Num( nMaxFALL ) );
 }
 
-void CMOVParser::Box_dvcC( int hti, CBoxReader& r )
+void CMOVParser::Box_dvcC( int hti, CBoxReader& r ) 
 {
 	const BYTE nMajor = r.U8(), nMinor = r.U8();
 	Value( hti, 3, "Version", Num( nMajor ) + "." + Num( nMinor ) );
@@ -2476,7 +2476,7 @@ void CMOVParser::Box_dvcC( int hti, CBoxReader& r )
 	r.Skip( r.Remaining() ); // reserved
 }
 
-void CMOVParser::Box_ftab( int hti, CBoxReader& r )
+void CMOVParser::Box_ftab( int hti, CBoxReader& r ) 
 {
 	const WORD nCount = r.U16();
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
@@ -2486,24 +2486,25 @@ void CMOVParser::Box_ftab( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_text( int hti, CBoxReader& r )
+void CMOVParser::Box_text( int hti, CBoxReader& r ) 
 {
 	Value( hti, 2, "Text", "\"" + Utf8( r.String( r.Remaining() ) ) + "\"" );
 }
 
+// ReSharper disable once CppMemberFunctionMayBeConst
 void CMOVParser::Box_enda( int hti, CBoxReader& r )
 {
 	Value( hti, 2, "LittleEndian", r.U16() ? "yes" : "no" );
 }
 
-void CMOVParser::Box_srat( int hti, CBoxReader& r )
+void CMOVParser::Box_srat( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	Value( hti, 2, "SamplingRate", Num( r.U32() ) + " Hz" );
 }
 
-void CMOVParser::Box_hex( int hti, CBoxReader& r )
+void CMOVParser::Box_hex( int hti, CBoxReader& r ) 
 {
 	HexValue( hti, 3, "Data", r, r.Remaining() );
 }
@@ -2963,7 +2964,7 @@ void CMOVParser::Box_ispe( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_pixi( int hti, CBoxReader& r )
+void CMOVParser::Box_pixi( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -3008,18 +3009,18 @@ void CMOVParser::Box_auxC( int hti, CBoxReader& r )
 		m_Heif.vProps[m_nCurHeifProp].sAuxType = s.substr( 0, 256 );
 }
 
-void CMOVParser::Box_lsel( int hti, CBoxReader& r )
+void CMOVParser::Box_lsel( int hti, CBoxReader& r ) 
 {
 	const WORD n = r.U16();
 	Value( hti, 2, "LayerID", Num( n ) + (n == 0xffff ? " (all layers)" : "") );
 }
 
-void CMOVParser::Box_a1op( int hti, CBoxReader& r )
+void CMOVParser::Box_a1op( int hti, CBoxReader& r ) 
 {
 	Value( hti, 2, "OperatingPoint", Num( r.U8() ) );
 }
 
-void CMOVParser::Box_a1lx( int hti, CBoxReader& r )
+void CMOVParser::Box_a1lx( int hti, CBoxReader& r ) 
 {
 	const BYTE b = r.U8();
 	const bool bLarge = (b & 1) != 0;
@@ -3029,7 +3030,7 @@ void CMOVParser::Box_a1lx( int hti, CBoxReader& r )
 	Value( hti, 2, "LayerSizes", s );
 }
 
-void CMOVParser::Box_rloc( int hti, CBoxReader& r )
+void CMOVParser::Box_rloc( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -3037,7 +3038,7 @@ void CMOVParser::Box_rloc( int hti, CBoxReader& r )
 	Value( hti, 2, "Offset (horizontal/vertical)", Num( x ) + "/" + Num( y ) );
 }
 
-void CMOVParser::Box_amve( int hti, CBoxReader& r )
+void CMOVParser::Box_amve( int hti, CBoxReader& r ) 
 {
 	const DWORD nIlluminance = r.U32();
 	const WORD x = r.U16(), y = r.U16();
@@ -3082,7 +3083,7 @@ bool CMOVParser::HeifReadItem( const HeifItem& item, DWORD nMax, std::vector<BYT
 	return true;
 }
 
-void CMOVParser::DecodeItemData( int hti, DWORD nItemID, FOURCC fccType, const BYTE* p, DWORD n, DWORD nTotal )
+void CMOVParser::DecodeItemData( int hti, DWORD nItemID, FOURCC fccType, const BYTE* p, DWORD n, DWORD nTotal ) const
 {
 	const int h = OSNodeCreateValue( hti, "Item ID " + Num( nItemID ) + " " + ItemTypeText( fccType ) + ", " + Num( nTotal ) + " bytes" );
 	CBoxReader r( p, n, 0 );
@@ -3505,7 +3506,7 @@ void CMOVParser::HeifFinish( int hti )
 	}
 	std::vector<std::string> vZeroRef;
 	DWORD nZeroRef = 0;
-	auto IsKnown = [this, &IsGroup]( DWORD nID ) { return m_Heif.mItems.find( nID ) != m_Heif.mItems.end() || IsGroup( nID ); };
+	auto IsKnown = [this, &IsGroup]( DWORD nID ) { return m_Heif.mItems.contains( nID ) || IsGroup( nID ); };
 	for ( const auto& ref : m_Heif.vRefs ) {
 		if ( !IsKnown( ref.nFrom ) && nBadRef++ < MAX_EXAMPLES )
 			vBadRef.push_back( FCCToString( ref.fcc ) + " from unknown item ID " + Num( ref.nFrom ) );
@@ -3653,7 +3654,7 @@ void CMOVParser::Box_vvcC( int hti, CBoxReader& r )
 	EmitCodecOutput( hti, DecodeH26xConfigRecord( r, 3 ) );
 }
 
-void CMOVParser::Box_evcC( int hti, CBoxReader& r )
+void CMOVParser::Box_evcC( int hti, CBoxReader& r ) 
 {
 	Value( hti, 3, "ConfigurationVersion", Num( r.U8() ) );
 	const BYTE nProfile = r.U8(), nLevel = r.U8();
@@ -3689,7 +3690,7 @@ void CMOVParser::Box_dmlp( int hti, CBoxReader& r )
 {
 	DecodeAudioBox( hti, r, codec::EAudio::TrueHd );
 }
-void CMOVParser::Box_mhaC( int hti, CBoxReader& r )
+void CMOVParser::Box_mhaC( int hti, CBoxReader& r ) 
 {
 	Value( hti, 3, "ConfigurationVersion", Num( r.U8() ) );
 	const BYTE nProfile = r.U8();
@@ -3702,7 +3703,7 @@ void CMOVParser::Box_mhaC( int hti, CBoxReader& r )
 	HexValue( hti, 3, "mpegh3daConfig", r, nLen );
 }
 
-void CMOVParser::Box_iacb( int hti, CBoxReader& r )
+void CMOVParser::Box_iacb( int hti, CBoxReader& r ) 
 {
 	Value( hti, 3, "ConfigurationVersion", Num( r.U8() ) );
 	auto Leb128 = []( CBoxReader& x ) -> QWORD {
@@ -3750,7 +3751,7 @@ static const char* ComponentTypeName( WORD n )
 	return n >= 0x8000 ? "user defined (URI)" : "reserved";
 }
 
-void CMOVParser::Box_uncC( int hti, CBoxReader& r )
+void CMOVParser::Box_uncC( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -3790,7 +3791,7 @@ void CMOVParser::Box_uncC( int hti, CBoxReader& r )
 	Value( hti, 2, "Tiles (columns x rows)", Num( (QWORD)nCols + 1 ) + "x" + Num( (QWORD)nRows + 1 ) );
 }
 
-void CMOVParser::Box_cmpd( int hti, CBoxReader& r )
+void CMOVParser::Box_cmpd( int hti, CBoxReader& r ) 
 {
 	const DWORD nCount = r.U32();
 	Value( hti, 2, "ComponentCount", Num( nCount ) );
@@ -3848,7 +3849,7 @@ static const char* ReliabilityName( DWORD n )
 	return n < 4 ? s[n] : "reserved";
 }
 
-void CMOVParser::Box_loudness( int hti, CBoxReader& r )
+void CMOVParser::Box_loudness( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -3897,7 +3898,7 @@ static bool ChplFits( CBoxReader r, DWORD nSkip, DWORD nCountSize, DWORD& nCount
 	return !r.Overrun() && r.Remaining() == 0;
 }
 
-void CMOVParser::Box_chpl( int hti, CBoxReader& r )
+void CMOVParser::Box_chpl( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -4002,7 +4003,7 @@ void CMOVParser::Box_tref( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_loci( int hti, CBoxReader& r )
+void CMOVParser::Box_loci( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -4018,7 +4019,7 @@ void CMOVParser::Box_loci( int hti, CBoxReader& r )
 	Value( hti, 2, "AdditionalNotes", "\"" + OneLine( String3gpp( r ), 256 ) + "\"" );
 }
 
-void CMOVParser::Box_xyz( int hti, CBoxReader& r )
+void CMOVParser::Box_xyz( int hti, CBoxReader& r ) 
 {
 	// QuickTime international text: 16-bit length, 16-bit language, text
 	while ( r.Remaining() >= 4 ) {
@@ -4036,14 +4037,14 @@ void CMOVParser::Box_xyz( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_yrrc( int hti, CBoxReader& r )
+void CMOVParser::Box_yrrc( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	Value( hti, 2, "RecordingYear", Num( r.U16() ) );
 }
 
-void CMOVParser::Box_albm( int hti, CBoxReader& r )
+void CMOVParser::Box_albm( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -4053,7 +4054,7 @@ void CMOVParser::Box_albm( int hti, CBoxReader& r )
 		Value( hti, 2, "TrackNumber", Num( r.U8() ) );
 }
 
-void CMOVParser::Box_kind( int hti, CBoxReader& r )
+void CMOVParser::Box_kind( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -4061,19 +4062,19 @@ void CMOVParser::Box_kind( int hti, CBoxReader& r )
 	Value( hti, 2, "Value", "\"" + OneLine( Utf8( r.CString() ), 256 ) + "\"" );
 }
 
-void CMOVParser::Box_fullbox( int hti, CBoxReader& r )
+void CMOVParser::Box_fullbox( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 }
 
-void CMOVParser::Box_xmp( int hti, CBoxReader& r )
+void CMOVParser::Box_xmp( int hti, CBoxReader& r ) 
 {
 	const DWORD n = r.Remaining();
 	XmlText( hti, "XMP", r.Bytes( n ), n );
 }
 
-void CMOVParser::Box_pdin( int hti, CBoxReader& r )
+void CMOVParser::Box_pdin( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -4294,7 +4295,7 @@ void CMOVParser::RecordTopBox( QWORD nPos, DWORD nHeaderSize, QWORD nSize, FOURC
 		m_vMdat.push_back( { nPos + nHeaderSize, nSize - nHeaderSize, fcc } );
 }
 
-bool CMOVParser::PeekFile( QWORD nPos, BYTE* p, DWORD n )
+bool CMOVParser::PeekFile( QWORD nPos, BYTE* p, DWORD n ) const
 {
 	const QWORD nFileSize = GetReadFileSize();
 	if ( nPos > nFileSize || n > nFileSize - nPos )
@@ -4384,7 +4385,7 @@ void CMOVParser::PeekAtom( FOURCC fcc, DWORD nSize )
 			t->vElstMediaTime.clear();
 			for ( DWORD i = 0; i < nCount && !e.Overrun(); ++i ) {
 				const QWORD nDuration = v == 1 ? e.U64() : (QWORD)e.U32();
-				const __int64 nMediaTime = v == 1 ? e.S64() : (__int64)e.S32();
+				const long long nMediaTime = v == 1 ? e.S64() : (long long)e.S32();
 				e.Skip( 4 ); // rate
 				if ( e.Overrun() )
 					break;
@@ -4439,7 +4440,7 @@ const CMOVParser::MOVTrack* CMOVParser::FindTrack( DWORD nTrackID ) const
 }
 
 // first nMax samples of a track (offset, size)
-bool CMOVParser::ResolveSamples( const MOVTrack& t, DWORD nMax, std::vector<SampleLoc>& v ) const
+bool CMOVParser::ResolveSamples( const MOVTrack& t, DWORD nMax, std::vector<SampleLoc>& v )
 {
 	v.clear();
 	if ( !t.bStsc || !t.bStco || !t.bStsz )
@@ -4474,7 +4475,7 @@ void CMOVParser::FinishFile( int hti )
 	FinishConsistency( hti );
 }
 
-void CMOVParser::FinishChapters( int hti )
+void CMOVParser::FinishChapters( int hti ) const
 {
 	for ( const MOVTrack& t : m_vTracks ) {
 		for ( const DWORD nRef : t.vChapterRefs ) {
@@ -4523,7 +4524,7 @@ void CMOVParser::FinishChapters( int hti )
 	}
 }
 
-void CMOVParser::FinishTimedMetadata( int hti )
+void CMOVParser::FinishTimedMetadata( int hti ) const
 {
 	for ( const MOVTrack& t : m_vTracks ) {
 		const bool bGpmd = t.fccFormat == FCC('gpmd');
@@ -4559,7 +4560,7 @@ void CMOVParser::FinishTimedMetadata( int hti )
 }
 
 // per sample analysis of the video tracks (first MAX_VIDEO_SAMPLES samples, all at -v4): sample tables or track fragments
-void CMOVParser::FinishVideoSamples( int hti )
+void CMOVParser::FinishVideoSamples( int hti ) const
 {
 	if ( Settings.nFastmodeCount > 0 || m_bTruncated )
 		return;
@@ -4625,7 +4626,7 @@ void CMOVParser::FinishVideoSamples( int hti )
 }
 
 // per sample analysis of the audio tracks (first MAX_AUDIO_SAMPLES samples, all at -v4): sample tables or track fragments
-void CMOVParser::FinishAudioSamples( int hti )
+void CMOVParser::FinishAudioSamples( int hti ) const
 {
 	if ( Settings.nFastmodeCount > 0 || m_bTruncated )
 		return;
@@ -4682,7 +4683,7 @@ void CMOVParser::FinishAudioSamples( int hti )
 	}
 }
 
-void CMOVParser::FinishConsistency( int hti )
+void CMOVParser::FinishConsistency( int hti ) const
 {
 	if ( m_vTracks.empty() && m_vTrafs.empty() && m_vMfhd.empty() && m_vSidx.empty() )
 		return;
@@ -4878,7 +4879,7 @@ void CMOVParser::FinishConsistency( int hti )
 			std::vector<std::string> vEx;
 			DWORD nBad = 0;
 			for ( size_t i = 0; i < t.vElstMediaTime.size(); ++i ) {
-				const __int64 n = t.vElstMediaTime[i];
+				const long long n = t.vElstMediaTime[i];
 				if ( n == -1 )
 					continue;
 				if ( (n < -1 || (t.nMdhdDuration > 0 && static_cast<QWORD>( n ) >= t.nMdhdDuration)) && nBad++ < MAX_EXAMPLES )
@@ -4929,7 +4930,7 @@ void CMOVParser::FinishConsistency( int hti )
 		std::vector<std::string> vNoTrex;
 		std::set<DWORD> sNoTrex;
 		for ( const FragTraf& f : m_vTrafs ) {
-			if ( m_mTrex.find( f.nTrackID ) == m_mTrex.end() && sNoTrex.insert( f.nTrackID ).second ) {
+			if ( !m_mTrex.contains( f.nTrackID ) && sNoTrex.insert( f.nTrackID ).second ) {
 				++nNoTrex;
 				if ( vNoTrex.size() < MAX_EXAMPLES )
 					vNoTrex.push_back( "Track ID " + Num( f.nTrackID ) + ", first 'moof' at " + Num( f.nMoofPos ) );
@@ -4981,7 +4982,7 @@ void CMOVParser::FinishConsistency( int hti )
 		DWORD nBad = 0;
 		for ( const SidxRef& s : m_vSidx ) {
 			const QWORD nEnd = s.nStart + s.nSize;
-			const bool bStart = sStarts.count( s.nStart ) > 0, bEnd = sEnds.count( nEnd ) > 0 || nEnd == nFileSize;
+			const bool bStart = sStarts.contains( s.nStart ), bEnd = sEnds.contains( nEnd ) || nEnd == nFileSize;
 			if ( (!bStart || !bEnd) && nBad++ < MAX_EXAMPLES )
 				vEx.push_back( (s.bIndex ? "Index reference " : "Media reference ") + Num( s.nStart ) + " - " + Num( nEnd ) + ": "
 					+ (!bStart ? "no box starts there" : "no box ends there") );
@@ -4998,7 +4999,7 @@ void CMOVParser::FinishConsistency( int hti )
 // =========================================================================================================================
 // further HEIF boxes (ISO/IEC 23008-12 2nd edition and amendments)
 
-void CMOVParser::Box_ccst( int hti, CBoxReader& r )
+void CMOVParser::Box_ccst( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5009,7 +5010,7 @@ void CMOVParser::Box_ccst( int hti, CBoxReader& r )
 	Value( hti, 2, "MaxRefPerPic", nMaxRef == 15 ? std::string( "15 (any)" ) : Num( nMaxRef ) );
 }
 
-void CMOVParser::Box_auxi( int hti, CBoxReader& r )
+void CMOVParser::Box_auxi( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5017,7 +5018,7 @@ void CMOVParser::Box_auxi( int hti, CBoxReader& r )
 	Value( hti, 2, "AuxTrackType", "\"" + OneLine( Utf8( s ), 256 ) + "\" (" + AuxTypeName( s ) + ")" );
 }
 
-void CMOVParser::Box_tyco( int hti, CBoxReader& r )
+void CMOVParser::Box_tyco( int hti, CBoxReader& r ) 
 {
 	std::string s;
 	DWORD i = 0;
@@ -5029,7 +5030,7 @@ void CMOVParser::Box_tyco( int hti, CBoxReader& r )
 	Value( hti, 2, "CompatibleBrands (" + Num( i ) + ")", s + (i > 64 ? ", ..." : "") );
 }
 
-void CMOVParser::Box_rref( int hti, CBoxReader& r )
+void CMOVParser::Box_rref( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5059,18 +5060,19 @@ static std::string Date1904Text( QWORD nSeconds )
 {
 	if ( nSeconds > 500ULL * 366 * 86400 )
 		return "?";
-	const __int64 z = static_cast<__int64>( nSeconds / 86400 ) + 695361; // days since 0000-03-01
+	const long long z = static_cast<long long>( nSeconds / 86400 ) + 695361; // days since 0000-03-01
 	const QWORD nRest = nSeconds % 86400;
-	const __int64 era = z / 146097, doe = z - era * 146097;
-	const __int64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-	const __int64 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
-	const __int64 d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+	const long long era = z / 146097, doe = z - era * 146097;
+	const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153;
+	const long long d = doy - (153 * mp + 2) / 5 + 1, m = mp < 10 ? mp + 3 : mp - 9, y = yoe + era * 400 + (m <= 2 ? 1 : 0);
 	auto Pad2 = []( QWORD v ) { return (v < 10 ? "0" : "") + Num( v ); };
 	return Num( static_cast<QWORD>( y ) ) + "-" + Pad2( static_cast<QWORD>( m ) ) + "-" + Pad2( static_cast<QWORD>( d ) ) + " "
 		+ Pad2( nRest / 3600 ) + ":" + Pad2( nRest / 60 % 60 ) + ":" + Pad2( nRest % 60 ) + " UTC";
 }
 
-void CMOVParser::Box_crtt( int hti, CBoxReader& r ) // also 'mdft'
+void CMOVParser::Box_crtt( int hti, CBoxReader& r ) 
+// also 'mdft'
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5078,7 +5080,8 @@ void CMOVParser::Box_crtt( int hti, CBoxReader& r ) // also 'mdft'
 	Value( hti, 2, m_fccBox == FCC('mdft') ? "ModificationTime" : "CreationTime", Num( n ) + " us (" + Date1904Text( n / 1000000u ) + ")" );
 }
 
-void CMOVParser::Box_cclv( int hti, CBoxReader& r ) // layout as in libheif (flags byte as in the H.265 content colour volume SEI)
+void CMOVParser::Box_cclv( int hti, CBoxReader& r ) 
+// layout as in libheif (flags byte as in the H.265 content colour volume SEI)
 {
 	const BYTE nFlags = r.U8();
 	Value( hti, 3, "Flags", Num( (DWORD)nFlags ) );
@@ -5096,7 +5099,7 @@ void CMOVParser::Box_cclv( int hti, CBoxReader& r ) // layout as in libheif (fla
 		Value( hti, 2, "AvgLuminance", Fixed( r.U32() * 0.0000001, 4 ) + " cd/m2" );
 }
 
-void CMOVParser::Box_udes( int hti, CBoxReader& r )
+void CMOVParser::Box_udes( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5105,7 +5108,7 @@ void CMOVParser::Box_udes( int hti, CBoxReader& r )
 		Value( hti, 2, sName, "\"" + OneLine( Utf8( r.CString() ), 256 ) + "\"" );
 }
 
-void CMOVParser::Box_altt( int hti, CBoxReader& r )
+void CMOVParser::Box_altt( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5113,7 +5116,7 @@ void CMOVParser::Box_altt( int hti, CBoxReader& r )
 	Value( hti, 2, "Language", "\"" + OneLine( Utf8( r.CString() ), 256 ) + "\"" );
 }
 
-void CMOVParser::Box_iscl( int hti, CBoxReader& r )
+void CMOVParser::Box_iscl( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5124,7 +5127,7 @@ void CMOVParser::Box_iscl( int hti, CBoxReader& r )
 		OSNodeCreateAlert( hti, MOV_WARNING, "Denominator 0!" );
 }
 
-void CMOVParser::Box_tols( int hti, CBoxReader& r )
+void CMOVParser::Box_tols( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5200,12 +5203,13 @@ void CMOVParser::Box_wave( int hti, CBoxReader& r )
 	}
 }
 
-void CMOVParser::Box_lhvC( int hti, CBoxReader& r ) // ISO/IEC 14496-15 L-HEVC decoder configuration (MV-HEVC, SHVC)
+void CMOVParser::Box_lhvC( int hti, CBoxReader& r ) 
+// ISO/IEC 14496-15 L-HEVC decoder configuration (MV-HEVC, SHVC)
 {
 	EmitCodecOutput( hti, DecodeH26xConfigRecord( r, 2 ) );
 }
 
-void CMOVParser::Box_stri( int hti, CBoxReader& r )
+void CMOVParser::Box_stri( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5218,7 +5222,7 @@ void CMOVParser::Box_stri( int hti, CBoxReader& r )
 	Value( hti, 2, "StereoViews", s );
 }
 
-void CMOVParser::Box_hero( int hti, CBoxReader& r )
+void CMOVParser::Box_hero( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5226,7 +5230,7 @@ void CMOVParser::Box_hero( int hti, CBoxReader& r )
 	Value( hti, 2, "HeroEye", Num( b ) + (b == 0 ? " (none)" : b == 1 ? " (left)" : b == 2 ? " (right)" : "") );
 }
 
-void CMOVParser::Box_blin( int hti, CBoxReader& r )
+void CMOVParser::Box_blin( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5234,7 +5238,7 @@ void CMOVParser::Box_blin( int hti, CBoxReader& r )
 	Value( hti, 2, "Baseline", Num( n ) + " micrometers (" + Fixed( n / 1000.0, 3 ) + " mm)" );
 }
 
-void CMOVParser::Box_dadj( int hti, CBoxReader& r )
+void CMOVParser::Box_dadj( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5242,7 +5246,8 @@ void CMOVParser::Box_dadj( int hti, CBoxReader& r )
 	Value( hti, 2, "HorizontalDisparityAdjustment", Num( n ) + " (" + Fixed( n / 100.0, 2 ) + " % of the image width)" );
 }
 
-void CMOVParser::Box_fcctype( int hti, CBoxReader& r ) // 'prji', 'pkin'
+void CMOVParser::Box_fcctype( int hti, CBoxReader& r ) 
+// 'prji', 'pkin'
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5253,13 +5258,14 @@ void CMOVParser::Box_fcctype( int hti, CBoxReader& r ) // 'prji', 'pkin'
 	Value( hti, 2, m_fccBox == FCC('pkin') ? "PackingKind" : "ProjectionKind", FCCToString( fcc ) + s );
 }
 
-void CMOVParser::Box_hfov( int hti, CBoxReader& r )
+void CMOVParser::Box_hfov( int hti, CBoxReader& r ) 
 {
 	const DWORD n = r.U32();
 	Value( hti, 2, "HorizontalFieldOfView", Fixed( n / 1000.0, 3 ) + " degrees" );
 }
 
-void CMOVParser::Box_st3d( int hti, CBoxReader& r ) // Google spherical video V2
+void CMOVParser::Box_st3d( int hti, CBoxReader& r ) 
+// Google spherical video V2
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5268,14 +5274,14 @@ void CMOVParser::Box_st3d( int hti, CBoxReader& r ) // Google spherical video V2
 	Value( hti, 2, "StereoMode", Num( b ) + (b < 5 ? " (" + std::string( sModes[b] ) + ")" : std::string()) );
 }
 
-void CMOVParser::Box_svhd( int hti, CBoxReader& r )
+void CMOVParser::Box_svhd( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	Value( hti, 2, "MetadataSource", "\"" + Utf8( r.CString() ) + "\"" );
 }
 
-void CMOVParser::Box_prhd( int hti, CBoxReader& r )
+void CMOVParser::Box_prhd( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5283,7 +5289,7 @@ void CMOVParser::Box_prhd( int hti, CBoxReader& r )
 	Value( hti, 2, "Yaw/Pitch/Roll (degrees)", Fixed( nYaw / 65536.0, 3 ) + "/" + Fixed( nPitch / 65536.0, 3 ) + "/" + Fixed( nRoll / 65536.0, 3 ) );
 }
 
-void CMOVParser::Box_equi( int hti, CBoxReader& r )
+void CMOVParser::Box_equi( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5291,7 +5297,7 @@ void CMOVParser::Box_equi( int hti, CBoxReader& r )
 	Value( hti, 2, "Bounds (top/bottom/left/right, 0.32 fixed)", Num( t ) + "/" + Num( b ) + "/" + Num( l ) + "/" + Num( rr ) );
 }
 
-void CMOVParser::Box_cbmp( int hti, CBoxReader& r )
+void CMOVParser::Box_cbmp( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5299,7 +5305,8 @@ void CMOVParser::Box_cbmp( int hti, CBoxReader& r )
 	Value( hti, 2, "Padding", Num( r.U32() ) );
 }
 
-void CMOVParser::Box_taic( int hti, CBoxReader& r ) // ISO/IEC 23001-17 TAI clock information
+void CMOVParser::Box_taic( int hti, CBoxReader& r ) 
+// ISO/IEC 23001-17 TAI clock information
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5312,7 +5319,8 @@ void CMOVParser::Box_taic( int hti, CBoxReader& r ) // ISO/IEC 23001-17 TAI cloc
 	Value( hti, 2, "ClockType", Num( nType ) + (nType == 0 ? " (unknown)" : nType == 1 ? " (not synchronized to TAI)" : nType == 2 ? " (synchronized to TAI)" : " (reserved)") );
 }
 
-void CMOVParser::Box_wfex( int hti, CBoxReader& r ) // little endian WAVEFORMATEX
+void CMOVParser::Box_wfex( int hti, CBoxReader& r ) 
+// little endian WAVEFORMATEX
 {
 	const BYTE* p = r.Bytes( 18 );
 	if ( !p )
@@ -5342,7 +5350,8 @@ void CMOVParser::Box_dvc1( int hti, CBoxReader& r ) // SMPTE RP 2025 VC-1 decode
 	EmitCodecOutput( hti, out );
 }
 
-void CMOVParser::Box_elst( int hti, CBoxReader& r ) // only shown, the 'trak' edit list is read by MOVParser.cpp
+void CMOVParser::Box_elst( int hti, CBoxReader& r ) 
+// only shown, the 'trak' edit list is read by MOVParser.cpp
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5350,7 +5359,7 @@ void CMOVParser::Box_elst( int hti, CBoxReader& r ) // only shown, the 'trak' ed
 	Value( hti, 3, "EntryCount", Num( nCount ) );
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
 		const QWORD nDuration = v == 1 ? r.U64() : (QWORD)r.U32();
-		const __int64 nMediaTime = v == 1 ? r.S64() : (__int64)r.S32();
+		const long long nMediaTime = v == 1 ? r.S64() : (long long)r.S32();
 		const DWORD nRate = r.U32();
 		if ( !r.Overrun() && ShowEntry( i ) )
 			OSNodeCreateValue( hti, "Edit #" + Num( i + 1 ) + ": duration " + Num( nDuration ) + ", media time " + Num( nMediaTime )
@@ -5367,7 +5376,7 @@ void CMOVParser::Box_trep( int hti, CBoxReader& r )
 	DecodeChildBoxes( hti, r );
 }
 
-void CMOVParser::Box_ID32( int hti, CBoxReader& r )
+void CMOVParser::Box_ID32( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
@@ -5384,14 +5393,15 @@ void CMOVParser::Box_ID32( int hti, CBoxReader& r )
 	HexValue( hti, 3, "ID3v2 Data", r, r.Remaining() );
 }
 
-void CMOVParser::Box_elng( int hti, CBoxReader& r )
+void CMOVParser::Box_elng( int hti, CBoxReader& r ) 
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	Value( hti, 2, "ExtendedLanguage", "\"" + Utf8( r.CString() ) + "\"" );
 }
 
-void CMOVParser::Box_tcmi( int hti, CBoxReader& r ) // QuickTime timecode media information
+void CMOVParser::Box_tcmi( int hti, CBoxReader& r ) 
+// QuickTime timecode media information
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );

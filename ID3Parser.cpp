@@ -491,7 +491,7 @@ void CID3Parser::DecodeFrame(int hti, const std::string& sId, const BYTE* p, DWO
 		DumpLimited(hti, p, n);
 }
 
-void CID3Parser::DecodeTextFrame(int hti, const std::string& sId, BYTE enc, const BYTE* p, DWORD n)
+void CID3Parser::DecodeTextFrame(int hti, const std::string& sId, BYTE enc, const BYTE* p, DWORD n) const
 {
 	if (enc > 3) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Unknown text encoding");
@@ -529,7 +529,7 @@ void CID3Parser::DecodeTextFrame(int hti, const std::string& sId, BYTE enc, cons
 	}
 }
 
-void CID3Parser::DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22)
+void CID3Parser::DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22) const
 {
 	static const char* sTypes[21] = { "Other", "32x32 pixels file icon (PNG only)", "Other file icon", "Cover (front)", "Cover (back)", "Leaflet page",
 		"Media (e.g. label side of CD)", "Lead artist/lead performer/soloist", "Artist/performer", "Conductor", "Band/Orchestra", "Composer",
@@ -559,13 +559,13 @@ void CID3Parser::DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22)
 		DumpLimited(hti, p + o, n - o);
 }
 
-void CID3Parser::DumpLimited(int hti, const BYTE* p, DWORD n)
+void CID3Parser::DumpLimited(int hti, const BYTE* p, DWORD n) const
 {
 	if (n > 0)
 		DumpBytes(p, std::min<DWORD>(n, Settings.nDumpJunkCount), hti);
 }
 
-void CID3Parser::ShowMultilineText(int hti, const std::string& sLabel, const std::string& s, size_t nMaxChars)
+void CID3Parser::ShowMultilineText(int hti, const std::string& sLabel, const std::string& s, size_t nMaxChars) const
 {
 	const size_t nChars = TextLength(s);
 	const bool bTruncated = nChars > nMaxChars;
@@ -872,7 +872,7 @@ std::string CID3Parser::NextString(BYTE nEncoding, const BYTE* p, DWORD n, DWORD
 	return r;
 }
 
-DWORD CID3Parser::GetSyncSize( int hti )
+DWORD CID3Parser::GetSyncSize( int hti ) const
 {
 	BYTE b[4];
 	if (!ReadBytes(b, 4, hti))
@@ -890,7 +890,7 @@ DWORD CID3Parser::GetSyncSize( int hti )
 // ---------------------------------------------------------------------------------------------------------------
 // Trailing tags (end of file)
 
-bool CID3Parser::PeekBytes(QWORD nPos, void* p, DWORD n)
+bool CID3Parser::PeekBytes(QWORD nPos, void* p, DWORD n) const
 {
 	if (nPos > GetReadFileSize() || n > GetReadFileSize() - nPos)
 		return false;
@@ -944,7 +944,7 @@ QWORD CID3Parser::ProbeTrailingTags(QWORD nStart, QWORD nEnd)
 bool CID3Parser::ReadTrailingTags(int hti)
 {
 	for (const auto& t : m_vTrailing) {
-		if (GetReadPos() != t.nPos && !ReadSeek((__int64)t.nPos - (__int64)GetReadPos()))
+		if (GetReadPos() != t.nPos && !ReadSeek((long long)t.nPos - (long long)GetReadPos()))
 			return false;
 		bool b = true;
 		switch (t.eType) {
@@ -967,7 +967,7 @@ bool CID3Parser::ReadTrailingTags(int hti)
 	return true;
 }
 
-bool CID3Parser::ReadID3v1(int hti, const TRAILINGTAG& t)
+bool CID3Parser::ReadID3v1(int hti, const TRAILINGTAG& t) const
 {
 	BYTE b[128];
 	int htitmp = OSNodeCreate(hti, t.nPos, "ID3v1 Tag", "'TAG'", 128);
@@ -992,7 +992,7 @@ bool CID3Parser::ReadID3v1(int hti, const TRAILINGTAG& t)
 	return true;
 }
 
-bool CID3Parser::ReadID3v1Ext(int hti, const TRAILINGTAG& t)
+bool CID3Parser::ReadID3v1Ext(int hti, const TRAILINGTAG& t) const
 {
 	BYTE b[227];
 	int htitmp = OSNodeCreate(hti, t.nPos, "Enhanced ID3v1 Tag", "'TAG+'", 227);
@@ -1015,7 +1015,7 @@ bool CID3Parser::ReadID3v1Ext(int hti, const TRAILINGTAG& t)
 	return true;
 }
 
-bool CID3Parser::ReadAPEv2(int hti, const TRAILINGTAG& t)
+bool CID3Parser::ReadAPEv2(int hti, const TRAILINGTAG& t) const
 {
 	int htitmp = OSNodeCreate(hti, t.nPos, "APE Tag", "'APETAGEX'", t.nSize);
 	if (t.nSize > MAX_TAG_SIZE) {
@@ -1101,7 +1101,7 @@ bool CID3Parser::ReadAPEv2(int hti, const TRAILINGTAG& t)
 	return true;
 }
 
-bool CID3Parser::ReadLyrics3v2(int hti, const TRAILINGTAG& t)
+bool CID3Parser::ReadLyrics3v2(int hti, const TRAILINGTAG& t) const
 {
 	int htitmp = OSNodeCreate(hti, t.nPos, "Lyrics3v2 Tag", "'LYRICSBEGIN'", t.nSize);
 	const DWORD n = (DWORD)t.nSize; // <= 999999 + 15

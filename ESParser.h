@@ -8,15 +8,15 @@
 // SPS), the extension only decides between equally plausible codecs
 // raw AV1 OBU streams (.obu, .av1): low overhead bitstream format (Section 5) and Annex B (length delimited), detected by a
 // temporal delimiter followed by a decodable sequence header
-class CRawVideoParser : public CParser
+class CRawVideoParser final : public CParser
 {
 public:
-	CRawVideoParser( CIOService& ioservice );
+	explicit CRawVideoParser( CIOService& ioservice );
 
 	static bool Probe(BYTE buffer[12], const std::string& sFilename);
 
 protected:
-	virtual bool ReadFile(int hti) override;
+	bool ReadFile(int hti) override;
 
 	static bool Detect(const BYTE* p, size_t n, const std::string& sFilename, codec::EH26x& e);
 	static unsigned Score(codec::EH26x e, const BYTE* p, size_t n);

@@ -10,16 +10,16 @@
 struct MPGPESHeader;
 struct MPGAudioStats;
 
-class CMPGParser : public CParser
+class CMPGParser final : public CParser
 {
 public:
-	CMPGParser( CIOService& ioservice );
-	virtual ~CMPGParser();
+	explicit CMPGParser( CIOService& ioservice );
+	~CMPGParser() override;
 
 	void Parse( const std::string& sIFilename );
-	virtual bool ReadFile(int hti) override;
-	virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
-	bool ESVideoAnalysis(int hti); // raw MPEG-1/2 video, MPEG-4 Visual or VC-1 elementary stream: whole stream through the codec module
+	bool ReadFile(int hti) override;
+	bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ESVideoAnalysis(int hti) const; // raw MPEG-1/2 video, MPEG-4 Visual or VC-1 elementary stream: whole stream through the codec module
 	static bool Probe( BYTE buffer[12] );
 	bool ParseMuxFrame( int hti, DWORD& nSize );
 
@@ -41,12 +41,12 @@ protected:
 		MT_LATM,
 	};
 	MPEG_TYPE m_eMPEG_TYPE;
-	bool ProbeTransportPaket(int hti, enum MPEG_TYPE eType);
+	bool ProbeTransportPaket(int hti, enum MPEG_TYPE eType) const;
 
 	class CMPGESParser
 	{
 	public:
-		CMPGESParser( CMPGParser* pParser ) : Bitstream( pParser->Bitstream ) { m_pParser = pParser; nCountPackets = 0; nCountChunks = 0; pBuffer = nullptr; nBufferSize = 0; m_nIFrameSeen = 0; m_nGOPSize = 0; }
+		explicit CMPGESParser( CMPGParser* pParser ) : Bitstream( pParser->Bitstream ) { m_pParser = pParser; nCountPackets = 0; nCountChunks = 0; pBuffer = nullptr; nBufferSize = 0; m_nIFrameSeen = 0; m_nGOPSize = 0; }
 		virtual ~CMPGESParser() { delete[] pBuffer; }
 
 		DWORD nCountPackets, nCountChunks;
@@ -59,22 +59,22 @@ protected:
 		class Bitstream& Bitstream; // class: the member has the name of its type
 	};
 
-	class CMPGESVideoParser : public CMPGESParser
+	class CMPGESVideoParser final : public CMPGESParser
 	{
 	public:
-		CMPGESVideoParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
-		virtual ~CMPGESVideoParser() {};
+		explicit CMPGESVideoParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
+		~CMPGESVideoParser() override {}
 
-		virtual bool Parse( int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk ) override;
+		bool Parse( int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk ) override;
 	};
 
-	class CMPGESAudioParser : public CMPGESParser
+	class CMPGESAudioParser final : public CMPGESParser
 	{
 	public:
-		CMPGESAudioParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
-		virtual ~CMPGESAudioParser() {};
+		explicit CMPGESAudioParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
+		~CMPGESAudioParser() override {}
 
-		virtual bool Parse( int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk ) override;
+		bool Parse( int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk ) override;
 		bool ParseAudioFrame( int hti, BYTE nStreamId, DWORD& nSize );
 
 	protected:
@@ -104,13 +104,13 @@ protected:
 	#pragma pack(pop)
 	};
 
-	class CMPGESGenericParser : public CMPGESParser
+	class CMPGESGenericParser final : public CMPGESParser
 	{
 	public:
-		CMPGESGenericParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
-		virtual ~CMPGESGenericParser() {};
+		explicit CMPGESGenericParser( CMPGParser* pParser ) : CMPGESParser( pParser ) {};
+		~CMPGESGenericParser() override {};
 
-		virtual bool Parse(int hti, BYTE /*nStreamId*/, DWORD nChunkSize, bool /*bChunk*/) override { ++nCountPackets; ++nCountChunks; if (m_pParser->Settings.nVerbosity > 4) { BYTE* p = new BYTE[nChunkSize]; if (!m_pParser->Bitstream.GetBytes(p, nChunkSize)) { delete [] p; return false; } m_pParser->DumpBytes(p, nChunkSize, hti); delete [] p; return true; } else return m_pParser->Bitstream.SkipBytes(nChunkSize); }
+		bool Parse(int hti, BYTE /*nStreamId*/, DWORD nChunkSize, bool /*bChunk*/) override { ++nCountPackets; ++nCountChunks; if (m_pParser->Settings.nVerbosity > 4) { BYTE* p = new BYTE[nChunkSize]; if (!m_pParser->Bitstream.GetBytes(p, nChunkSize)) { delete [] p; return false; } m_pParser->DumpBytes(p, nChunkSize, hti); delete [] p; return true; } else return m_pParser->Bitstream.SkipBytes(nChunkSize); }
 	};
 
 	bool ParseTransportDump( int hti );
@@ -122,7 +122,7 @@ protected:
 
 	class ParserFactory {
 	public:
-		ParserFactory( CMPGParser* pParser ) { m_pParser = pParser; m_vESParser.resize( 256, nullptr ); }
+		explicit ParserFactory( CMPGParser* pParser ) { m_pParser = pParser; m_vESParser.resize( 256, nullptr ); }
 		~ParserFactory() { for ( size_t i = 0; i < m_vESParser.size(); ++i ) delete m_vESParser[i]; }
 		CMPGESParser* GetParser( BYTE nStreamId );
 		void Statistics( int hti ) const;
@@ -195,16 +195,16 @@ protected:
 	std::vector<QWORD> m_vPSSCRPos;
 	DWORD m_nPSMuxMin = 0, m_nPSMuxMax = 0, m_nPSRateBound = 0;
 
-	const BYTE* BlockGet( BLOCK& b, QWORD nPos, DWORD n );
+	const BYTE* BlockGet( BLOCK& b, QWORD nPos, DWORD n ) const;
 	void PSVideoPES( BLOCK& b, BYTE code, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
 	void PSAudioPES( BLOCK& b, BYTE code, WORD nKey, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
-	QWORD BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode );
-	QWORD TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix );
+	QWORD BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode ) const;
+	QWORD TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix ) const;
 	void TSPacket( int hti, const BYTE* p, QWORD nPos, bool bTrace, QWORD nIndex, const BYTE* pPrefix );
 	TSPID& TSGetPID( WORD pid );
 	void TSRegisterPSI( WORD pid, BYTE nKind, WORD nProgram );
 	std::string TSPIDLabel( WORD pid );
-	void TSNotePCR( TSPID& t, QWORD nPCR, QWORD nPos, bool bDisc );
+	void TSNotePCR( TSPID& t, QWORD nPCR, QWORD nPos, bool bDisc ) const;
 	void TSFeedPSI( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError );
 	void TSSectionBytes( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bAllowStart, QWORD nPos );
 	void TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos );
@@ -214,17 +214,17 @@ protected:
 	void TSSDT( int hti, const BYTE* p, DWORD n );
 	void TSEIT( int hti, const BYTE* p, DWORD n );
 	void TSTOT( int hti, const BYTE* p, DWORD n );
-	void TSSCTE35( int hti, const BYTE* p, DWORD n );
+	void TSSCTE35( int hti, const BYTE* p, DWORD n ) const;
 	void Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESDESC* pInfo, BYTE nStreamType );
-	void TSOpusAccessUnits( TSPID& t );
+	static void TSOpusAccessUnits( TSPID& t );
 	void TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError, bool bTrace );
 	void TSDecodePES( TSPID& t, WORD pid );
 	void TSFinishPES( TSPID& t, WORD pid, bool bEOF );
 	void TSSummary( int hti );
-	void ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es );
-	void PrintLines( int hti, const LINES& v, int nLevelOffset );
+	void ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es ) const;
+	void PrintLines( int hti, const LINES& v, int nLevelOffset ) const;
 	static void TimelineNote( MPGTIMELINE& t, QWORD nPos, bool bPTS, QWORD nPTS, bool bDTS, QWORD nDTS, bool bCheckOrder );
-	void TimelinePrint( int hti, const MPGTIMELINE& t );
+	void TimelinePrint( int hti, const MPGTIMELINE& t ) const;
 	bool ParseMuxFrameTrace( int hti, DWORD& nSize );
 	void PSReset();
 	void PSNoteSCR( QWORD nPos, QWORD nSCR, DWORD nMuxRate );
@@ -233,18 +233,18 @@ protected:
 	bool PSWantsPayload( BYTE bType ) const;
 	bool PSPayloadPacket( int hti, BYTE bType, DWORD nLen, QWORD nPESStart, const MPGPESHeader* pHdr );
 	void PSMap( int hti, const BYTE* p, DWORD n );
-	void PSNav( int hti, const BYTE* p, DWORD n );
+	void PSNav( int hti, const BYTE* p, DWORD n ) const;
 	bool PSQuietScan( int hti, QWORD nPos );
 	void PSSummary( int hti );
 	// raw audio files: MPEG audio (Layer I/II/III), AAC ADTS, AAC LOAS/LATM
 	bool RawAudioFile( int hti, QWORD nStart ); // audio data from nStart up to the trailing tags (ID3v1, APE, Lyrics3)
 	bool RawAudio( int hti, QWORD nStart, QWORD nEnd );
 	bool SyncAudioFile( int hti, codec::EAudio e, QWORD nStart, QWORD nEnd ); // raw AC-3/E-AC-3, DTS, TrueHD/MLP elementary stream (CodecAudio.h)
-	bool RawValidAt( int nFormat, BLOCK& b, QWORD nPos, QWORD nEnd, DWORD nFree, DWORD nCount );
+	bool RawValidAt( int nFormat, BLOCK& b, QWORD nPos, QWORD nEnd, DWORD nFree, DWORD nCount ) const;
 	QWORD RawResync( int nFormat, BLOCK& b, BLOCK& b2, QWORD nFrom, QWORD nEnd, DWORD nFree );
 	bool RawProbeLATM( QWORD nPos );
-	void RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, QWORD nTo, QWORD nStart, QWORD nEnd, bool bTrace );
-	DWORD MPAFreeFormatSize( BLOCK& b, QWORD nPos, QWORD nEnd, const codec::MpaHeader& h );
+	void RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, QWORD nTo, QWORD nStart, QWORD nEnd, bool bTrace ) const;
+	DWORD MPAFreeFormatSize( BLOCK& b, QWORD nPos, QWORD nEnd, const codec::MpaHeader& h ) const;
 	bool MPAFile( int hti, QWORD nStart, QWORD nEnd );
 	bool ADTSFile( int hti, QWORD nStart, QWORD nEnd );
 	bool LATMFile( int hti, QWORD nStart, QWORD nEnd );

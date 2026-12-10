@@ -32,17 +32,17 @@ bool CASFParser::ReadChunk( int hti, QWORD nParentSize )
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		GUID guid;
-		QWORD nSize, nDeclaredSize;
+		QWORD nSize;
 		if ( !ReadGUIDSize( guid, nSize, hti ) )
 			return false;
 		std::string s = ToString( guid );
-		nDeclaredSize = nSize;
+		QWORD nDeclaredSize = nSize;
 
 		if ( nSize == 0 && s == "{75b22636-668e-11cf-a6d9-00aa0062ce6c}" ) // Data Object with unknown size (broadcast)
 			nSize = nParentSize;
 		else if ( nSize < m_nMinHeaderSize ) {
 			if ( nSize > 0 )
-				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!" );
+				(void)OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!" );
 			nParentSize = (nParentSize > m_nMinHeaderSize ? nParentSize - m_nMinHeaderSize : 0);
 			break;
 		}
@@ -315,7 +315,7 @@ bool CASFParser::DumpSimpleIndexObject( int hti, DWORD nSize )
 	return DumpObject( hti, nSize, &ddef, Settings.nTraceIndxEntries );
 }
 
-bool CASFParser::DumpXMPObject(int hti, DWORD nSize)
+bool CASFParser::DumpXMPObject(int hti, DWORD nSize) const
 {
 	if (nSize < m_nMinHeaderSize) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!");
@@ -850,7 +850,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 	const QWORD nRead = GetReadPos() - nFilePos;
 	if ( nRead > nSize ) { // continue with the next object at the declared end of the Data Object
 		OSNodeCreateAlert( htiorg, CIOService::EPRIORITY::EP_ERROR, "Data packets exceed the Data Object by " + ToString( nRead - nSize ) + " bytes!" );
-		return ReadSeek( -(__int64)(nRead - nSize) );
+		return ReadSeek( -(long long)(nRead - nSize) );
 	}
 	return ReadSeekFwdDump( nSize - nRead );
 }
@@ -1334,7 +1334,7 @@ DWORD CASFParser::DumpStreamPropertiesObjectParserCallback( DWORD nSize, const B
 	}
 }
 
-bool CASFParser::DumpStreamPropertiesObject( int hti, DWORD nSize ) 
+bool CASFParser::DumpStreamPropertiesObject( int hti, DWORD nSize ) const
 {
 	if ( nSize < m_nMinHeaderSize ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!" );
@@ -1996,13 +1996,13 @@ bool CASFParser::DumpContentBrandingObject( int hti, DWORD nSize )
 	}
 	return DumpObjectPrefix( hti, nSize, v, nValid, &ddef );
 }
-bool CASFParser::DumpPaddingObject( int hti, DWORD nSize )
+bool CASFParser::DumpPaddingObject( int hti, DWORD nSize ) const
 {
 	hti = OSNodeCreate( hti, GetReadPos() - m_nMinHeaderSize, "Padding", "{1806d474-cadf-4509-a4ba-9aabcb96aae8}", nSize );
 	return ReadSeekFwdDump( nSize - m_nMinHeaderSize, (Settings.nVerbosity >= 5 ? hti : 0) );
 }
 
-bool CASFParser::DumpWrongPaddingObject( int hti, DWORD nSize )
+bool CASFParser::DumpWrongPaddingObject( int hti, DWORD nSize ) const
 {
 	hti = OSNodeCreate( hti, GetReadPos() - m_nMinHeaderSize, "Padding (wrong position)", "{1806d474-cadf-4509-a4ba-9aabcb96aae8}", nSize );
 	return ReadSeekFwdDump( nSize - m_nMinHeaderSize, (Settings.nVerbosity >= 5 ? hti : 0) );
@@ -2476,7 +2476,7 @@ bool CASFParser::AnalyzeVideoPacket( int hti, const BYTE* b, DWORD n )
 	return true;
 }
 
-void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT, DWORD nPT )
+void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT, DWORD nPT ) const
 {
 	VIDEOSTREAM& vs = m_VideoStreams[nStream];
 	++vs.nPayloads;
@@ -2518,7 +2518,7 @@ void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD n
 		FinishVideoObject( hti, nStream, vs );
 }
 
-void CASFParser::FinishVideoObject( int hti, WORD nStream, VIDEOSTREAM& vs )
+void CASFParser::FinishVideoObject( int hti, WORD nStream, VIDEOSTREAM& vs ) const
 {
 	vs.bObject = false;
 	if ( vs.nGot != vs.nSize )
@@ -2867,7 +2867,7 @@ std::string CASFParser::GetLanguageName( WORD nIndex ) const
 	return ss.str();
 }
 
-bool CASFParser::ReadObjectPayload( int hti, DWORD nSize, std::vector<BYTE>& v )
+bool CASFParser::ReadObjectPayload( int hti, DWORD nSize, std::vector<BYTE>& v ) const
 {
 	if ( nSize < m_nMinHeaderSize ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!" );
@@ -2886,7 +2886,7 @@ bool CASFParser::DumpObject( int hti, DWORD nSize, const DDEF* ddef, DWORD nMaxC
 	return DumpObjectPrefix( hti, nSize, v, nSize - m_nMinHeaderSize, ddef, nMaxCount );
 }
 
-bool CASFParser::DumpObjectPrefix( int hti, DWORD nSize, const std::vector<BYTE>& v, DWORD nValid, const DDEF* ddef, DWORD nMaxCount )
+bool CASFParser::DumpObjectPrefix( int hti, DWORD nSize, const std::vector<BYTE>& v, DWORD nValid, const DDEF* ddef, DWORD nMaxCount ) const
 {
 	// v holds the object payload (nSize - header); Dump() only gets the first nValid bytes, which were checked by the caller
 	// (string lengths within the data, even for UTF-16), the rest is dumped as bytes
@@ -2901,7 +2901,7 @@ bool CASFParser::DumpObjectPrefix( int hti, DWORD nSize, const std::vector<BYTE>
 	}
 	return r == n;
 }
-bool CASFParser::DumpPlayReadyObject( int hti, DWORD nSize )
+bool CASFParser::DumpPlayReadyObject( int hti, DWORD nSize ) const
 {
 	if ( nSize < m_nMinHeaderSize ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Object Size smaller than Header Size!" );
@@ -3004,7 +3004,7 @@ void CASFParser::DumpPlayReadyObjectData( const BYTE* p, DWORD nSize, int hti ) 
 	return (fcc[0] == 0x75b22630);
 }
 
-bool CASFParser::ReadSize( QWORD &n, int hti )
+bool CASFParser::ReadSize( QWORD &n, int hti ) const
 { 
 	if ( !ReadBytes( &n, sizeof( n ), hti ) )
 		return false;

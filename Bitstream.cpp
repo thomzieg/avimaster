@@ -132,9 +132,7 @@ w:			BYTE b1, b2;
 	DWORD w = 0x0000ffff;
 	DWORD n = 0; // DWORD: gaps > 64 KB must not wrap the seek distance
 	bool bFound = false;
-	for( ;; ) {
-		if ( !ReadN( reinterpret_cast<BYTE*>( &w ) + 2, 1 ) )
-			break;
+	while(ReadN( reinterpret_cast<BYTE*>( &w ) + 2, 1 )) {
 		++n;
 		if ( (w & 0x00ffffff) == 0x00010000 ) {
 			bFound = true;

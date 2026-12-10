@@ -319,13 +319,13 @@ bool CAudioStream::Config( std::span<const BYTE> rec, CCodecOutput* pOut )
 	return DecodeAudioConfig( m_e, rec, pOut ? *pOut : tmp, &m_info );
 }
 
-void CAudioStream::Note( std::vector<QWORD>& v, QWORD nPos ) const
+void CAudioStream::Note( std::vector<QWORD>& v, QWORD nPos )
 {
 	if ( v.size() < MAX_POSITIONS )
 		v.push_back( nPos );
 }
 
-std::string CAudioStream::Positions( const std::vector<QWORD>& v, QWORD nTotal ) const
+std::string CAudioStream::Positions( const std::vector<QWORD>& v, QWORD nTotal )
 {
 	std::string s;
 	for ( size_t i = 0; i < v.size(); ++i )
@@ -387,7 +387,7 @@ void CAudioStream::CountFrame( const AudioFrameHeader& h, QWORD nSize )
 	s.nPcmSamples += nSamples;
 	if ( nRate )
 		s.fDuration += (double)nSamples / nRate;
-	if ( h.nBitrate && (s.mBitrate.size() < 64 || s.mBitrate.count( h.nBitrate / 1000 )) )
+	if ( h.nBitrate && (s.mBitrate.size() < 64 || s.mBitrate.contains( h.nBitrate / 1000 )) )
 		++s.mBitrate[h.nBitrate / 1000];
 	if ( h.nParams || h.nMode || s.nFrames == 1 ) {
 		if ( s.nFrames == 1 || (m_nRefParams == 0 && m_nRefMode == 0) ) {

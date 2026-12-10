@@ -5,10 +5,10 @@
 
 using CBitReaderMSB = codec::CBitReader; // MSB first, bounds checked (CodecCommon.h), used by the FLAC, Ogg, FLV and MXF parsers
 
-class CFLACParser : public CParser
+class CFLACParser final : public CParser
 {
 public:
-	CFLACParser( CIOService& ioservice );
+	explicit CFLACParser( CIOService& ioservice );
 
 	static bool Probe(BYTE buffer[12]); // "fLaC"
 	static bool ProbeID3(BYTE buffer[12], const std::string& sFilename); // ID3v2 tag(s) directly followed by "fLaC"
@@ -42,7 +42,7 @@ public:
 	static std::string PictureTypeName(DWORD nType);
 
 protected:
-	virtual bool ReadFile(int hti) override;
+	bool ReadFile(int hti) override;
 
 	using FRAMEHEADER = codec::FlacFrameHeader; // CodecAudio.h	// structural check of a frame header candidate at p (n bytes available), CRC-8 is checked as well (bCRC8Ok)
 	static bool ParseFrameHeader(const BYTE* p, DWORD n, FRAMEHEADER& h);
@@ -55,10 +55,10 @@ protected:
 	static bool ConfirmFrames(const BYTE* p, size_t n, size_t nStart, bool bWholeFile);
 
 	void DecodeStreamInfo(int hti, const BYTE* p, DWORD n);
-	void DecodeApplication(int hti, const BYTE* p, DWORD n);
+	void DecodeApplication(int hti, const BYTE* p, DWORD n) const;
 	void DecodeSeekTable(int hti, const BYTE* p, DWORD n);
-	void DecodeCueSheet(int hti, const BYTE* p, DWORD n);
-	void DecodePicture(int hti, const BYTE* p, DWORD n);
+	void DecodeCueSheet(int hti, const BYTE* p, DWORD n) const;
+	void DecodePicture(int hti, const BYTE* p, DWORD n) const;
 
 	bool ReadMetadataBlocks(int hti, QWORD& nPos);
 	bool ScanFrames(int hti, QWORD nStart, QWORD nEnd);

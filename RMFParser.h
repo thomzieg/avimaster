@@ -2,31 +2,31 @@
 
 #include "RIFFParser.h"
 
-class CRMFParser : public CRIFFParser
+class CRMFParser final : public CRIFFParser
 {
 public:
-	CRMFParser( CIOService& ioservice );
+	explicit CRMFParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
 protected:
-	virtual bool ReadFile(int hti) override;
-	virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ReadFile(int hti) override;
+	bool ReadChunk(int hti, QWORD nChunkSize) override;
 	bool ReadHrmfChunk( int hti, DWORD nChunkSize, WORD nVersion );
 	bool ReadPropChunk( int hti, DWORD nChunkSize );
 	bool ReadMdprChunk( int hti, DWORD nChunkSize );
 	bool ReadContChunk( int hti, DWORD nChunkSize );
 	bool ReadDataChunk( int hti, DWORD nChunkSize );
 	bool ReadIndxChunk( int hti, DWORD nChunkSize );
-	bool ReadRmmdChunk( int hti, DWORD nChunkSize );
-	bool ReadSubtChunk( int hti, DWORD nChunkSize, WORD nVersion );
-	bool ReadRmjeFooter( int hti );
-	bool ReadId3v1Tag( int hti );
+	bool ReadRmmdChunk( int hti, DWORD nChunkSize ) const;
+	bool ReadSubtChunk( int hti, DWORD nChunkSize, WORD nVersion ) const;
+	bool ReadRmjeFooter( int hti ) const;
+	bool ReadId3v1Tag( int hti ) const;
 	bool ReadRaFile( int hti );
 
 	bool ReadTypeSizeVersion( FOURCC& fcc, DWORD& nSize, WORD& nVersion, int hti );
 
-	virtual DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
+	DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
 
 	// type specific data decoders (MDPR), all work on a buffer and are bounds checked
 	DWORD DumpTypeSpecificData( int hti, const BYTE* p, DWORD nSize, const std::string& sMime ) const;

@@ -16,7 +16,7 @@ std::string FourCCToString( FOURCC fcc, bool bQuote )
 		s += (b >= 0x20 && b < 0x7f) ? (char)b : '.';
 	}
 	if ( bQuote )
-		s += "'";
+		s += '\'';
 	return s;
 }
 

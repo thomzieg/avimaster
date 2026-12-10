@@ -251,13 +251,13 @@ public:
 
 	enum class ERET { ER_OK, ER_NOTCONSUMED, ER_SIZE, ER_EOF, ER_TOKEN_RIFF, ER_TOKEN_movi, ER_TOKEN_idx1 };
 
-	CRIFFParser( CIOService& ioservice );
+	explicit CRIFFParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
 protected:
-	virtual bool ReadFile(int hti) override;
-	//virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ReadFile(int hti) override;
+	//bool ReadChunk(int hti, QWORD nChunkSize) override;
 
 	//
 	// #define's necessary because of case FCC():...
@@ -276,7 +276,7 @@ public:
 
 protected:
 	bool m_bChunkExceedsFileReported = false; // "Chunk size greater File size" is reported only once per file (nested chunks of a cut chunk would repeat it)
-	bool ReadType( DWORD& fcc, int hti ) { return ReadBytes( &fcc, sizeof( fcc ), hti ); }
+	bool ReadType( DWORD& fcc, int hti ) const { return ReadBytes( &fcc, sizeof( fcc ), hti ); }
 	bool ReadSize( DWORD& n, int hti );
 	bool ReadTypeSize( FOURCC& fcc, DWORD& n, int hti ) { return ReadType( fcc, hti ) && ReadSize( n, hti ); }
 	bool ReadSizeType( DWORD& n, FOURCC& fcc, int hti ) { return ReadSize( n, hti ) && ReadType( fcc, hti ); }
@@ -286,7 +286,7 @@ protected:
 	ERET RIFFReadGenericChunk( int hti, DWORD nChunkSize, WORD nSegmentCount );
 	ERET RIFFReadInfoListChunk( int hti, DWORD nChunkSize );
 	ERET RIFFReadHandleCommonChunks( int hti, DWORD nChunkSize, FOURCC fcc );
-	bool RIFFDumpWaveDispChunk( int hti, DWORD nSize );
+	bool RIFFDumpWaveDispChunk( int hti, DWORD nSize ) const;
 
 	bool RIFFDumpGuidChunk( int hti, DWORD nSize );
 //	bool RIFFDumpNameChunk( int hti, DWORD nSize );

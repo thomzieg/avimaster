@@ -485,7 +485,7 @@ static constexpr Mpeg2Limit s_aLimits[] = {
 
 struct Mpeg2Pic { unsigned nTr = 0, nType = 0, nStructure = 3; bool bTff = false, bRff = false, bProgFrame = true, bExt = false; };
 
-class CMpeg2Stream : public CVideoStream
+class CMpeg2Stream final : public CVideoStream
 {
 public:
 	explicit CMpeg2Stream( bool bMpeg1 ) : CVideoStream( bMpeg1 ? EVideo::Mpeg1 : EVideo::Mpeg2 ), m_bMpeg1( bMpeg1 ) {}
@@ -1386,7 +1386,7 @@ bool DecodeMpeg4Headers( std::span<const BYTE> data, CCodecOutput& out, VideoInf
 	return bVol;
 }
 
-class CMpeg4Stream : public CVideoStream
+class CMpeg4Stream final : public CVideoStream
 {
 public:
 	CMpeg4Stream() : CVideoStream( EVideo::Mpeg4 ) {}
@@ -1733,7 +1733,7 @@ std::string DescribeH263Picture( std::span<const BYTE> data, bool bSorenson, boo
 		+ (h.nW ? ", " + Num( h.nW ) + "x" + Num( h.nH ) : std::string()) + (h.sOptions.empty() ? std::string() : ", " + h.sOptions);
 }
 
-class CH263Stream : public CVideoStream
+class CH263Stream final : public CVideoStream
 {
 public:
 	explicit CH263Stream( bool bSorenson ) : CVideoStream( bSorenson ? EVideo::Sorenson : EVideo::H263 ), m_bSorenson( bSorenson ) {}
@@ -1829,7 +1829,7 @@ bool DecodeWmv2ExtraData( std::span<const BYTE> data, CCodecOutput& out )
 	return nSlice != 0;
 }
 
-class CMsVideoStream : public CVideoStream
+class CMsVideoStream final : public CVideoStream
 {
 public:
 	explicit CMsVideoStream( EVideo e ) : CVideoStream( e ) {}

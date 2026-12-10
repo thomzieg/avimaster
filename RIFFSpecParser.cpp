@@ -412,7 +412,6 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadRiffChunk( int hti, DWORD nChunkSize,
 { 
 FOURCC fcc2;
 int htitmp;
-std::stringstream s;
 	
 	if ( nChunkSize < 4 )
 		return CRIFFParser::ERET::ER_EOF;
@@ -476,11 +475,8 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadWaveChunk( int hti, QWORD nParentSize
 {
 FOURCC fcc;
 DWORD nSize;
-QWORD nSize64;
-bool bFromDs64;
 bool bFirst = true;
 int htitmp;
-std::string s;
 BYTE* p;
 DWORD nBadTokens = 0; // consecutive garbage tokens (no alphanumeric FourCC) while resyncing, reported as one alert
 QWORD nBadBytes = 0;
@@ -504,8 +500,8 @@ const auto FlushBadTokens = [&]() {
 		}
 		if ( nBadTokens > 0 && ISFCC_ALNUM( fcc ) )
 			FlushBadTokens();
-		nSize64 = RIFFGetSize64( hti, fcc, nSize ); // RF64: 0xFFFFFFFF placeholder replaced by the 'ds64' value
-		bFromDs64 = (nSize64 != nSize);
+		QWORD nSize64 = RIFFGetSize64(hti, fcc, nSize); // RF64: 0xFFFFFFFF placeholder replaced by the 'ds64' value
+		bool bFromDs64 = (nSize64 != nSize);
 		m_w.bPrevOdd = (nSize64 & 1) != 0;
 		m_w.fccPrev = fcc;
 		m_w.nPrevPos = GetReadPos() - 8;
@@ -1568,7 +1564,7 @@ bool CRIFFSpecParser::RIFFDumpAiffCommChunk( int hti, DWORD nSize )
 	return ReadAlign( n );
 }
 
-bool CRIFFSpecParser::RIFFDumpMidiMthdChunk( int hti, DWORD nSize )
+bool CRIFFSpecParser::RIFFDumpMidiMthdChunk( int hti, DWORD nSize ) const
 {
 	hti = OSNodeCreate( hti, GetReadPos() - 8, "Midi Header", FCC('MThd'), nSize + 8 );
 	BYTE* buffer = new BYTE[std::max<DWORD>( nSize, (DWORD)sizeof( RIFFMidiMthdChunk ) )](); // zero-padded if nSize < sizeof( RIFFMidiMthdChunk )
@@ -1578,12 +1574,9 @@ bool CRIFFSpecParser::RIFFDumpMidiMthdChunk( int hti, DWORD nSize )
 	}
 	const RIFFMidiMthdChunk* p = reinterpret_cast<const RIFFMidiMthdChunk*>( buffer );
 
-std::string s;
-int htitmp;
-
 	if ( nSize != sizeof( RIFFMidiMthdChunk ) )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown Token Size!" );
-	s = "00 Format: " + ToString( FlipBytes( &p->Format ) ); 
+	std::string s = "00 Format: " + ToString(FlipBytes(&p->Format)); 
 	if ( FlipBytes( &p->Format ) == RIFFMidiMthdChunk::MIDI_TYPE_0 )
 		s += " Type: 1 Track/16 Midi Channels";
 	else if ( FlipBytes( &p->Format ) == RIFFMidiMthdChunk::MIDI_TYPE_1 )
@@ -1594,7 +1587,7 @@ int htitmp;
 		s += " (unknown)";
 	OSNodeCreateValue( hti, s );
 	s = "02 Tracks: " + ToString( FlipBytes( &p->NumTracks ) );
-	htitmp = OSNodeCreateValue( hti, s );
+	int htitmp = OSNodeCreateValue(hti, s);
 	if ( FlipBytes( &p->Format ) == RIFFMidiMthdChunk::MIDI_TYPE_0 && FlipBytes( &p->NumTracks ) != 1 )
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected number of Tracks for TYPE 0 Midi!" );
 	if ( p->bDivision[0] >= 0x80 )
@@ -1720,7 +1713,6 @@ DWORD nSize;
 DWORD fcc;
 WORD nSegmentCount = 0;
 int htitmp;
-std::stringstream s;
 bool bFlagRiff = false;
 bool bTrailing = false;
 
@@ -1860,8 +1852,8 @@ int htitmp;
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown WAVEFORMATEXTENSIBLE Size, expected " + ToString( sizeof( WAVEFORMATEXTENSIBLE ) ) + "!" );
 		break;
 	case WAVE_FORMAT_ADPCM:
-		if ( nSize != sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) )
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown ADPCMWAVEFORMAT Size, expected " + ToString( sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) ) + "!" );
+		if ( nSize != sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT const*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) )
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown ADPCMWAVEFORMAT Size, expected " + ToString( sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT const*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) ) + "!" );
 	}
 	s = "02 Channels: " + ToString( wf->nChannels ); // number of channels (i.e. mono, stereo)
 	OSNodeCreateValue( hti, s );
@@ -2153,7 +2145,7 @@ QWORD CRIFFSpecParser::RIFFGetSize64( int hti, FOURCC fcc, DWORD nSize )
 }
 
 // reads the chunk body without pad byte, chunks larger than MAX_CHUNK_READ are skipped (v stays empty)
-bool CRIFFSpecParser::ReadChunkData( int hti, DWORD nSize, std::vector<BYTE>& v )
+bool CRIFFSpecParser::ReadChunkData( int hti, DWORD nSize, std::vector<BYTE>& v ) const
 {
 	v.clear();
 	if ( nSize > MAX_CHUNK_READ ) {
@@ -2248,7 +2240,8 @@ bool CRIFFSpecParser::RIFFParseDs64( const BYTE* p, DWORD nSize )
 	return true;
 }
 
-void CRIFFSpecParser::RIFFDumpWaveDs64Chunk( int htitmp, const BYTE* p, DWORD nSize ) // htitmp: the 'ds64' node
+void CRIFFSpecParser::RIFFDumpWaveDs64Chunk( int htitmp, const BYTE* p, DWORD nSize ) const
+// htitmp: the 'ds64' node
 {
 	if ( nSize < 28 ) {
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unknown Token Size<!" );
@@ -2368,13 +2361,13 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadWaveExtChunks( int hti, DWORD nSize, 
 	return bOk ? CRIFFParser::ERET::ER_OK : CRIFFParser::ERET::ER_EOF;
 }
 
-bool CRIFFSpecParser::RIFFDumpNamedChunk( int hti, DWORD nSize, FOURCC fcc, const char* sName )
+bool CRIFFSpecParser::RIFFDumpNamedChunk( int hti, DWORD nSize, FOURCC fcc, const char* sName ) const
 {
 	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, sName, fcc, nSize + 8 );
 	return nSize == 0 || ReadSeekFwdDump( Aligned64( nSize ), htitmp );
 }
 
-bool CRIFFSpecParser::RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc )
+bool CRIFFSpecParser::RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc ) const
 {
 	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "ID3 Tag Chunk", fcc, nSize + 8 );
 	const QWORD nStart = GetReadPos();
@@ -2569,7 +2562,7 @@ bool CRIFFSpecParser::RIFFDumpWaveChnaChunk( int hti, DWORD nSize )
 // helpers
 
 // reads without changing the read position and the byte counter
-bool CRIFFSpecParser::PeekData( QWORD nPos, void* p, DWORD nSize )
+bool CRIFFSpecParser::PeekData( QWORD nPos, void* p, DWORD nSize ) const
 {
 	if ( nSize == 0 )
 		return true;
@@ -3778,7 +3771,7 @@ bool CRIFFSpecParser::W64ReadChunks( int hti, QWORD nEnd )
 			if ( !ReadSeekFwdDump( nNext - nNow, bDumpRest ? htitmp : 0 ) )
 				return false;
 		} else if ( nNow > nNext ) {
-			if ( !ReadSeek( -(__int64)(nNow - nNext) ) )
+			if ( !ReadSeek( -(long long)(nNow - nNext) ) )
 				return false;
 		}
 	}
@@ -4147,7 +4140,7 @@ void CRIFFSpecParser::CAFDumpDesc( int hti, const BYTE* p, DWORD n )
 	}
 }
 
-void CRIFFSpecParser::CAFDumpChan( int hti, const BYTE* p, DWORD n )
+void CRIFFSpecParser::CAFDumpChan( int hti, const BYTE* p, DWORD n ) const
 {
 	if ( n < 12 ) {
 		OSNodeCreateAlert( hti, RSP_ERR, "Unknown Token Size<!" );
@@ -4224,7 +4217,8 @@ void CRIFFSpecParser::CAFDumpKuki( int hti, const BYTE* p, DWORD n )
 		if ( c.bDesc && inf.nChannels != c.nChannels )
 			OSNodeCreateAlert( hti, RSP_WARN, "numChannels differs from ChannelsPerFrame " + ToString( c.nChannels ) );
 		if ( c.bDesc && std::isfinite( c.fRate ) && (double)inf.nSampleRate != c.fRate )
-			OSNodeCreateAlert( hti, RSP_WARN, "sampleRate differs from the 'desc' SampleRate" );		if ( n > o + 24 )
+			OSNodeCreateAlert( hti, RSP_WARN, "sampleRate differs from the 'desc' SampleRate" );		
+		if ( n > o + 24 )
 			OSNodeCreateValue( hti, 3, "Additional data: " + ToString( n - o - 24 ) + " bytes" + ((n >= o + 32 && memcmp( p + o + 28, "chan", 4 ) == 0) ? " (ALAC channel layout atom)" : "") );
 		return;
 	}
@@ -4241,7 +4235,7 @@ void CRIFFSpecParser::CAFDumpKuki( int hti, const BYTE* p, DWORD n )
 }
 
 // MP4 ES_Descriptor (as in 'esds') or a raw AudioSpecificConfig
-void CRIFFSpecParser::DumpESDS( int hti, const BYTE* p, DWORD n )
+void CRIFFSpecParser::DumpESDS( int hti, const BYTE* p, DWORD n ) const
 {
 	auto DescLen = [p, n]( DWORD& o, DWORD& nLen ) -> bool {
 		nLen = 0;
@@ -4304,7 +4298,7 @@ void CRIFFSpecParser::DumpESDS( int hti, const BYTE* p, DWORD n )
 	DumpAudioSpecificConfig( hti, p + o, std::min<DWORD>( nLen, n - o ) );
 }
 
-void CRIFFSpecParser::DumpAudioSpecificConfig( int hti, const BYTE* p, DWORD n )
+void CRIFFSpecParser::DumpAudioSpecificConfig( int hti, const BYTE* p, DWORD n ) const
 {
 	codec::CCodecOutput out;
 	codec::AacConfig a;

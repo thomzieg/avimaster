@@ -45,7 +45,7 @@ bool COGGParser::ReadAt(QWORD nPos, void* p, DWORD n)
 // -------------------------------------------------------------------------------------------------------------------------
 // header decoders
 
-void COGGParser::DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip, DWORD* pChannels)
+void COGGParser::DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip, DWORD* pChannels) const
 {
 	if (n < 19 || memcmp(p, "OpusHead", 8) != 0) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "No valid OpusHead!");
@@ -61,7 +61,7 @@ void COGGParser::DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip
 		*pChannels = inf.nChannels;
 }
 
-void COGGParser::DecodeVorbisIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
+void COGGParser::DecodeVorbisIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const
 {
 	if (n < 30) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Vorbis identification header truncated!");
@@ -74,7 +74,7 @@ void COGGParser::DecodeVorbisIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
 	s.nChannels = inf.nChannels;
 	s.nRate = inf.nSampleRate;
 }
-void COGGParser::DecodeTheoraIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
+void COGGParser::DecodeTheoraIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const
 {
 	if (n < 42) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Theora identification header truncated!");
@@ -112,7 +112,7 @@ void COGGParser::DecodeTheoraIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Reserved pixel format!");
 }
 
-void COGGParser::DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n)
+void COGGParser::DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n) const
 {
 	if (n < 80) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Speex header truncated!");
@@ -134,7 +134,7 @@ void COGGParser::DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Speex supports 1 or 2 channels!");
 }
 
-void COGGParser::DecodeFLACIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
+void COGGParser::DecodeFLACIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const
 {
 	if (n < 13) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "FLAC in Ogg mapping header truncated!");
@@ -168,7 +168,7 @@ void COGGParser::DecodeFLACIdent(int hti, STREAM& s, const BYTE* p, DWORD n)
 	}
 }
 
-void COGGParser::DecodeSkeleton(int hti, const BYTE* p, DWORD n)
+void COGGParser::DecodeSkeleton(int hti, const BYTE* p, DWORD n) const
 {
 	if (n >= 64 && memcmp(p, "fishead", 8) == 0) {
 		const DWORD nMaj = CFLACParser::LE16(p + 8), nMin = CFLACParser::LE16(p + 10);
@@ -203,7 +203,7 @@ void COGGParser::DecodeSkeleton(int hti, const BYTE* p, DWORD n)
 				}
 			}
 		}
-		if (m_mSerial.find(nSerial) == m_mSerial.end())
+		if (!m_mSerial.contains(nSerial))
 			OSNodeCreateValue(hti, 3, "(stream not yet seen)");
 	} else if (n >= 8 && memcmp(p, "index", 6) == 0)
 		OSNodeCreateValue(hti, "Skeleton keyframe index: " + ToString(n) + " bytes");
@@ -215,7 +215,7 @@ void COGGParser::DecodeSkeleton(int hti, const BYTE* p, DWORD n)
 	}
 }
 
-void COGGParser::Identify(int hti, STREAM& s, const BYTE* p, DWORD n)
+void COGGParser::Identify(int hti, STREAM& s, const BYTE* p, DWORD n) const
 {
 	auto Is = [p, n](const char* sMagic, DWORD nLen) { return n >= nLen && memcmp(p, sMagic, nLen) == 0; };
 	if (Is("\x01vorbis", 7)) {
@@ -274,7 +274,7 @@ void COGGParser::Identify(int hti, STREAM& s, const BYTE* p, DWORD n)
 	}
 }
 
-void COGGParser::DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nIndex)
+void COGGParser::DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nIndex) const
 {
 	CFLACParser flac(io); // comment and metadata block decoders
 	switch (s.eCodec) {
@@ -356,7 +356,7 @@ void COGGParser::DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, 
 
 // -------------------------------------------------------------------------------------------------------------------------
 
-std::string COGGParser::StreamName(const STREAM& s) const
+std::string COGGParser::StreamName(const STREAM& s)
 {
 	return "serial 0x" + ToHexString(s.nSerial) + " (" + (!s.sCodec.empty() ? s.sCodec : s.bBOS ? std::string("new") : std::string("no BOS")) + ")";
 }
@@ -427,7 +427,7 @@ COGGParser::EPAGE COGGParser::ReadPage(int hti, QWORD& nPos, bool bResync)
 	if (nFileSize - nPos < 27 || !ReadAt(nPos, h, 27))
 		return bResync ? EPAGE::EP_NOPAGE : EPAGE::EP_STOP;
 	const BYTE nVersion = h[4], nFlags = h[5];
-	const __int64 nGranule = (__int64)CFLACParser::LE64(h + 6);
+	const long long nGranule = (long long)CFLACParser::LE64(h + 6);
 	const DWORD nSerial = CFLACParser::LE32(h + 14), nSeq = CFLACParser::LE32(h + 18), nCRC = CFLACParser::LE32(h + 22);
 	const DWORD nSegments = h[26];
 	if (bResync && (nVersion != 0 || (nFlags & 0xf8) != 0))
@@ -657,7 +657,7 @@ COGGParser::EPAGE COGGParser::ReadPage(int hti, QWORD& nPos, bool bResync)
 	return EPAGE::EP_OK;
 }
 
-double COGGParser::Duration(const STREAM& s, bool& bValid) const
+double COGGParser::Duration(const STREAM& s, bool& bValid)
 {
 	bValid = false;
 	if (!s.bHaveGranule || s.nLastGranule < 0)
@@ -688,7 +688,7 @@ double COGGParser::Duration(const STREAM& s, bool& bValid) const
 	}
 }
 
-void COGGParser::Statistics(int hti)
+void COGGParser::Statistics(int hti) const
 {
 	const int htiStat = OSNodeCreate(hti, "Logical streams: " + ToString(m_vStreams.size()) + (m_nLink > 0 ? " in " + ToString(m_nLink + 1) + " chain links" : std::string()));
 	DWORD nLinkShown = (DWORD)-1;

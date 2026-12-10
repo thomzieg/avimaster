@@ -104,29 +104,29 @@ class CH26xStream
 {
 public:
 	explicit CH26xStream( EH26x e );
-	~CH26xStream();
+	~CH26xStream(); // defined in CodecH26x.cpp: CImpl is incomplete here (unique_ptr)
 	CH26xStream( const CH26xStream& ) = delete;
 	CH26xStream& operator=( const CH26xStream& ) = delete;
 
 	EH26x Codec() const;
-	void SetNalLengthSize( unsigned n );                      // 1..4: length prefix, 0: Annex B start codes (default)
+	void SetNalLengthSize( unsigned n ) const;                      // 1..4: length prefix, 0: Annex B start codes (default)
 	unsigned NalLengthSize() const;
-	void SetContainerKeyName( const std::string& s );            // e.g. "SimpleBlock keyframe flag", used in the summary
-	void SetDolbyVision( unsigned nProfile, bool bRpu, bool bEl, bool bBl ); // from dvcC/dvvC/BlockAdditionMapping
+	void SetContainerKeyName( const std::string& s ) const;            // e.g. "SimpleBlock keyframe flag", used in the summary
+	void SetDolbyVision( unsigned nProfile, bool bRpu, bool bEl, bool bBl ) const; // from dvcC/dvvC/BlockAdditionMapping
 	// decoder configuration record of the codec (avcC/hvcC/vvcC), the parameter sets are stored; pOut: decoded output
-	bool Config( std::span<const BYTE> rec, CCodecOutput* pOut );
+	bool Config( std::span<const BYTE> rec, CCodecOutput* pOut ) const;
 	// one container sample (access unit), NAL units with length prefix or Annex B start codes; bComplete false: only the
 	// beginning of the sample is given; nContainerKey: key frame flag of the container (-1 unknown); pTrace: one line
-	H26xFrame Frame( std::span<const BYTE> data, int nContainerKey = -1, CCodecOutput* pTrace = nullptr, bool bComplete = true );
+	H26xFrame Frame( std::span<const BYTE> data, int nContainerKey = -1, CCodecOutput* pTrace = nullptr, bool bComplete = true ) const;
 	// HEVC: layered HEVC configuration record (lhvC, MV-HEVC/SHVC), the parameter sets are stored
-	bool ConfigLhvC( std::span<const BYTE> rec, CCodecOutput* pOut );
+	bool ConfigLhvC( std::span<const BYTE> rec, CCodecOutput* pOut ) const;
 	// one NAL unit without prefix (parameter set, SEI, AUD): decoded into out, parameter sets are stored
-	bool DecodeNal( std::span<const BYTE> nal, CCodecOutput& out );
+	bool DecodeNal( std::span<const BYTE> nal, CCodecOutput& out ) const;
 	// Annex B byte stream in consecutive pieces (raw elementary stream), access units are detected from the NAL units
-	void Stream( std::span<const BYTE> data );
-	void StreamEnd();
+	void Stream( std::span<const BYTE> data ) const;
+	void StreamEnd() const;
 	// traces the first nAccessUnits access units of Stream() into the output given (level 3 lines)
-	void SetStreamTrace( CCodecOutput* pOut, unsigned nAccessUnits );
+	void SetStreamTrace( CCodecOutput* pOut, unsigned nAccessUnits ) const;
 
 	void Summary( CCodecOutput& out ) const;                  // parameter sets, SEI, NAL units, pictures, GOP, hints
 	std::string SummaryLine() const;                             // "High@4.0, 1920x1080, ..., 250 frames (I 3, P 120, B 127)"

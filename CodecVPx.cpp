@@ -273,7 +273,7 @@ std::string DescribeVp8Frame( std::span<const BYTE> data, bool* pKey )
 	return s;
 }
 
-class CVp8Stream : public CVideoStream
+class CVp8Stream final : public CVideoStream
 {
 public:
 	CVp8Stream() : CVideoStream( EVideo::Vp8 ) {}
@@ -568,7 +568,7 @@ std::string DescribeVp9Frame( std::span<const BYTE> data, bool* pKey )
 	return s;
 }
 
-class CVp9Stream : public CVideoStream
+class CVp9Stream final : public CVideoStream
 {
 public:
 	CVp9Stream() : CVideoStream( EVideo::Vp9 ) {}

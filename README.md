@@ -33,6 +33,11 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.1.1
+
+- FLV: AMF0 dates before 1970 are no longer off by one second, and a non-zero (reserved) time zone field is shown with a hint.
+- Code cleanup across all parsers and codecs, no change in the analysis output: const-correct member functions, `override`/`explicit`, `long long` instead of `__int64`, `static_cast` instead of `reinterpret_cast` from `void*`, `contains()` for map lookups, narrower variable scopes.
+
 ## What's new in 2.1.0
 
 2.1.0 compares AVIMaster with ffprobe on a corpus of real encoder output and closes the gaps that showed up.

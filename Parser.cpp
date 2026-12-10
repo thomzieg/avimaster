@@ -109,7 +109,7 @@ template<typename T> std::string& CParser::Values( bool bInfix, int hti, T t, st
 	}
 	return s;
 }
-template<typename T> std::string& CParser::ValuesString( T t, std::string& s, const CParser::DDEFV* ddefv ) const
+template<typename T> std::string& CParser::ValuesString( T t, std::string& s, const CParser::DDEFV* ddefv )
 {
 	if ( !ddefv )
 		return s;
@@ -147,7 +147,7 @@ template<typename T> inline DWORD CParser::X( T t, int& hti, const std::string& 
 	if ( IsNetworkByteorder() )
 		t = FlipBytes<T>( &t );
 	if ( desc->pStoreValue )
-		*reinterpret_cast<T*>( desc->pStoreValue ) = t;
+		*static_cast<T*>( desc->pStoreValue ) = t;
 	if ( desc->nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount ) {
 		std::string s;
 		if ( desc->nLen & DDEF::DESC::DTL_HEX )
@@ -164,7 +164,7 @@ template<typename T> inline DWORD CParser::X( T t, int& hti, const std::string& 
 template<> inline DWORD CParser::X<BYTE>( BYTE t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* desc, DWORD nField, VALUE_STACK& nvValueStack, DWORD nLoopCount, DWORD nMaxCount ) const
 {
 	if ( desc->pStoreValue )
-		*reinterpret_cast<BYTE*>( desc->pStoreValue ) = t;
+		*static_cast<BYTE*>( desc->pStoreValue ) = t;
 	if ( desc->nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount ) {
 		std::string s;
 		if ( desc->nLen == DDEF::DESC::DTL_HEX )
@@ -181,7 +181,7 @@ template<> inline DWORD CParser::X<BYTE>( BYTE t, int& hti, const std::string& s
 template<> inline DWORD CParser::X<GUID>( GUID t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* desc, DWORD nField, VALUE_STACK& nvValueStack, DWORD nLoopCount, DWORD nMaxCount ) const
 {
 	if ( desc->pStoreValue )
-		*reinterpret_cast<GUID*>( desc->pStoreValue ) = t;
+		*static_cast<GUID*>( desc->pStoreValue ) = t;
 	if ( desc->nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount ) {
 		std::string s = sPrefix + ToString( desc->sDescription ) + ": " + ToString( t );
 		ValuesString( ToString( t ), s, desc->ddefv );
@@ -191,7 +191,7 @@ template<> inline DWORD CParser::X<GUID>( GUID t, int& hti, const std::string& s
 	return sizeof( t );
 }
 
-DWORD CParser::Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount ) 
+DWORD CParser::Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount ) const
 {
 	if ( nSize < nFilePosOffset ) { // sizes come from the file: nothing left to read
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Size " + ToString( nSize ) + " smaller than the Header " + ToString( nFilePosOffset ) + "!" );
@@ -268,50 +268,50 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 		case DDEF::DESC::DT_BYTE:
 			ASSERT(ddef->desc[nField].nLen == 0 || ddef->desc[nField].nLen == DDEF::DESC::DTL_HEX);
 			hti = hticur;
-			nFieldSize = X(*reinterpret_cast<const BYTE*>(p), hti, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const BYTE*>(p), hti, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_SHORT:
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const SHORT*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const SHORT*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_WORD:
 			ASSERT(ddef->desc[nField].nLen <= 0 || ddef->desc[nField].nLen & DDEF::DESC::DTL_HEX);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const WORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const WORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_TRIPLE: {
 			ASSERT(ddef->desc[nField].nLen <= 0 || ddef->desc[nField].nLen & DDEF::DESC::DTL_HEX);
 			ASSERT(ddef->desc[nField].pStoreValue == nullptr);
 			htitmp = hticur;
-			const BYTE* b = reinterpret_cast<const BYTE*>(p);
+			const BYTE* b = static_cast<const BYTE*>(p);
 			DWORD t = (b[0] + 256 * b[1] + 256 * 256 * b[2]) * 256;
 			nFieldSize = X(t, htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount) - 1;
 			break; }
 		case DDEF::DESC::DT_LONG:
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const LONG*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const LONG*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_DWORD:
 			ASSERT(ddef->desc[nField].nLen <= 0 || ddef->desc[nField].nLen & DDEF::DESC::DTL_HEX);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const DWORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const DWORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_QWORD:
 			ASSERT(ddef->desc[nField].nLen <= 0 || ddef->desc[nField].nLen & DDEF::DESC::DTL_HEX);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const QWORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const QWORD*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_GUID:
 			ASSERT(ddef->desc[nField].nLen == 0);
 			htitmp = hticur;
-			nFieldSize = X(*reinterpret_cast<const GUID*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
+			nFieldSize = X(*static_cast<const GUID*>(p), htitmp, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
 		case DDEF::DESC::DT_APPLEFIXEDFLOAT16: {
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			ASSERT(ddef->desc[nField].pStoreValue == nullptr);
-			WORD t2 = FlipBytes<WORD>(reinterpret_cast<const WORD*>(p));
+			WORD t2 = FlipBytes<WORD>(static_cast<const WORD*>(p));
 			double d = (double)t2 / 256.0;
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				OSNodeCreateValue(hticur, sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + ToString(d));
@@ -322,7 +322,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 		case DDEF::DESC::DT_APPLEFIXEDFLOAT32: {
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			ASSERT(ddef->desc[nField].pStoreValue == nullptr);
-			DWORD t2 = FlipBytes<DWORD>(reinterpret_cast<const DWORD*>(p));
+			DWORD t2 = FlipBytes<DWORD>(static_cast<const DWORD*>(p));
 			double d = (double)t2 / 65536.0;
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				OSNodeCreateValue(hticur, sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + ToString(d));
@@ -360,9 +360,9 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				htitmp = OSNodeCreateValue(hticur, sPrefix + ToString(ddef->desc[nField].sDescription) + ": ");
 				if (len == (DWORD)-1)
-					len = ParserCallback(ddef->sGUID, nSize - nPos, (const BYTE*)base, static_cast<DWORD>(reinterpret_cast<const BYTE*>(p) - reinterpret_cast<const BYTE*>(base)), htitmp, nvValueStack, nField);
+					len = ParserCallback(ddef->sGUID, nSize - nPos, (const BYTE*)base, static_cast<DWORD>(static_cast<const BYTE*>(p) - static_cast<const BYTE*>(base)), htitmp, nvValueStack, nField);
 				else
-					ParserCallback(ddef->sGUID, len, (const BYTE*)base, static_cast<DWORD>(reinterpret_cast<const BYTE*>(p) - reinterpret_cast<const BYTE*>(base)), htitmp, nvValueStack, nField);
+					ParserCallback(ddef->sGUID, len, (const BYTE*)base, static_cast<DWORD>(static_cast<const BYTE*>(p) - static_cast<const BYTE*>(base)), htitmp, nvValueStack, nField);
 			}
 			if (len == (DWORD)-1) // callback skipped (verbosity/max count): length unknown, consume the rest
 				len = nSize - nPos;
@@ -375,9 +375,9 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 			break;
 		case DDEF::DESC::DT_FCC: {
 			ASSERT(ddef->desc[nField].nLen == 0 || ddef->desc[nField].nLen & DDEF::DESC::DTL_HEX);
-			const DWORD t = *reinterpret_cast<const DWORD*>(p);
+			const DWORD t = *static_cast<const DWORD*>(p);
 			if (ddef->desc[nField].pStoreValue)
-				*reinterpret_cast<FOURCC*>(ddef->desc[nField].pStoreValue) = t;
+				*static_cast<FOURCC*>(ddef->desc[nField].pStoreValue) = t;
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				if (ddef->desc[nField].nLen == DDEF::DESC::DTL_HEX)
 					s = sPrefix + ToString(ddef->desc[nField].sDescription) + ": 0x" + ToHexString(t) + " " + FCCToString(t);
@@ -396,7 +396,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 			{
 #if defined(_WIN32) || defined(_WIN64)
 				win::SYSTEMTIME stUTC;
-				win::FileTimeToSystemTime(reinterpret_cast<const win::FILETIME*>(p), &stUTC);
+				win::FileTimeToSystemTime(static_cast<const win::FILETIME*>(p), &stUTC);
 				std::stringstream ss; ss.fill('0'); ss.flags(std::ios::right);
 				if (stUTC.wYear > 1601)
 					ss << stUTC.wYear << "-" << std::setw(2) << stUTC.wMonth << "-" << std::setw(2) << stUTC.wDay << " ";
@@ -412,7 +412,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 #endif
 			}
 			if ( ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount ) 
-				OSNodeCreateValue( hticur, sPrefix + ToString( ddef->desc[nField].sDescription ) + ": " + ToString( *reinterpret_cast<const QWORD*>( p ) ) + " " + s );
+				OSNodeCreateValue( hticur, sPrefix + ToString( ddef->desc[nField].sDescription ) + ": " + ToString( *static_cast<const QWORD*>( p ) ) + " " + s );
 			SetStackValue( nvValueStack, nField, 0 );
 			nFieldSize = sizeof( QWORD );
 			break;
@@ -429,7 +429,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 				s = " (" + ss.str() + ")";
 			}
 			if ( ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount ) 
-				OSNodeCreateValue( hticur, sPrefix + ToString( ddef->desc[nField].sDescription ) + ": " + ToString( *reinterpret_cast<const QWORD*>( p ) ) + " " + s );
+				OSNodeCreateValue( hticur, sPrefix + ToString( ddef->desc[nField].sDescription ) + ": " + ToString( *static_cast<const QWORD*>( p ) ) + " " + s );
 			SetStackValue( nvValueStack, nField, 0 );
 			nFieldSize = sizeof( QWORD );
 			break;

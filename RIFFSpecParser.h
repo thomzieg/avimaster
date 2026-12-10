@@ -2,7 +2,7 @@
 
 #include "RIFFParser.h"
 
-class CRIFFSpecParser : public CRIFFParser
+class CRIFFSpecParser final : public CRIFFParser
 {
 protected:
 
@@ -27,7 +27,7 @@ protected:
 #pragma pack(pop)
 
 public:
-	CRIFFSpecParser( CIOService& ioservice );
+	explicit CRIFFSpecParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
@@ -139,8 +139,8 @@ protected:
 		bool m_bCAF = false;
 
 protected:
-	virtual bool ReadFile(int hti) override;
-	//virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ReadFile(int hti) override;
+	//bool ReadChunk(int hti, QWORD nChunkSize) override;
 
 	ERET RIFFReadRiffChunk( int hti, DWORD nChunkSize, FOURCC fcc, WORD& nSegmentCount );
 	ERET RIFFReadRF64Chunk( int hti, DWORD nChunkSize, FOURCC fcc, WORD& nSegmentCount );
@@ -156,7 +156,7 @@ protected:
 	bool RIFFReadTypeSize64( FOURCC& fcc, DWORD& nSize, int hti );
 	QWORD RIFFGetSize64( int hti, FOURCC fcc, DWORD nSize );
 	QWORD Aligned64( QWORD n ) const { return (IsAligned() ? n + (n & 1) : n); }
-	bool ReadChunkData( int hti, DWORD nSize, std::vector<BYTE>& v );
+	bool ReadChunkData( int hti, DWORD nSize, std::vector<BYTE>& v ) const;
 
 	bool RIFFDumpAiffApplChunk( int hti, DWORD nSize );
 	bool RIFFDumpAiffFverChunk( int hti, DWORD nSize );
@@ -179,21 +179,21 @@ protected:
 	bool RIFFDumpWaveSlntChunk( int hti, DWORD nSize );
 
 	bool RIFFParseDs64( const BYTE* p, DWORD nSize );
-	void RIFFDumpWaveDs64Chunk( int htiNode, const BYTE* p, DWORD nSize ); // dumps the values into the existing node
-	bool RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc );
+	void RIFFDumpWaveDs64Chunk( int htiNode, const BYTE* p, DWORD nSize ) const; // dumps the values into the existing node
+	bool RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc ) const;
 	bool RIFFDumpWaveXMLChunk( int hti, DWORD nSize, FOURCC fcc );
 	bool RIFFDumpWaveAcidChunk( int hti, DWORD nSize );
 	bool RIFFDumpWaveLevlChunk( int hti, DWORD nSize );
 	bool RIFFDumpWavePeakChunk( int hti, DWORD nSize );
 	bool RIFFDumpWaveChnaChunk( int hti, DWORD nSize );
-	bool RIFFDumpNamedChunk( int hti, DWORD nSize, FOURCC fcc, const char* sName );
+	bool RIFFDumpNamedChunk( int hti, DWORD nSize, FOURCC fcc, const char* sName ) const;
 
-	bool RIFFDumpMidiMthdChunk( int hti, DWORD nSize );
+	bool RIFFDumpMidiMthdChunk( int hti, DWORD nSize ) const;
 
 	void RIFFDumpAvi_StrfAudsHeader( int hti, const WAVEFORMATEX* wf, DWORD nSize ) const;
 
 	// Wave64 (Sony), CAF (Apple), AIFF-C details, WAVE consistency checks, payload analysis
-	bool PeekData( QWORD nPos, void* p, DWORD nSize ); // read without changing the position and the byte counter
+	bool PeekData( QWORD nPos, void* p, DWORD nSize ) const; // read without changing the position and the byte counter
 	void DumpPayload( int hti, const BYTE* p, DWORD nSize ) const;
 	void IssueAdd( const std::string& sText, CIOService::EPRIORITY ePriority, const std::string& sExample );
 	void IssuesFlush( int hti );
@@ -205,12 +205,12 @@ protected:
 	bool CAFReadFile( int hti );
 	void CAFDumpChunk( int hti, FOURCC fcc, const BYTE* p, DWORD n );
 	void CAFDumpDesc( int hti, const BYTE* p, DWORD n );
-	void CAFDumpChan( int hti, const BYTE* p, DWORD n );
+	void CAFDumpChan( int hti, const BYTE* p, DWORD n ) const;
 	void CAFDumpKuki( int hti, const BYTE* p, DWORD n );
 	void CAFDumpPakt( int hti, const BYTE* p, DWORD n );
 	void CAFFinish( int hti );
-	void DumpESDS( int hti, const BYTE* p, DWORD n );
-	void DumpAudioSpecificConfig( int hti, const BYTE* p, DWORD n );
+	void DumpESDS( int hti, const BYTE* p, DWORD n ) const;
+	void DumpAudioSpecificConfig( int hti, const BYTE* p, DWORD n ) const;
 
 	bool RIFFDumpAiffSsndChunk( int hti, DWORD nSize );
 	bool RIFFDumpAiffMarkChunk( int hti, DWORD nSize );

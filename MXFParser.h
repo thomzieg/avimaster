@@ -7,10 +7,10 @@
 #include "CodecVideo.h"
 
 // MXF (SMPTE ST 377-1 Material eXchange Format): KLV, partitions, header metadata, index tables, essence
-class CMXFParser : public CParser
+class CMXFParser final : public CParser
 {
 public:
-	CMXFParser(CIOService& ioservice);
+	explicit CMXFParser(CIOService& ioservice);
 
 	// header partition pack key at the start, or after a run-in of less than 64 KB
 	static bool Probe(BYTE buffer[12], const std::string& sFilename);
@@ -18,7 +18,7 @@ public:
 	using UL = std::array<BYTE, 16>;
 
 protected:
-	virtual bool ReadFile(int hti) override;
+	bool ReadFile(int hti) override;
 
 	// ------------------------------------------------------------------------------------------
 	// static local tags (SMPTE ST 377-1 Annex), dynamic items get ids >= 0x10000 (resolved via the primer pack UL)
@@ -193,7 +193,7 @@ protected:
 	void ReadRIP(QWORD nFileSize); // silent, before the walk
 	void ShowRIP(int hti, const KLV& k);
 	void ReadLocalSet(int hti, const KLV& k);
-	void ShowSet(int hti, const METADATA& md, const SET& s, bool bProps);
+	void ShowSet(int hti, const METADATA& md, const SET& s, bool bProps) const;
 	void FinishMetadata(METADATA& md);
 
 	// index tables
@@ -248,12 +248,12 @@ protected:
 	void DecodeFirstFrame(int hti, ESSTRACK& t, const KLV& k);
 	void ScanPictureType(ESSTRACK& t, const KLV& k, bool bFirst);
 	void CheckSoundElement(ESSTRACK& t, const KLV& k);
-	void DecodeMPEG2(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
-	void DecodeAVC(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
-	void DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
-	void DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
-	void DecodeJ2K(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
-	void DecodeDV(int hti, ESSTRACK& t, const BYTE* p, DWORD n);
+	void DecodeMPEG2(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
+	void DecodeAVC(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
+	void DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
+	void DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
+	void DecodeJ2K(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
+	void DecodeDV(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const;
 	static int MPEG2PictureType(const BYTE* p, DWORD n, bool* pSeq, bool* pGOP, bool* pClosed);
 	void BuildTrackMap(const METADATA& md);
 	const SET* Descriptor(const METADATA& md, DWORD nTrackNumber) const;
@@ -266,7 +266,7 @@ protected:
 	static void Reachable(const METADATA& md, size_t nStart, std::vector<bool>& vReached); // strong refs plus UUID-shaped unknown items (Avid/AAF dictionaries)
 	std::string SetSummary(const METADATA& md, const SET& s) const;
 	std::string PackageName(const METADATA& md, const BYTE* umid) const;
-	void CheckPartitions(int hti);
+	void CheckPartitions(int hti) const;
 	void CheckIndex(int hti);
 	void ShowEssence(int hti);
 	void Summary();

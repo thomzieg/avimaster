@@ -560,7 +560,7 @@ static Vc1Pic ParsePicAdv( const BYTE* p, size_t n, const Vc1Seq& s )
 struct Vc1Limit { unsigned nLevel; DWORD nMbps; DWORD nMbPerFrame; DWORD nMbPerSec; };
 static constexpr Vc1Limit s_aAdvLimits[] = { { 0, 2, 396, 11880 }, { 1, 10, 1620, 48600 }, { 2, 20, 3680, 110400 }, { 3, 45, 8192, 245760 }, { 4, 135, 16384, 491520 } };
 
-class CVc1Stream : public CVideoStream
+class CVc1Stream final : public CVideoStream
 {
 public:
 	CVc1Stream( bool bAdvanced, bool bBluRay ) : CVideoStream( bAdvanced ? EVideo::Vc1Adv : EVideo::Vc1 ), m_bAdvanced( bAdvanced ), m_bBluRay( bBluRay ) {}

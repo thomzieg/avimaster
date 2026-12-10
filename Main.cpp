@@ -71,7 +71,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.1.0";
+std::string sProgramTitle = "AVIMaster 2.1.1";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.
@@ -86,7 +86,7 @@ int __cdecl wmain(int argc, wchar_t* argv[])
 
 // Text output is UTF-8. Redirected to a file or a pipe the bytes are written unchanged (UTF-8 without BOM).
 // A console gets UTF-16 by WriteConsoleW instead, so all characters show regardless of the console code page.
-class CConsoleStreambuf : public std::streambuf
+class CConsoleStreambuf final : public std::streambuf
 {
 public:
 	explicit CConsoleStreambuf(win::HANDLE h) : m_h(h) { setp(m_aBuffer, m_aBuffer + sizeof(m_aBuffer)); }
@@ -133,7 +133,7 @@ private:
 		pbump((int)(n - nComplete));
 		return bOk;
 	}
-	const win::HANDLE m_h;
+	win::HANDLE m_h;
 	char m_aBuffer[4096];
 };
 
@@ -168,7 +168,7 @@ private:
 	}
 	static void Attach(std::ostream& o, win::DWORD nStdHandle, std::unique_ptr<CConsoleStreambuf>& pBuf, std::streambuf*& pOld)
 	{
-		const win::HANDLE h = win::GetStdHandle(nStdHandle);
+		win::HANDLE h = win::GetStdHandle(nStdHandle);
 		if (!IsConsole(h))
 			return;
 		o.flush();

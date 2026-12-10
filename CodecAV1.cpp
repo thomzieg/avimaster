@@ -902,7 +902,7 @@ int DetectAv1Stream( std::span<const BYTE> data )
 // -------------------------------------------------------------------------------------------------------------------------
 // temporal unit analysis
 
-class CAv1Stream : public CVideoStream
+class CAv1Stream final : public CVideoStream
 {
 public:
 	explicit CAv1Stream( int nFormat ) : CVideoStream( EVideo::Av1 ), m_bAnnexB( nFormat == 2 ), m_bRawFile( nFormat != 0 ) {}

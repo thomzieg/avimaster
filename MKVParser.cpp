@@ -25,7 +25,7 @@ static DWORD MKVBE16(const BYTE* p) { return ((DWORD)p[0] << 8) | p[1]; }
 static DWORD MKVBE24(const BYTE* p) { return ((DWORD)p[0] << 16) | ((DWORD)p[1] << 8) | p[2]; }
 static DWORD MKVLE16(const BYTE* p) { return ((DWORD)p[1] << 8) | p[0]; }
 static DWORD MKVLE32(const BYTE* p) { return ((DWORD)p[3] << 24) | ((DWORD)p[2] << 16) | ((DWORD)p[1] << 8) | p[0]; }
-static bool MKVIsNaN(double f) { return f != f; }
+static bool MKVIsNaN(double f) { return std::isnan(f); }
 static std::string MKVAscii(const std::string& s) { std::string r; for (const auto ch : s) r += (ch != 0 && (unsigned)ch < 128) ? (char)ch : '?'; return r; }
 
 // "n (name)" if a name is known
@@ -162,15 +162,15 @@ const CMKVParser::MKVTrack* CMKVParser::FindTrack(QWORD nNumber) const
 	return nullptr;
 }
 
-__int64 CMKVParser::GetSInt(int hti, QWORD n)
+long long CMKVParser::GetSInt(int hti, QWORD n)
 {
 	QWORD v = GetInt(hti, n);
 	if (n > 0 && n < 8 && (v >> (8 * n - 1)) & 1)
 		v |= ~(QWORD)0 << (8 * n);
-	return (__int64)v;
+	return (long long)v;
 }
 
-bool CMKVParser::GetFloat(int hti, QWORD nSize, double& f)
+bool CMKVParser::GetFloat(int hti, QWORD nSize, double& f) const
 {
 	f = 0.0;
 	if (nSize == 0)
@@ -467,13 +467,13 @@ static bool MKVLaceLayout(const BYTE* p, size_t nRead, size_t& pos, QWORD nSize,
 			return false;
 		v.push_back(n);
 		nSum = n;
-		__int64 nPrev = (__int64)n;
+		long long nPrev = (long long)n;
 		for (DWORD i = 1; i + 1 < nFrames; ++i) {
 			QWORD r = 0;
 			const int nLen = MKVParseVint(p, nRead, pos, r);
 			if (nLen == 0)
 				return false;
-			const __int64 nCur = nPrev + ((__int64)r - ((((__int64)1) << (7 * nLen - 1)) - 1));
+			const long long nCur = nPrev + ((long long)r - ((((long long)1) << (7 * nLen - 1)) - 1));
 			if (nCur < 0)
 				return false;
 			v.push_back((QWORD)nCur);
@@ -719,7 +719,7 @@ bool CMKVParser::ReadBlock(int hti, QWORD nSize, bool bSimpleBlock)
 			else
 				nFrames = (DWORD)p[pos++] + 1;
 		}
-		const __int64 nTimecode = (__int64)m_nClusterTimecode + nRelative;
+		const long long nTimecode = (long long)m_nClusterTimecode + nRelative;
 		const MKVTrack* pTrack = FindTrack(nTrack);
 		MKVTrackStats* pStats = (bOk && pTrack ? GetStats(nTrack) : nullptr);
 		if (!hti && pStats && nAvail > nRead) { // silent: read more of the block if the lace header or the payload is analysed
@@ -817,12 +817,12 @@ bool CMKVParser::ReadBlock(int hti, QWORD nSize, bool bSimpleBlock)
 		m_bTruncated = true;
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Block exceeds end of file!");
 	}
-	if (nAvail > nRead && !ReadSeek((__int64)(nAvail - nRead)))
+	if (nAvail > nRead && !ReadSeek((long long)(nAvail - nRead)))
 		return false;
 	return true;
 }
 
-void CMKVParser::DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, QWORD nSize, DWORD nFrames, BYTE nLacing)
+void CMKVParser::DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, QWORD nSize, DWORD nFrames, BYTE nLacing) const
 {
 	const size_t nHeaderStart = pos;
 	std::vector<QWORD> v;
@@ -856,7 +856,7 @@ void CMKVParser::DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, 
 		else {
 			v.push_back(n);
 			nSum = n;
-			__int64 nPrev = (__int64)n;
+			long long nPrev = (long long)n;
 			if (nSum > nSize) {
 				bOk = false;
 				sError = "Lace sizes exceed block size!";
@@ -868,8 +868,8 @@ void CMKVParser::DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, 
 					bOk = false;
 					break;
 				}
-				const __int64 nDelta = (__int64)r - ((((__int64)1) << (7 * nLen - 1)) - 1);
-				const __int64 nCur = nPrev + nDelta;
+				const long long nDelta = (long long)r - ((((long long)1) << (7 * nLen - 1)) - 1);
+				const long long nCur = nPrev + nDelta;
 				if (nCur < 0) {
 					bOk = false;
 					sError = "Negative EBML lace size (frame " + ToString(i + 1) + ", delta " + ToString(nDelta) + ")!";
@@ -1043,7 +1043,7 @@ void CMKVParser::BlockMoreEnd(int hti)
 	if (!pStats)
 		return;
 	++pStats->nBlockAdditions;
-	if (pStats->mBlockAddIDs.size() < 64 || pStats->mBlockAddIDs.find(m_nBlockAddID) != pStats->mBlockAddIDs.end())
+	if (pStats->mBlockAddIDs.size() < 64 || pStats->mBlockAddIDs.contains(m_nBlockAddID))
 		++pStats->mBlockAddIDs[m_nBlockAddID];
 	bool bMapped = false;
 	QWORD nType = 0;
@@ -1109,7 +1109,7 @@ CMKVParser::MKVTrackStats* CMKVParser::GetStats(QWORD nTrack)
 void CMKVParser::CommitBlock(const MKVPendingBlock& b, bool bKeyframe, bool bDiscardable, bool bHaveDuration, QWORD nDuration)
 {
 	const QWORD nTrack = b.nTrack;
-	const __int64 nTimecode = b.nTimecode;
+	const long long nTimecode = (long long)b.nTimecode;
 	const DWORD nFrames = b.nFrames;
 	const MKVTrack* pTrack = FindTrack(nTrack);
 	MKVTrackStats* pStats = GetStats(nTrack);
@@ -1146,7 +1146,7 @@ void CMKVParser::CommitBlock(const MKVPendingBlock& b, bool bKeyframe, bool bDis
 	}
 	else {
 		bool bBack = false;
-		__int64 nFrom = 0;
+		long long nFrom = 0;
 		if (bStrict && nTimecode < s.nLastTC) {
 			bBack = true;
 			nFrom = s.nLastTC;
@@ -1159,8 +1159,8 @@ void CMKVParser::CommitBlock(const MKVPendingBlock& b, bool bKeyframe, bool bDis
 			s.nBackFrom = nFrom;
 			s.nBackTo = nTimecode;
 		}
-		s.nMinTC = std::min<__int64>(s.nMinTC, nTimecode);
-		s.nMaxTC = std::max<__int64>(s.nMaxTC, nTimecode);
+		s.nMinTC = std::min<long long>(s.nMinTC, nTimecode);
+		s.nMaxTC = std::max<long long>(s.nMaxTC, nTimecode);
 		if (fStart > s.fPrevStartNs && fStart - s.fPrevStartNs > s.fMaxStepNs)
 			s.fMaxStepNs = fStart - s.fPrevStartNs;
 		if (fEnd > s.fMaxEndNs) {
@@ -1325,7 +1325,7 @@ void CMKVParser::SegmentFinish(int hti, bool bComplete)
 			size_t nBad = 0;
 			std::vector<std::string> vExamples;
 			for (const QWORD n : m_vCuePos) {
-				if (m_sClusterPos.find(n) != m_sClusterPos.end())
+				if (m_sClusterPos.contains(n))
 					continue;
 				if (nBad++ < 5) {
 					const auto it = m_mTopLevel.find(n);
@@ -1417,14 +1417,14 @@ void CMKVParser::DecodeCodecPrivate(int hti, const std::string& sCodecID, const 
 		DecodeTextHeader(hti, p, n);
 }
 
-void CMKVParser::DecodeAudioSpecificConfig(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeAudioSpecificConfig(int hti, const BYTE* p, size_t n) const
 {
 	codec::CCodecOutput out;
 	codec::DecodeAudioSpecificConfig(std::span<const BYTE>(p, n), out);
 	EmitCodecOutput(hti, out);
 }
 
-void CMKVParser::DecodeOpusHead(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeOpusHead(int hti, const BYTE* p, size_t n) const
 {
 	if (n < 19 || memcmp(p, "OpusHead", 8) != 0) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "No valid OpusHead!");
@@ -1434,7 +1434,7 @@ void CMKVParser::DecodeOpusHead(int hti, const BYTE* p, size_t n)
 	codec::DecodeOpusHead(std::span<const BYTE>(p, n), out);
 	EmitCodecOutput(hti, out);
 }
-void CMKVParser::DecodeXiphHeaders(int hti, const BYTE* p, size_t n, bool bTheora)
+void CMKVParser::DecodeXiphHeaders(int hti, const BYTE* p, size_t n, bool bTheora) const
 {
 	const DWORD nPackets = (DWORD)p[0] + 1;
 	size_t pos = 1;
@@ -1516,13 +1516,13 @@ void CMKVParser::DecodeXiphHeaders(int hti, const BYTE* p, size_t n, bool bTheor
 	}
 }
 
-void CMKVParser::DecodeVorbisComments(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeVorbisComments(int hti, const BYTE* p, size_t n) const
 {
 	CFLACParser flac(io);
 	flac.DecodeVorbisComment(hti, p, (DWORD)n);
 }
 
-void CMKVParser::DecodeFLAC(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeFLAC(int hti, const BYTE* p, size_t n) const
 {
 	if (n < 4 || memcmp(p, "fLaC", 4) != 0) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "No fLaC signature!");
@@ -1547,7 +1547,7 @@ void CMKVParser::DecodeFLAC(int hti, const BYTE* p, size_t n)
 	if (pos < n)
 		OSNodeCreateValue(hti, ToString(n - pos) + " trailing bytes");
 }
-void CMKVParser::DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n) const
 {
 	if (n < 40) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "BITMAPINFOHEADER too short!");
@@ -1564,7 +1564,7 @@ void CMKVParser::DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n)
 		OSNodeCreateValue(hti, "Extra data: " + ToString(n - 40) + " bytes");
 }
 
-void CMKVParser::DecodeWaveFormatEx(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeWaveFormatEx(int hti, const BYTE* p, size_t n) const
 {
 	if (n < 16) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "WAVEFORMATEX too short!");
@@ -1584,7 +1584,7 @@ void CMKVParser::DecodeWaveFormatEx(int hti, const BYTE* p, size_t n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_WARNING, "cbSize exceeds the CodecPrivate size!");
 }
 
-void CMKVParser::DecodeTextHeader(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeTextHeader(int hti, const BYTE* p, size_t n) const
 {
 	const size_t nMax = std::min<size_t>(n, 4096);
 	size_t pos = 0;
@@ -1608,7 +1608,7 @@ void CMKVParser::DecodeTextHeader(int hti, const BYTE* p, size_t n)
 		OSNodeCreateValue(hti, "... (" + ToString(n) + " bytes total)");
 }
 
-void CMKVParser::DecodeDolbyVisionConfig(int hti, const BYTE* p, size_t n)
+void CMKVParser::DecodeDolbyVisionConfig(int hti, const BYTE* p, size_t n) const
 {
 	if (n < 5) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Dolby Vision configuration too short!");
@@ -1691,7 +1691,7 @@ static const MKVElementInfo s_aMKVElements[] = {
 	return "element " + IDToString(nID);
 }
 
-bool CMKVParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n)
+bool CMKVParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n) const
 {
 	const QWORD nFileSize = GetReadFileSize();
 	if (nPos > nFileSize || n > nFileSize - nPos)
@@ -1699,10 +1699,10 @@ bool CMKVParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n)
 	if (n == 0)
 		return true;
 	const QWORD nCur = GetReadPos();
-	if (!ReadSeek((__int64)(nPos - nCur), false))
+	if (!ReadSeek((long long)(nPos - nCur), false))
 		return false;
 	const bool b = ReadBytes(p, n, 0, false);
-	if (!ReadSeek((__int64)(nCur - GetReadPos()), false))
+	if (!ReadSeek((long long)(nCur - GetReadPos()), false))
 		return false;
 	return b;
 }
@@ -2077,7 +2077,8 @@ void CMKVParser::AnalyseFrame(int hti, MKVPendingBlock& b, const MKVTrack& t, MK
 }
 
 // frame header inspection without CodecPrivate (the NAL length size of avcC/hvcC is used if known)
-void CMKVParser::InspectFrame(int hti, const MKVTrack& t, const BYTE* p, size_t n) // n bytes read of the frame
+void CMKVParser::InspectFrame(int hti, const MKVTrack& t, const BYTE* p, size_t n) const
+// n bytes read of the frame
 {
 	std::string sInfo;
 	if (codec::IsSyncAudio(t.eAudio) || t.eAudio == codec::EAudio::Flac) { // CodecAudio.h
@@ -2102,7 +2103,7 @@ void CMKVParser::InspectFrame(int hti, const MKVTrack& t, const BYTE* p, size_t 
 // -------------------------------------------------------------------------------------------------------------------------
 // Tags and attachments
 
-void CMKVParser::TargetsEnd(int hti)
+void CMKVParser::TargetsEnd(int hti) const
 {
 	const char* sList = MKVTargetTypes(m_nTargetTypeValue);
 	if (!sList)
@@ -2132,7 +2133,7 @@ void CMKVParser::SimpleTagEnd()
 	if (sName != "BPS" && sName != "DURATION" && sName != "NUMBER_OF_FRAMES" && sName != "NUMBER_OF_BYTES")
 		return;
 	for (const QWORD nUID : m_vTagTrackUIDs) {
-		if (m_mStatTags.size() >= 256 && m_mStatTags.find(nUID) == m_mStatTags.end())
+		if (m_mStatTags.size() >= 256 && !m_mStatTags.contains(nUID))
 			break;
 		MKVStatTags& t = m_mStatTags[nUID];
 		(sName == "BPS" ? t.sBPS : sName == "DURATION" ? t.sDuration : sName == "NUMBER_OF_FRAMES" ? t.sFrames : t.sBytes) = m_sSimpleTagString;
@@ -2148,7 +2149,7 @@ void CMKVParser::TagsEnd(int hti)
 	m_sUnofficialTags.clear();
 }
 
-void CMKVParser::AttachedFileEnd(int hti)
+void CMKVParser::AttachedFileEnd(int hti) const
 {
 	if (!m_sAttKind.empty() && !m_sAttMime.empty() && !MKVMimeMatches(m_sAttKind, m_sAttMime))
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_INFO, "FileMimeType " + ToStringFromMBCS(m_sAttMime.c_str(), m_sAttMime.size()) + " does not match the file data (" + m_sAttFormat + ").");
@@ -2314,7 +2315,6 @@ bool CMKVParser::ReadEBMLHeader(int hti, QWORD nChunkSize)
 	CMasterScope scope(*this, nChunkSize);
 	if (scope.TooDeep())
 		return SkipTooDeep(hti, nChunkSize);
-	int htitmp;
 	while (nChunkSize >= 2) { // smallest element: 1 byte ID + 1 byte size
 		DWORD nID;
 		QWORD nSize;
@@ -2378,7 +2378,7 @@ bool CMKVParser::ReadEBMLHeader(int hti, QWORD nChunkSize)
 		}
 	}
 	if (nChunkSize > 0) {
-		htitmp = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!");
+		int htitmp = OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!");
 		if (!Settings.bForceChunkSize && !ReadSeekFwdDump(nChunkSize, htitmp))
 			return false;
 	}
@@ -4146,7 +4146,7 @@ bool CMKVParser::GetIDSizeChecked(int hti, DWORD& nID, QWORD& nSize, WORD& nLeng
 	return true;
 }
 
-bool CMKVParser::ReadUTF8String(int hti, QWORD nSize, std::string& s)
+bool CMKVParser::ReadUTF8String(int hti, QWORD nSize, std::string& s) const
 {
 	s.clear();
 	if (nSize > m_nMaxStringSize) {
@@ -4162,7 +4162,7 @@ bool CMKVParser::ReadUTF8String(int hti, QWORD nSize, std::string& s)
 	return true;
 }
 
-bool CMKVParser::GetSize(int hti, QWORD& nSize, WORD& nLength)
+bool CMKVParser::GetSize(int hti, QWORD& nSize, WORD& nLength) const
 {
 	BYTE n = 0;
 	BYTE buff[sizeof(nSize)];
@@ -4265,7 +4265,7 @@ bool CMKVParser::GetSize(int hti, QWORD& nSize, WORD& nLength)
 		nSize = m_nUnknownSize;
 	return true;
 }
-QWORD CMKVParser::GetInt(int hti, QWORD n)
+QWORD CMKVParser::GetInt(int hti, QWORD n) const
 {
 	if (n == 0)
 		return 0;
@@ -4335,7 +4335,7 @@ QWORD CMKVParser::GetInt(int hti, QWORD n)
 	return nSize;
 }
 
-bool CMKVParser::GetID(int hti, DWORD& nID, WORD& nLength)
+bool CMKVParser::GetID(int hti, DWORD& nID, WORD& nLength) const
 {
 	BYTE n = 0;
 	BYTE buff[sizeof(nID)];
@@ -4373,9 +4373,6 @@ bool CMKVParser::GetID(int hti, DWORD& nID, WORD& nLength)
 /*static*/ bool CMKVParser::Probe(BYTE buffer[12])
 {
 	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
-#ifdef _DEBUG
-	std::string s = FCCToString( fcc[0] );
-#endif
 	return (fcc[0] == 0xA3DF451A);
 }
 

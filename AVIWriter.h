@@ -21,8 +21,8 @@ protected:
 	bool WriteStandardIndex( int hti, FOURCC fcc, WORD nCount, DWORD nFrameEntryStartPos, QWORD nPosIndx, QWORD nPosMovi, bool bDump, bool bTight );
 	bool WriteMetaIndex( int hti, WORD nStream, bool bDump );
 
-	bool WriteType( FOURCC fcc, bool /*bDump*/ = true, bool bCount = true ) { return WriteBytes( &fcc, sizeof( fcc ), bCount ); }
-	bool WriteSize( DWORD nSize, bool /*bDump*/ = true, bool bCount = true ) { return WriteBytes( &nSize, sizeof( nSize ), bCount ); }
+	bool WriteType( FOURCC fcc, bool /*bDump*/ = true, bool bCount = true ) const { return WriteBytes( &fcc, sizeof( fcc ), bCount ); }
+	bool WriteSize( DWORD nSize, bool /*bDump*/ = true, bool bCount = true ) const { return WriteBytes( &nSize, sizeof( nSize ), bCount ); }
 
 protected:
 	QWORD m_nWriteExtHeaderPos;

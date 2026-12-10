@@ -109,7 +109,7 @@ bool Ac3Frame( const BYTE* p, size_t n, AudioFrameHeader& h, bool bDesc )
 	h.nSampleRate = a.nSampleRate;
 	h.nChannels = a.nChannels;
 	h.nBitrate = a.nBitrateKbps * 1000u;
-	h.nParams = ((DWORD)a.bEac3 << 16) | ((DWORD)a.nSampleRate >> 4) ^ ((DWORD)a.nAcmod << 12) ^ ((DWORD)a.bLfe << 15);
+	h.nParams = ((DWORD)a.bEac3 << 16) | (a.nSampleRate >> 4) ^ ((DWORD)a.nAcmod << 12) ^ ((DWORD)a.bLfe << 15);
 	h.nMode = a.bEac3 ? a.nBlocks : (a.nBsmod << 4) | a.nFrmsizecod;
 	if ( n >= a.nFrameSize ) // crc1/crc2: the CRC over the frame without the sync word is 0
 		h.nCrc = Crc16( p + 2, a.nFrameSize - 2 ) == 0 ? 1 : 0;

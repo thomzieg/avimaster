@@ -5,18 +5,18 @@
 #include "CodecAudio.h"
 #include <memory>
 
-class COGGParser : public CParser
+class COGGParser final : public CParser
 {
 public:
-	COGGParser( CIOService& ioservice );
+	explicit COGGParser( CIOService& ioservice );
 
 	static bool Probe(BYTE buffer[12]); // "OggS" + version 0
 
 	// header decoders, also used by the FLV parser
-	void DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip = nullptr, DWORD* pChannels = nullptr);
+	void DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip = nullptr, DWORD* pChannels = nullptr) const;
 
 protected:
-	virtual bool ReadFile(int hti) override;
+	bool ReadFile(int hti) override;
 
 	enum class ECODEC { UNKNOWN, VORBIS, OPUS, FLAC, THEORA, SPEEX, SKELETON, DAALA, VP8, KATE, CELT, PCM, DIRAC, OGM, NONE };
 	struct STREAM {
@@ -54,17 +54,17 @@ protected:
 	enum class EPAGE { EP_OK, EP_NOPAGE, EP_STOP };
 	EPAGE ReadPage(int hti, QWORD& nPos, bool bResync);
 	void Packet(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nSize, QWORD nPagePos);
-	void Identify(int hti, STREAM& s, const BYTE* p, DWORD n);
-	void DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nIndex);
-	void DecodeVorbisIdent(int hti, STREAM& s, const BYTE* p, DWORD n);
-	void DecodeTheoraIdent(int hti, STREAM& s, const BYTE* p, DWORD n);
-	void DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n);
-	void DecodeFLACIdent(int hti, STREAM& s, const BYTE* p, DWORD n);
-	void DecodeSkeleton(int hti, const BYTE* p, DWORD n);
-	void Example(std::vector<std::string>& v, const std::string& s) { if (v.size() < m_nMaxExamples) v.push_back(s); }
-	double Duration(const STREAM& s, bool& bValid) const;
-	std::string StreamName(const STREAM& s) const;
-	void Statistics(int hti);
+	void Identify(int hti, STREAM& s, const BYTE* p, DWORD n) const;
+	void DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nIndex) const;
+	void DecodeVorbisIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const;
+	void DecodeTheoraIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const;
+	void DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n) const;
+	void DecodeFLACIdent(int hti, STREAM& s, const BYTE* p, DWORD n) const;
+	void DecodeSkeleton(int hti, const BYTE* p, DWORD n) const;
+	static void Example(std::vector<std::string>& v, const std::string& s) { if (v.size() < m_nMaxExamples) v.push_back(s); }
+	static double Duration(const STREAM& s, bool& bValid);
+	static std::string StreamName(const STREAM& s);
+	void Statistics(int hti) const;
 
 	bool ReadAt(QWORD nPos, void* p, DWORD n);
 

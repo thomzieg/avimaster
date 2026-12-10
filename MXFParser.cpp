@@ -347,7 +347,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	return s;
 }
 
-/*static*/ std::string CMXFParser::Timecode(__int64 nFrames, DWORD nBase, bool bDrop)
+/*static*/ std::string CMXFParser::Timecode(long long nFrames, DWORD nBase, bool bDrop)
 {
 	if (nBase == 0)
 		return "(rounded timecode base 0)";
@@ -358,13 +358,13 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	}
 	if (bDrop && (nBase == 30 || nBase == 60)) {
 		// drop frame: frame numbers 0,1 (0..3 at 60) are skipped every minute except every tenth minute
-		const __int64 nDrop = (nBase == 30 ? 2 : 4);
-		const __int64 nPer10 = (__int64)nBase * 600 - nDrop * 9;
-		const __int64 nPerMin = (__int64)nBase * 60 - nDrop;
-		const __int64 d = nFrames / nPer10, m = nFrames % nPer10;
+		const long long nDrop = (nBase == 30 ? 2 : 4);
+		const long long nPer10 = (long long)nBase * 600 - nDrop * 9;
+		const long long nPerMin = (long long)nBase * 60 - nDrop;
+		const long long d = nFrames / nPer10, m = nFrames % nPer10;
 		nFrames += nDrop * 9 * d + (m > nDrop ? nDrop * ((m - nDrop) / nPerMin) : 0);
 	}
-	const __int64 ff = nFrames % nBase, ss = (nFrames / nBase) % 60, mm = (nFrames / nBase / 60) % 60, hh = nFrames / nBase / 3600;
+	const long long ff = nFrames % nBase, ss = (nFrames / nBase) % 60, mm = (nFrames / nBase / 60) % 60, hh = nFrames / nBase / 3600;
 	std::stringstream s;
 	s.fill('0');
 	s << sSign << std::setw(2) << hh << ':' << std::setw(2) << mm << ':' << std::setw(2) << ss << (bDrop ? ';' : ':') << std::setw(2) << ff;
@@ -902,7 +902,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	}
 }
 
-/*static*/ bool CMXFParser::GetInt(const SET& s, DWORD nId, __int64& n)
+/*static*/ bool CMXFParser::GetInt(const SET& s, DWORD nId, long long& n)
 {
 	const PROP* p = FindProp(s, nId);
 	if (!p)
@@ -912,7 +912,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	case 1: n = (signed char)b[0]; return true;
 	case 2: n = (short)MXFBE16(b); return true;
 	case 4: n = (int)MXFBE32(b); return true;
-	case 8: n = (__int64)MXFBE64(b); return true;
+	case 8: n = (long long)MXFBE64(b); return true;
 	default: return false;
 	}
 }
@@ -1050,7 +1050,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 	case EITEM::U64: case EITEM::I64:
 		if (n != 8)
 			return Bad();
-		return e == EITEM::I64 ? ToString((__int64)MXFBE64(p)) : ToString(MXFBE64(p));
+		return e == EITEM::I64 ? ToString((long long)MXFBE64(p)) : ToString(MXFBE64(p));
 	case EITEM::RATIONAL:
 		if (n != 8)
 			return Bad();
@@ -1437,7 +1437,6 @@ void CMXFParser::ReadLocalSet(int hti, const KLV& k)
 	const size_t n = s.v.size();
 	size_t pos = 0;
 	bool bBad = false;
-	std::string sErrors;
 	while (pos + 4 <= n) {
 		const WORD nTag = (WORD)MXFBE16(s.v.data() + pos), nLen = (WORD)MXFBE16(s.v.data() + pos + 2);
 		if (pos + 4 + nLen > n) {
@@ -1488,7 +1487,7 @@ void CMXFParser::ReadLocalSet(int hti, const KLV& k)
 	md.vSets.push_back(std::move(s));
 }
 
-void CMXFParser::ShowSet(int hti, const METADATA& md, const SET& s, bool bProps)
+void CMXFParser::ShowSet(int hti, const METADATA& md, const SET& s, bool bProps) const
 {
 	const int h = OSNodeCreate(hti, s.nPos, SetSummary(md, s), s.sName, s.nSize);
 	if (s.eSet == ESET::UNKNOWN || s.eSet == ESET::DM)
@@ -1572,8 +1571,8 @@ void CMXFParser::ReadIndexSegment(int hti, const KLV& k)
 		pos += 4 + (size_t)nLen;
 		switch (nTag) {
 		case T_IndexEditRate: if (nLen == 8) { seg.nRateNum = MXFBE32(p); seg.nRateDen = MXFBE32(p + 4); bRate = true; } break;
-		case T_IndexStartPosition: if (nLen == 8) seg.nStart = (__int64)MXFBE64(p); break;
-		case T_IndexDuration: if (nLen == 8) { seg.nDuration = (__int64)MXFBE64(p); bDuration = true; } break;
+		case T_IndexStartPosition: if (nLen == 8) seg.nStart = (long long)MXFBE64(p); break;
+		case T_IndexDuration: if (nLen == 8) { seg.nDuration = (long long)MXFBE64(p); bDuration = true; } break;
 		case T_EditUnitByteCount: if (nLen == 4) seg.nEUBC = MXFBE32(p); break;
 		case T_IndexSID: if (nLen == 4) seg.nIndexSID = MXFBE32(p); break;
 		case T_BodySID: if (nLen == 4) seg.nBodySID = MXFBE32(p); break;
@@ -1686,7 +1685,7 @@ void CMXFParser::ReadIndexSegment(int hti, const KLV& k)
 			const size_t nShow = (Settings.nVerbosity >= 4 ? seg.nStored : std::min<size_t>(seg.nStored, Settings.nTraceIdx1Entries));
 			for (size_t i = 0; i < nShow; ++i) {
 				const INDEXENTRY& e = m_vIndexEntries[seg.nFirst + i];
-				OSNodeCreateValue(h, "#" + ToString(seg.nStart + (__int64)i) + ": StreamOffset " + ToString(e.nStreamOffset) + ", TemporalOffset " + ToString((int)e.nTemporal)
+				OSNodeCreateValue(h, "#" + ToString(seg.nStart + (long long)i) + ": StreamOffset " + ToString(e.nStreamOffset) + ", TemporalOffset " + ToString((int)e.nTemporal)
 					+ ", KeyFrameOffset " + ToString((int)e.nKeyFrame) + ", Flags " + MXFIndexFlags(e.nFlags));
 			}
 			if (nShow < seg.nStored)
@@ -1835,7 +1834,7 @@ void CMXFParser::ReadEssence(int hti, const KLV& k, bool bTrace)
 	int h = hti;
 	if (bTrace || (bPicture && !t.bDecoded))
 		h = OSNodeCreate(hti, k.nPos, sName, "Essence Element", k.nValuePos - k.nPos + k.nAvail);
-	if (r.second && !bSystem && !bEncrypted && m_nTrackMapMetadata != (size_t)-1 && m_mTrackMap.find(nTrack) == m_mTrackMap.end())
+	if (r.second && !bSystem && !bEncrypted && m_nTrackMapMetadata != (size_t)-1 && !m_mTrackMap.contains(nTrack))
 		Issue(h, CIOService::EPRIORITY::EP_WARNING, I_NOTRACK, "Essence element track number " + Hex32(nTrack) + " does not match the TrackNumber of a file package track!");
 	const bool bFirst = bPicture && !t.bDecoded;
 	if (bFirst)
@@ -1952,7 +1951,7 @@ void CMXFParser::ScanPictureType(ESSTRACK& t, const KLV& k, bool bFirst)
 // MPEG-2 video first frame: sequence header and extensions by the shared codec module (CodecMpegVideo.h), the frames are
 // analysed by ScanPictureType()
 // TODO move the VC-3/ProRes/JPEG 2000/DV header decoders to the shared codec module (also used by the MOV and MKV parsers)
-void CMXFParser::DecodeMPEG2(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeMPEG2(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.bMPEG2 = true;
 	t.pVideo = codec::CreateVideoStream(codec::EVideo::Mpeg2);
@@ -1976,7 +1975,7 @@ void CMXFParser::DecodeMPEG2(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_WARNING, "MPEG-2 sequence header with size 0!");
 }
 
-void CMXFParser::DecodeAVC(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeAVC(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.bAVC = true;
 	t.sCodec = "H.264/AVC";
@@ -2020,7 +2019,7 @@ void CMXFParser::DecodeAVC(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
 	OSNodeCreateValue(hti, 1, t.sCodecDetail);
 }
 
-void CMXFParser::DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.sCodec = "VC-3 (DNxHD/DNxHR)";
 	if (n < 0x2c) {
@@ -2039,7 +2038,7 @@ void CMXFParser::DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
 	OSNodeCreateValue(hti, 1, t.sCodecDetail);
 }
 
-void CMXFParser::DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.sCodec = "Apple ProRes";
 	t.bIntraOnly = true;
@@ -2062,7 +2061,7 @@ void CMXFParser::DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
 	OSNodeCreateValue(hti, 1, t.sCodecDetail);
 }
 
-void CMXFParser::DecodeJ2K(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeJ2K(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.sCodec = "JPEG 2000";
 	t.bIntraOnly = true;
@@ -2088,7 +2087,7 @@ void CMXFParser::DecodeJ2K(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_WARNING, "SIZ length " + ToString(nLsiz) + " does not match " + ToString(nC) + " components!");
 }
 
-void CMXFParser::DecodeDV(int hti, ESSTRACK& t, const BYTE* p, DWORD n)
+void CMXFParser::DecodeDV(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 {
 	t.sCodec = "DV";
 	t.bIntraOnly = true;
@@ -2422,7 +2421,7 @@ std::string CMXFParser::SetSummary(const METADATA& md, const SET& s) const
 {
 	std::string r;
 	QWORD u = 0, u2 = 0;
-	__int64 i = 0;
+	long long i = 0;
 	DWORD nNum = 0, nDen = 0;
 	UL ul;
 	std::string str;
@@ -2881,14 +2880,14 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 	std::set<DWORD> sECDBodySIDs;
 	for (const SET& s : md.vSets) {
 		if (s.eSet == ESET::SEQUENCE) {
-			__int64 nDur = 0, nSum = 0;
+			long long nDur = 0, nSum = 0;
 			bool bAll = GetInt(s, T_Duration, nDur);
 			GetRefs(s, T_StructuralComponents, v);
 			if (v.empty())
 				Issue(h, CIOService::EPRIORITY::EP_WARNING, I_SET, "Sequence at " + ToString(s.nPos) + " without components!");
 			for (const UL& uid : v) {
 				const SET* c = Lookup(uid);
-				__int64 d = 0;
+				long long d = 0;
 				if (!c || !GetInt(*c, T_Duration, d) || d < 0)
 					bAll = false;
 				else
@@ -2936,7 +2935,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 			QWORD nBodySID = 0, nIndexSID = 0;
 			if (GetUInt(s, T_BodySID, nBodySID)) {
 				sECDBodySIDs.insert((DWORD)nBodySID);
-				if (nBodySID && sBodySIDs.find((DWORD)nBodySID) == sBodySIDs.end() && !m_bFast)
+				if (nBodySID && !sBodySIDs.contains((DWORD)nBodySID) && !m_bFast)
 					OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "EssenceContainerData BodySID " + ToString(nBodySID) + " has no partition!");
 			}
 			if (GetUInt(s, T_IndexSID, nIndexSID) && nIndexSID && !m_bFast) {
@@ -2949,7 +2948,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 		}
 	}
 	for (const DWORD nSID : sBodySIDs)
-		if (sECDBodySIDs.find(nSID) == sECDBodySIDs.end() && nECD > 0)
+		if (!sECDBodySIDs.contains(nSID) && nECD > 0)
 			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "BodySID " + ToString(nSID) + " of the partitions has no EssenceContainerData set!");
 	if (nExternal)
 		OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_INFO, ToString(nExternal) + " SourceClips reference packages in other files (external essence).");
@@ -2984,7 +2983,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 			for (const UL& uid : vSubs) {
 				const SET* d = Lookup(uid);
 				QWORD nLinked = 0;
-				if (d && GetUInt(*d, T_LinkedTrackID, nLinked) && sIDs.find(nLinked) == sIDs.end())
+				if (d && GetUInt(*d, T_LinkedTrackID, nLinked) && !sIDs.contains(nLinked))
 					OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, d->sName + " LinkedTrackID " + ToString(nLinked) + " does not match a track of the file package!");
 			}
 		}
@@ -3011,7 +3010,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 			pMP = &md.vSets[i];
 	if (pMP) {
 		GetRefs(*pMP, T_Tracks, v);
-		__int64 nBestDur = -1;
+		long long nBestDur = -1;
 		DWORD nBestNum = 0, nBestDen = 0;
 		int nBestKind = 0;
 		std::vector<UL> vSeq, vComp;
@@ -3027,7 +3026,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 				continue;
 			UL dd;
 			const int nKind = GetUL(*seq, T_DataDefinition, dd) ? DataDefKind(dd) : 0;
-			__int64 nDur = -1;
+			long long nDur = -1;
 			GetInt(*seq, T_Duration, nDur);
 			if (nKind == 4 && m_sTimecode.empty()) {
 				const SET* tc = (seq->eSet == ESET::TIMECODE ? seq : nullptr);
@@ -3042,7 +3041,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 					}
 				}
 				QWORD nBase = 0, nDrop = 0;
-				__int64 nStart = 0;
+				long long nStart = 0;
 				if (tc && GetUInt(*tc, T_RoundedTimecodeBase, nBase) && GetInt(*tc, T_StartTimecode, nStart)) {
 					GetUInt(*tc, T_DropFrame, nDrop);
 					m_sTimecode = Timecode(nStart, (DWORD)nBase, nDrop != 0) + (nDrop ? " DF" : "");
@@ -3160,7 +3159,7 @@ void CMXFParser::ShowEssence(int hti)
 		OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, ToString(d.second) + (d.second == 1 ? " track: " : " tracks: ") + ToString(d.first.first) + " elements, but the file package track duration is "
 			+ ToString(d.first.second) + " edit units!");
 	for (const auto& x : m_mTrackMap)
-		if (x.second.nKind >= 1 && x.second.nKind <= 3 && m_mEssence.find(x.first) == m_mEssence.end())
+		if (x.second.nKind >= 1 && x.second.nKind <= 3 && !m_mEssence.contains(x.first))
 			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "File package track " + ToString(x.second.nTrackID) + " (TrackNumber " + Hex32(x.first) + ") has no essence elements!");
 	if (m_aIssues[I_KAG])
 		OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, ToString(m_aIssues[I_KAG]) + " content packages do not start on the KAG grid!");
@@ -3190,12 +3189,12 @@ void CMXFParser::CheckIndex(int hti)
 					v.push_back(&seg);
 			}
 		std::stable_sort(v.begin(), v.end(), [](const INDEXSEGMENT* a, const INDEXSEGMENT* b) { return a->nStart < b->nStart; });
-		__int64 nTotal = 0;
+		long long nTotal = 0;
 		QWORD nGaps = 0, nEntries = 0;
 		const DWORD nBodySID = v.empty() ? 0 : v[0]->nBodySID;
 		bool bCBE = false, bVBE = false;
 		for (size_t i = 0; i < v.size(); ++i) {
-			nTotal += std::max<__int64>(v[i]->nDuration, 0);
+			nTotal += std::max<long long>(v[i]->nDuration, 0);
 			nEntries += v[i]->nStored;
 			bCBE |= (v[i]->nEUBC != 0 && !v[i]->bEntries);
 			bVBE |= v[i]->bEntries;
@@ -3231,7 +3230,7 @@ void CMXFParser::CheckIndex(int hti)
 		for (const INDEXSEGMENT* seg : v) {
 			if (seg->bEntries || seg->nEUBC == 0)
 				continue;
-			const QWORD nExpected = (QWORD)seg->nEUBC * (QWORD)std::max<__int64>(seg->nDuration, 0);
+			const QWORD nExpected = (QWORD)seg->nEUBC * (QWORD)std::max<long long>(seg->nDuration, 0);
 			if (v.size() == 1 && seg->nDuration > 0 && nExpected != nStreamLen && nExpected != nClipLen && !m_bTruncated)
 				OSNodeCreateAlert(hs, CIOService::EPRIORITY::EP_WARNING, "EditUnitByteCount " + ToString(seg->nEUBC) + " * duration " + ToString(seg->nDuration) + " = " + ToString(nExpected)
 					+ ", but the essence stream has " + ToString(nStreamLen) + " bytes!");
@@ -3261,7 +3260,7 @@ void CMXFParser::CheckIndex(int hti)
 			std::vector<bool> vTarget(seg->nStored);
 			for (size_t i = 0; i < seg->nStored; ++i) {
 				const INDEXENTRY& e = m_vIndexEntries[seg->nFirst + i];
-				const __int64 nEU = seg->nStart + (__int64)i;
+				const long long nEU = seg->nStart + (long long)i;
 				++nChecked;
 				if (!bFirst && e.nStreamOffset < nPrev)
 					++nBack;
@@ -3277,14 +3276,14 @@ void CMXFParser::CheckIndex(int hti)
 						sOffsetEx = "edit unit " + ToString(nEU) + ": StreamOffset " + ToString(e.nStreamOffset) + ", content package at " + ToString(b.vEUStart[(size_t)nEU]);
 				} else if (e.nStreamOffset >= nStreamLen && !m_bTruncated)
 					++nRange;
-				const __int64 nT = (__int64)i + e.nTemporal;
-				if (nT < 0 || nT >= (__int64)seg->nStored || vTarget[(size_t)nT])
+				const long long nT = (long long)i + e.nTemporal;
+				if (nT < 0 || nT >= (long long)seg->nStored || vTarget[(size_t)nT])
 					++nTemporal;
 				else
 					vTarget[(size_t)nT] = true;
-				const __int64 nK = (__int64)i + e.nKeyFrame;
+				const long long nK = (long long)i + e.nKeyFrame;
 				// the key frame must be an I picture (open GOP I pictures need not have the random access flag)
-				if (e.nKeyFrame > 0 || (nK >= 0 && nK < (__int64)seg->nStored && !(m_vIndexEntries[seg->nFirst + (size_t)nK].nFlags & 0x80) && (m_vIndexEntries[seg->nFirst + (size_t)nK].nFlags & 0x30) != 0)) {
+				if (e.nKeyFrame > 0 || (nK >= 0 && nK < (long long)seg->nStored && !(m_vIndexEntries[seg->nFirst + (size_t)nK].nFlags & 0x80) && (m_vIndexEntries[seg->nFirst + (size_t)nK].nFlags & 0x30) != 0)) {
 					if (nKeyFrame++ == 0)
 						sKeyEx = "edit unit " + ToString(nEU) + ": KeyFrameOffset " + ToString((int)e.nKeyFrame);
 				}
@@ -3321,7 +3320,7 @@ void CMXFParser::CheckIndex(int hti)
 	}
 }
 
-void CMXFParser::CheckPartitions(int hti)
+void CMXFParser::CheckPartitions(int hti) const
 {
 	const int h = OSNodeCreate(hti, "Plausibility checks");
 	OSNodeCreateValue(h, 1, ToString(m_vPartitions.size()) + " partitions, " + ToString(m_nKLVs) + " KLVs, " + ToString(m_nFills) + " fill items (" + ToString(m_nFillBytes) + " bytes)"

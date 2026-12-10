@@ -6,16 +6,16 @@
 #include "CodecAudio.h"
 #include <memory>
 
-class CMKVParser : public CParser
+class CMKVParser final : public CParser
 {
 public:
-	CMKVParser( CIOService& ioservice );
+	explicit CMKVParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
 protected:
-	virtual bool ReadFile(int hti) override;
-	virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ReadFile(int hti) override;
+	bool ReadChunk(int hti, QWORD nChunkSize) override;
 	//bool ReadMKVChunk(int hti, DWORD nChunkSize, WORD nVersion);
 	bool ReadEBMLHeader(int hti, QWORD nChunkSize);
 	bool ReadEBMLSegment(int hti, QWORD nChunkSize, bool bUnknownSize = false);
@@ -30,16 +30,16 @@ protected:
 	bool ReadEBMLCluster(int hti, QWORD nChunkSize);
 	bool ReadEBMLCommon(int hti, DWORD nID, WORD nLength, QWORD nChunkSize);
 
-	virtual DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
+	DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
 
-	bool GetSize( int hti, QWORD& nSize, WORD& nLength );
-	bool GetID(int hti, DWORD& nID, WORD& nLength);
-	bool GetIDSize(int hti, DWORD& nID, QWORD& nSize, WORD& nLength) { return GetID(hti, nID, nLength) && GetSize(hti, nSize, nLength); }
-	QWORD GetInt(int hti, QWORD n);
+	bool GetSize( int hti, QWORD& nSize, WORD& nLength ) const;
+	bool GetID(int hti, DWORD& nID, WORD& nLength) const;
+	bool GetIDSize(int hti, DWORD& nID, QWORD& nSize, WORD& nLength) const { return GetID(hti, nID, nLength) && GetSize(hti, nSize, nLength); }
+	QWORD GetInt(int hti, QWORD n) const;
 	__int64 GetSInt(int hti, QWORD n);
-	bool GetFloat(int hti, QWORD nSize, double& f); // f is NaN for invalid sizes, false only if reading failed
+	bool GetFloat(int hti, QWORD nSize, double& f) const; // f is NaN for invalid sizes, false only if reading failed
 	bool GetIDSizeChecked(int hti, DWORD& nID, QWORD& nSize, WORD& nLength, QWORD& nChunkSize);
-	bool ReadUTF8String(int hti, QWORD nSize, std::string& s);
+	bool ReadUTF8String(int hti, QWORD nSize, std::string& s) const;
 	bool ReadBinary(int hti, QWORD nSize, QWORD nMax, std::vector<BYTE>& v, bool& bRead); // bRead false: skipped (too large or beyond end of file)
 	bool ReadBinaryHead(int hti, QWORD nSize, size_t nMax, std::vector<BYTE>& v); // reads at most nMax bytes, skips the rest
 
@@ -49,7 +49,7 @@ protected:
 	bool ReadStringNode(int hti, DWORD nID, WORD nLength, QWORD nSize, const char* sName, std::string* pValue = nullptr);
 
 	// unknown sizes, nesting depth, CRC-32
-	bool PeekBytes(QWORD nPos, BYTE* p, DWORD n); // reads at an absolute position, the read position is not changed
+	bool PeekBytes(QWORD nPos, BYTE* p, DWORD n) const; // reads at an absolute position, the read position is not changed
 	QWORD FindUnknownSizeEnd(DWORD nID, QWORD nStart, QWORD nMax, int nDepth); // size of an unknown-size master element
 	static bool IsMasterID(DWORD nID);
 	static bool IsTopLevelID(DWORD nID);
@@ -61,7 +61,7 @@ protected:
 
 	// blocks, statistics and plausibility checks
 	bool ReadBlock(int hti, QWORD nSize, bool bSimpleBlock); // hti == 0: statistics only, reads just the block header
-	void DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, QWORD nSize, DWORD nFrames, BYTE nLacing);
+	void DecodeLacing(int hti, const BYTE* p, size_t nRead, size_t pos, QWORD nSize, DWORD nFrames, BYTE nLacing) const;
 	bool ScanSilent(QWORD nChunkSize, int nMode); // statistics only, no output
 	void BlockGroupBegin();
 	void BlockGroupEnd();
@@ -69,23 +69,23 @@ protected:
 	void BlockMoreEnd(int hti);
 	void SegmentFinish(int hti, bool bComplete);
 	void ContentEncodingEnd(int hti);
-	void TargetsEnd(int hti);
+	void TargetsEnd(int hti) const;
 	void SimpleTagEnd();
 	void TagsEnd(int hti);
-	void AttachedFileEnd(int hti);
+	void AttachedFileEnd(int hti) const;
 	void StatTagsCheck(int hti);
 
 	// CodecPrivate and extra data decoders
 	void DecodeCodecPrivate(int hti, const std::string& sCodecID, const std::vector<BYTE>& v);
-	void DecodeAudioSpecificConfig(int hti, const BYTE* p, size_t n);
-	void DecodeOpusHead(int hti, const BYTE* p, size_t n);
-	void DecodeXiphHeaders(int hti, const BYTE* p, size_t n, bool bTheora);
-	void DecodeVorbisComments(int hti, const BYTE* p, size_t n);
-	void DecodeFLAC(int hti, const BYTE* p, size_t n);
-	void DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n);
-	void DecodeWaveFormatEx(int hti, const BYTE* p, size_t n);
-	void DecodeTextHeader(int hti, const BYTE* p, size_t n);
-	void DecodeDolbyVisionConfig(int hti, const BYTE* p, size_t n);
+	void DecodeAudioSpecificConfig(int hti, const BYTE* p, size_t n) const;
+	void DecodeOpusHead(int hti, const BYTE* p, size_t n) const;
+	void DecodeXiphHeaders(int hti, const BYTE* p, size_t n, bool bTheora) const;
+	void DecodeVorbisComments(int hti, const BYTE* p, size_t n) const;
+	void DecodeFLAC(int hti, const BYTE* p, size_t n) const;
+	void DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n) const;
+	void DecodeWaveFormatEx(int hti, const BYTE* p, size_t n) const;
+	void DecodeTextHeader(int hti, const BYTE* p, size_t n) const;
+	void DecodeDolbyVisionConfig(int hti, const BYTE* p, size_t n) const;
 
 	static std::string IDToString(DWORD nID);
 	static std::string TopLevelName(DWORD nID);
@@ -197,7 +197,7 @@ protected:
 	friend class CMasterScope;
 	void CommitBlock(const MKVPendingBlock& b, bool bKeyframe, bool bDiscardable, bool bHaveDuration, QWORD nDuration);
 	void AnalyseFrame(int hti, MKVPendingBlock& b, const MKVTrack& t, MKVTrackStats& s, const BYTE* p, size_t nAvail, QWORD nFrameSize, bool bFirst, bool bSimpleBlock, bool bKeyflag);
-	void InspectFrame(int hti, const MKVTrack& t, const BYTE* p, size_t n);
+	void InspectFrame(int hti, const MKVTrack& t, const BYTE* p, size_t n) const;
 	const MKVTrack* FindTrack(QWORD nNumber) const;
 	MKVTrackStats* GetStats(QWORD nTrack); // nullptr for undefined tracks
 

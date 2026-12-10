@@ -7,20 +7,21 @@
 #include <memory>
 #include <map>
 
-class CFLVParser : public CParser
+class CFLVParser final : public CParser
 {
 public:
-	CFLVParser( CIOService& ioservice );
+	explicit CFLVParser( CIOService& ioservice );
 
 	static bool Probe(BYTE buffer[12]); // "FLV" + version 1
 
 protected:
-	virtual bool ReadFile(int hti) override;
+	bool ReadFile(int hti) override;
 
 	// AMF0 (script data)
 	struct AMFVALUE {
 		BYTE nType = 6; // undefined
 		double f = 0.0;
+		short nTimeZone = 0; // date: SI16 time zone (AMF0: reserved, should be 0)
 		bool b = false;
 		std::string s; // string (UTF-8), class name of a typed object
 		std::vector<std::string> vKeys; // object, ECMA array, typed object
@@ -55,7 +56,7 @@ protected:
 
 	bool FindTag(QWORD nFrom, QWORD& nFound); // resync: next plausible tag header
 	bool ReadAt(QWORD nPos, void* p, DWORD n);
-	void Example(std::vector<std::string>& v, const std::string& s) { if (v.size() < m_nMaxExamples) v.push_back(s); }
+	static void Example(std::vector<std::string>& v, const std::string& s) { if (v.size() < m_nMaxExamples) v.push_back(s); }
 	void Statistics(int hti);
 	void MetadataChecks(int hti);
 
@@ -82,8 +83,8 @@ protected:
 		AMFVALUE v;
 	};
 
-	void Account(TRACK& t, QWORD nPos, DWORD nTs, DWORD nSize, bool bTimeChecks);
-	void ShowTrack(int hti, const std::string& sName, const TRACK& t, bool bVideo);
+	static void Account(TRACK& t, QWORD nPos, DWORD nTs, DWORD nSize, bool bTimeChecks);
+	void ShowTrack(int hti, const std::string& sName, const TRACK& t, bool bVideo) const;
 
 	TRACK m_Audio, m_Video, m_Script;
 	std::vector<TAGPOS> m_vTags; // capped

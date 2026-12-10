@@ -81,7 +81,6 @@ DWORD nSize;
 DWORD fcc;
 WORD nSegmentCount = 0;
 int htiorg = hti, htitmp;
-std::stringstream s;
 bool bFlagRiff = false;
 
 	while ( GetReadFileSize() > 8 && GetReadTotalBytes() < GetReadFileSize() - 8 ) { 
@@ -987,7 +986,7 @@ bool bFlagAvih = false; WORD nCountStrl = 0;
 					return CRIFFParser::ERET::ER_EOF;
 				break;
 			default:
-				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "", 'LIST', nSize + 12, fcc );
+				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + 12, fcc );
 				switch ( fcc ) {
 				case FCC('RIFF'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
@@ -1334,7 +1333,6 @@ DWORD nCount1 = 0, // Entries
 	nCount3 = 0, // ##sb, ##pc
 	nCount4 = 0, // ix##, ##ix
 	nCount5 = 0; // Fehler
-std::string s;
 int htitmp = 0;
 
 	if ( nSegment == 1 && !Settings.bTight ) {
@@ -1831,7 +1829,7 @@ CRIFFParser::ERET CAVIParser::RIFFParseIndxChunk( int hti, const AVIMetaIndex *m
 	return (RIFFCheckAvi_IndxChunk( hti, mi, bHeader ) ? CRIFFParser::ERET::ER_OK : CRIFFParser::ERET::ER_SIZE);
 }
 
-CRIFFParser::ERET CAVIParser::RIFFReadAvi_Idx1Chunk( int hti, DWORD nParentSize, QWORD nReadFileMoviPos )
+CRIFFParser::ERET CAVIParser::RIFFReadAvi_Idx1Chunk( int hti, DWORD nParentSize, QWORD nReadFileMoviPos ) const
 {
 DWORD nCount1 = 0, nCount2 = 0, nCount3 = 0;
 int nSkew = 0;
@@ -2281,12 +2279,12 @@ int htitmp;
 			RIFFDumpAvi_StrfVidsHeaderExtBitmapinfo( hti, (my::BITMAPV5HEADER *)sf->data.pb, sf->m_size );
 		else if ( pash->fccHandler == FCC('MJPG') && sf->m_size > sizeof ( my::BITMAPINFOHEADER ) ) {
 			if ( sf->m_size != sizeof( EXBMINFOHEADER ) + sizeof( JPEGINFOHEADER ) 
-					|| ((EXBMINFOHEADER*)bh)->biExtDataOffset != sizeof( EXBMINFOHEADER ) )
+					|| ((EXBMINFOHEADER const*)bh)->biExtDataOffset != sizeof( EXBMINFOHEADER ) )
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown EXBMINFOHEADER size!" );
-			s = "40 ExtDataOffset: " + ToString( ((EXBMINFOHEADER*)bh)->biExtDataOffset );
+			s = "40 ExtDataOffset: " + ToString( ((EXBMINFOHEADER const*)bh)->biExtDataOffset );
 			OSNodeCreateValue( hti, s );
-			if ( (QWORD)((EXBMINFOHEADER*)bh)->biExtDataOffset + sizeof( JPEGINFOHEADER ) <= sf->m_size ) {
-				const JPEGINFOHEADER* pjeh = (JPEGINFOHEADER*)((const BYTE*)bh + ((EXBMINFOHEADER*)bh)->biExtDataOffset);
+			if ( (QWORD)((EXBMINFOHEADER const*)bh)->biExtDataOffset + sizeof( JPEGINFOHEADER ) <= sf->m_size ) {
+				const JPEGINFOHEADER* pjeh = (JPEGINFOHEADER const*)((const BYTE*)bh + ((EXBMINFOHEADER const*)bh)->biExtDataOffset);
 				s = "44 JPEGSize: " + ToString( pjeh->JPEGSize ); // >= sizeof( JPEGINFOHEADER )
 				OSNodeCreateValue( hti, s );
 				s = "48 JPEGProcess: " + ToString( pjeh->JPEGProcess );
@@ -2311,57 +2309,58 @@ int htitmp;
 		} else if ( sf->m_size > sizeof( my::BITMAPINFOHEADER ) && RIFFDumpAvi_VideoExtraData( hti, bh, sf->m_size ) ) {
 			// codec specific extra data decoded
 		} else if ( pash->fccHandler == FCC('HFYU') && sf->m_size > sizeof ( my::BITMAPINFOHEADER ) && (bh->biBitCount & 0x07) == 0 ) {
-			s = "40 ExtraData Method: " + ToString( ((HUFFYUV_BITMAPINFOHEADER*)bh)->Extradata.method );
+			s = "40 ExtraData Method: " + ToString( ((HUFFYUV_BITMAPINFOHEADER const*)bh)->Extradata.method );
 			OSNodeCreateValue( hti, s );
-			s = "41 ExtraData BPPOverride: " + ToString( (int)((HUFFYUV_BITMAPINFOHEADER*)bh)->Extradata.bpp_override );
+			s = "41 ExtraData BPPOverride: " + ToString( (int)((HUFFYUV_BITMAPINFOHEADER const*)bh)->Extradata.bpp_override );
 			OSNodeCreateValue( hti, s );
 			// 2 Byte reserved, danach Table mit Huffmancodes (ExtraData entfällt, wenn (biBitCount & 0x07) != 0 
 		} else if ( (pash->fccHandler == FCC('MSZH') || pash->fccHandler == FCC('ZLIB')) && sf->m_size > sizeof ( my::BITMAPINFOHEADER ) ) {
-			s = "40 ExtraData MagicValue: 0x" + ToHexString( *((DWORD*)((ZLIBMSZH_BITMAPINFOHEADER*)bh)->unknown) );
+			auto zbh = (ZLIBMSZH_BITMAPINFOHEADER const*)bh;
+			s = "40 ExtraData MagicValue: 0x" + ToHexString( *((DWORD const*)zbh->unknown) );
 			htitmp = OSNodeCreateValue( hti, s );
-			if ( *((DWORD*)((ZLIBMSZH_BITMAPINFOHEADER*)bh)->unknown) != 0x00000004 )
+			if ( *((DWORD const*)zbh->unknown) != 0x00000004 )
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Magic Value, expected 0x00000004!" );
 			else {
-				s = "44 ExtraData ImageType: " + ToString( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype );
-				if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv111 )
+				s = "44 ExtraData ImageType: " + ToString( zbh->imagetype );
+				if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv111 )
 					s += " YUV111";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv422 )
+				else if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv422 )
 					s += " YUV422";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::rgb24 )
+				else if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::rgb24 )
 					s += " RGB24";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv411 )
+				else if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv411 )
 					s += " YUV411";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv211 )
+				else if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv211 )
 					s += " YUV211";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv420 )
+				else if ( zbh->imagetype == ZLIBMSZH_BITMAPINFOHEADER::yuv420 )
 					s += " YUV420";
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "45 ExtraData Compression: " + ToString( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->compression );
-				if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->compression == ZLIBMSZH_BITMAPINFOHEADER::mszh_compression )
+				s = "45 ExtraData Compression: " + ToString( zbh->compression );
+				if ( zbh->compression == ZLIBMSZH_BITMAPINFOHEADER::mszh_compression )
 					s += " MSZH Compression";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->compression == ZLIBMSZH_BITMAPINFOHEADER::mszh_nocompression_zlib_hispeed_compression )
+				else if ( zbh->compression == ZLIBMSZH_BITMAPINFOHEADER::mszh_nocompression_zlib_hispeed_compression )
 					s += " MSZH No Compression/ZLIB Highspeed Compression";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->compression == ZLIBMSZH_BITMAPINFOHEADER::zlib_high_compression )
+				else if ( zbh->compression == ZLIBMSZH_BITMAPINFOHEADER::zlib_high_compression )
 					s += " ZLIB High Compression";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->compression == ZLIBMSZH_BITMAPINFOHEADER::zlib_normal_compression )
+				else if ( zbh->compression == (BYTE)ZLIBMSZH_BITMAPINFOHEADER::zlib_normal_compression )
 					s += " ZLIB Normal Compression";
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "46 ExtraData Flags: 0x" + ToHexString( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->flags );
-				if ( (((ZLIBMSZH_BITMAPINFOHEADER*)bh)->flags & ZLIBMSZH_BITMAPINFOHEADER::multithread_used) != 0 )
+				s = "46 ExtraData Flags: 0x" + ToHexString( zbh->flags );
+				if ( (zbh->flags & ZLIBMSZH_BITMAPINFOHEADER::multithread_used) != 0 )
 					s += " Multithreaded used";
-				if ( (((ZLIBMSZH_BITMAPINFOHEADER*)bh)->flags & ZLIBMSZH_BITMAPINFOHEADER::nullframe_insertion_used) != 0 )
+				if ( (zbh->flags & ZLIBMSZH_BITMAPINFOHEADER::nullframe_insertion_used) != 0 )
 					s += " Nullframe Insertion used";
-				if ( (((ZLIBMSZH_BITMAPINFOHEADER*)bh)->flags & ZLIBMSZH_BITMAPINFOHEADER::png_filter_used) != 0 )
+				if ( (zbh->flags & ZLIBMSZH_BITMAPINFOHEADER::png_filter_used) != 0 )
 					s += " PNG Filter used";
 				OSNodeCreateValue( hti, s );
-				s = "47 ExtraData Codec: " + ToString( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->codec );
-				if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->codec == ZLIBMSZH_BITMAPINFOHEADER::MSZH )
+				s = "47 ExtraData Codec: " + ToString( zbh->codec );
+				if ( zbh->codec == ZLIBMSZH_BITMAPINFOHEADER::MSZH )
 					s += " MSZH";
-				else if ( ((ZLIBMSZH_BITMAPINFOHEADER*)bh)->codec == ZLIBMSZH_BITMAPINFOHEADER::ZLIB )
+				else if ( zbh->codec == ZLIBMSZH_BITMAPINFOHEADER::ZLIB )
 					s += " ZLIB";
 				else
 					s += " (unknown)";
@@ -2399,7 +2398,7 @@ int htitmp;
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown StreamFormat" );
 }
 
-std::string CAVIParser::GetVideoFormat( FOURCC fcc ) const
+std::string CAVIParser::GetVideoFormat( FOURCC fcc )
 {
 	if ( fcc == 0 )
 		return " (none)";
@@ -2460,15 +2459,14 @@ void CAVIParser::RIFFDumpAvi_StrfVidsHeaderExtBitmapinfo( int hti, const my::BIT
 void CAVIParser::RIFFDumpAvi_DVINFO( int hti, const DVINFO* di, DWORD nSize ) const
 {
 std::string s;
-int htitmp;
 
-	s = "DV Info Header (" + ToString( nSize ) + ")";
+s = "DV Info Header (" + ToString( nSize ) + ")";
 	hti = OSNodeCreateValue( hti, s );
 	if ( nSize != sizeof( DVINFO ) && nSize != sizeof( DVINFO ) - 8 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown token Size, expected " + ToString( sizeof( DVINFO ) ) + "!" );
 
 	s = "00 DVAAuxSrc: 0x" + ToHexString( di->dwDVAAuxSrc );
-	htitmp = OSNodeCreateValue( hti, s );
+	int htitmp = OSNodeCreateValue(hti, s);
 	if ( Settings.nVerbosity >= 2 ) {
 	if ( di->bfDVAAuxSrc.smp == 0x02 )
 		OSNodeCreateValue( htitmp, "SMP 32kHz Sampling" );
@@ -2686,7 +2684,7 @@ r1:				if ( mi->wLongsPerEntry == sizeof( mi->StandardIndex.aIndex[0] ) / sizeof
 					htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 					s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 					for ( int j = 0; j < mi->wLongsPerEntry; ++j ) {
-						s += ToString( ((DWORD*)mi->StandardIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+						s += ToString( ((DWORD const*)mi->StandardIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 					}
 					OSNodeCreateValue( htitmp, s );
 				}
@@ -2745,7 +2743,7 @@ r2:				if ( mi->wLongsPerEntry == sizeof( mi->TimecodeIndex.aIndex[0] ) / sizeof
 					htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 					s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 					for ( int j = 0; j < mi->wLongsPerEntry; ++j ) {
-						s += ToString( ((DWORD*)mi->TimecodeDiscontinuityIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+						s += ToString( ((DWORD const*)mi->TimecodeDiscontinuityIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 					}
 					OSNodeCreateValue( htitmp, s );
 				}
@@ -2781,7 +2779,7 @@ r3:				if ( mi->wLongsPerEntry == sizeof( mi->SuperIndex.aIndex[0] ) / sizeof( D
 					htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 					s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 					for ( int j = 0; j < mi->wLongsPerEntry; ++j ) 
-						s += ToString( ((DWORD*)mi->SuperIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+						s += ToString( ((DWORD const*)mi->SuperIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 					OSNodeCreateValue( htitmp, s );
 				}
 			}
@@ -2817,7 +2815,7 @@ r4:				if ( mi->wLongsPerEntry == sizeof( mi->TimedIndex.aIndex[0] ) / sizeof( D
 					htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 					s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 					for ( int j = 0; j < mi->wLongsPerEntry; ++j ) 
-						s += ToString( ((DWORD*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+						s += ToString( ((DWORD const*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 					OSNodeCreateValue( htitmp, s );
 				}
 			}
@@ -2855,7 +2853,7 @@ r5:				if ( mi->wLongsPerEntry == sizeof( mi->FieldIndex.aIndex[0] ) / sizeof( D
 					htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 					s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 					for ( int j = 0; j < mi->wLongsPerEntry; ++j )
-						s += ToString( ((DWORD*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+						s += ToString( ((DWORD const*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 					OSNodeCreateValue( htitmp, s );
 				}
 			}
@@ -2877,7 +2875,7 @@ r6:				s = "'indx' Entry #" + ToString( i + 1 );
 				htitmp = OSNodeCreate( hti, nFilePos + 12 + 12 + i * mi->wLongsPerEntry * sizeof( DWORD ), s, "", mi->wLongsPerEntry * sizeof( DWORD ) );
 				s = ToString( i * mi->wLongsPerEntry * sizeof( DWORD ) ) + " Unknown: ";
 				for ( int j = 0; j < mi->wLongsPerEntry; ++j ) 
-					s += ToString( ((DWORD*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
+					s += ToString( ((DWORD const*)mi->TimedIndex.aIndex)[i * mi->wLongsPerEntry + j] ) + " ";
 				OSNodeCreateValue( htitmp, s );
 			}
 			if ( Settings.nTraceIndxEntries > 0 && !bFlag && i < mi->nEntriesInUse ) {
@@ -3027,13 +3025,12 @@ std::string s;
 void CAVIParser::RIFFDumpAvi_Idx1Entry( int hti, const AVIINDEXENTRY* ie, QWORD nReadFileMoviPos, DWORD /*nSize*/ ) const
 {
 std::string s;
-int htitmp;
 
-	if ( Settings.nVerbosity >= 2 ) {
+if ( Settings.nVerbosity >= 2 ) {
 		s = "00 ckid: " + FCCToString( ie->ckid );
 		OSNodeCreateValue( hti, s );
 		s = "04 Flags: 0x" + ToHexString( ie->dwFlags );
-		htitmp = OSNodeCreateValue( hti, s );
+		int htitmp = OSNodeCreateValue(hti, s);
 		OSNodeCreateValue( htitmp, "'LIST'-chunk", (ie->dwFlags & AVIINDEXENTRY::AVIIF_LIST) != 0 );
 		OSNodeCreateValue( htitmp, "KeyFrame", (ie->dwFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) != 0 );
 		OSNodeCreateValue( htitmp, "Midpart", (ie->dwFlags & AVIINDEXENTRY::AVIIF_MIDPART) != 0 );
@@ -3195,7 +3192,7 @@ bool CAVIParser::CheckConsistency( int hti ) const
 		}
 
 		DWORD nCountIX = pash->GetCounterIXFrames();
-		if ( pash->mFOURCCCounter.find(FCC('indx')) != pash->mFOURCCCounter.end() ) {
+		if ( pash->mFOURCCCounter.contains(FCC('indx')) ) {
 			if ( nCountIX == 0 )
 				OSNodeCreateValue( htitmp, "'indx'-Entries detected, but no 'ix##'-Entries!" );
 			if ( !m_pAVIDesc->m_bExtHeader ) 
@@ -3278,7 +3275,7 @@ bool CAVIParser::CheckConsistency( int hti ) const
 				}
 				double dLen = pash->GetLengthMSec() / 1000.0;
 				if ( dLen < 1.0 ) dLen = 1.0;
-				if ( std::abs((__int64)pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec - (DWORD)(pash->nStreamSize / dLen + 1) ) > 10 ) {
+				if ( std::abs((long long)pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec - (DWORD)(pash->nStreamSize / dLen + 1) ) > 10 ) {
 					s = "Avg Bytes/sec: " + ToString( (DWORD)(pash->nStreamSize / dLen + 1) ) + ", StreamHeader Avg Bytes/sec: " + ToString( pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec ) + "!";
 					OSNodeCreateValue( htitmp, s );
 				}
@@ -3412,7 +3409,7 @@ bool CAVIParser::RIFFCheckAvi_IndxChunk( int hti, const AVIMetaIndex* mi, bool b
 
 
 inline DWORD DVPOS( BYTE s, BYTE b ) /*const*/ { return ((WORD)s * 150u * 80u + (WORD)b * 80u); } // Sequence, Block
-bool CAVIParser::ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize )
+bool CAVIParser::ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize ) const
 {
 	WORD nSequenceLength;
 	if ( nFrameSize == 144000 ) // PAL
@@ -3669,11 +3666,10 @@ bool CAVIParser::Streams::Erase( int hti )
 	// OPTIM 
 	// TODO delete frameentry->m_pData??? noch nötig, destruktor existiert
 
-	std::set<WORD>::const_reverse_iterator rit;
-	for ( rit = m_pParser->Settings.vStripStreams.rbegin(); rit != m_pParser->Settings.vStripStreams.rend(); ++rit ) {
+	for ( std::set<WORD>::const_reverse_iterator rit = m_pParser->Settings.vStripStreams.rbegin(); rit != m_pParser->Settings.vStripStreams.rend(); ++rit ) {
 		mmFCCTypeStreamNrAVIStreamHeader::iterator it;
 		for ( it = m_mmStreams.begin(); it != m_mmStreams.end(); ++it ) {
-			if ( it->second.find( *rit ) != it->second.end() ) {
+			if ( it->second.contains( *rit ) ) {
 				it->second.erase( *rit ); 
 			}
 		}
@@ -3698,7 +3694,7 @@ bool CAVIParser::Streams::Erase( int hti )
 
 
 
-void CAVIParser::CalcVectors()
+void CAVIParser::CalcVectors() const
 {
 	DWORD nCount1 = 0, nCount2 = 0, nCount3 = 0;
 	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) {
@@ -3751,7 +3747,7 @@ void CAVIParser::DumpWriteIndexEntry( int hti, const AVIIndexEntry* ie, DWORD nI
 }
 
 // muss nach jedem idx1 und movi-Block aufgerufen werden...
-bool CAVIParser::AssignFramesIndex( int hti )
+bool CAVIParser::AssignFramesIndex( int hti ) const
 {
 	if ( !Settings.bCheckIndex )
 		return true;
@@ -3829,12 +3825,11 @@ bool CAVIParser::AssignFramesIndex( int hti )
 }
 
 
-void CAVIParser::CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI )
+void CAVIParser::CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const
 {
 	vAVIINDEXENTRIES* pv = pI->second;
 	DWORD nStart = 0;
-	DWORD j;
-	for ( j = 0; j < pv->size(); ++j ) {
+	for ( DWORD j = 0; j < pv->size(); ++j ) {
 		AVIIndexEntry* ie = pv->at( j );
 		OSStatsSet( GetReadPos() );
 		if ( ie->m_nOffset == 0 && ie->m_nSize == 0 ) { // TODO Dropped frame?
@@ -3917,8 +3912,8 @@ int htitmp;
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown WAVEFORMATEXTENSIBLE Size, expected " + ToString( sizeof( WAVEFORMATEXTENSIBLE ) ) + "!" );
 		break;
 	case WAVE_FORMAT_ADPCM:
-		if ( nSize != sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) )
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown ADPCMWAVEFORMAT Size, expected " + ToString( sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) ) + "!" );
+		if ( nSize != sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT const*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) )
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown ADPCMWAVEFORMAT Size, expected " + ToString( sizeof( ADPCMWAVEFORMAT ) + ((ADPCMWAVEFORMAT const*)wf)->wNumCoef * sizeof( ADPCMWAVEFORMAT::ADPCMCOEFSET ) ) + "!" );
 	}
 	s = "02 Channels: " + ToString( wf->nChannels ); // number of channels (i.e. mono, stereo)
 	OSNodeCreateValue( hti, s );
@@ -4253,7 +4248,7 @@ static bool AVIAudioNeedsPayload( AVIStreamHeader* pash )
 	return false;
 }
 // Payload analysis of a video chunk (nSize bytes read of nFullSize), returns the frame type AVI_FT_xxx
-BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, DWORD nChunk, bool bTraced, DWORD nFullSize, std::span<const BYTE> tail )
+BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, DWORD nChunk, bool bTraced, DWORD nFullSize, std::span<const BYTE> tail ) const
 {
 	AVIStreamHeader::Analysis& a = pash->m_Analysis;
 	BYTE nType = AVI_FT_UNKNOWN;
@@ -4378,7 +4373,7 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 	return nType;
 }
 
-void CAVIParser::AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, bool bTraced )
+void CAVIParser::AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, bool bTraced ) const
 {
 	AVIStreamHeader::Analysis& a = pash->m_Analysis;
 	if ( nSize < 4 )
@@ -4413,7 +4408,7 @@ void CAVIParser::AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 	}
 }
 
-void CAVIParser::AnalyzeAudioChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize )
+void CAVIParser::AnalyzeAudioChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize ) const
 {
 	static constexpr const char* asMode[4] = { "Stereo", "Joint Stereo", "Dual Channel", "Mono" };
 	pash->m_Analysis.bFirstAudioChecked = true;
@@ -4892,7 +4887,7 @@ void CAVIParser::CheckFileLimits( int hti ) const
 // A/V interleave, key frame flags, OpenDML index verification, XSUB, codec extra data
 
 // A/V interleave and 'rec ' list tracking of one data chunk in 'movi' (not in fast mode)
-void CAVIParser::TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD nChunkNo )
+void CAVIParser::TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD nChunkNo ) const
 {
 	AVIFileHeader::Interleave& il = m_pAVIDesc->m_Interleave;
 	if ( LOFCC(fcc) == LOFCC(FCC('##ix')) || !ISHIFCC_NUM( fcc ) )
@@ -5017,7 +5012,7 @@ void CAVIParser::TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD
 	}
 }
 
-void CAVIParser::TrackRecList( QWORD nListPos, DWORD nSize )
+void CAVIParser::TrackRecList( QWORD nListPos, DWORD nSize ) const
 {
 	AVIFileHeader::Interleave& il = m_pAVIDesc->m_Interleave;
 	if ( il.nRecLists > 0 && nListPos < il.nRecEnd && il.plRec.Add() )
@@ -5029,7 +5024,7 @@ void CAVIParser::TrackRecList( QWORD nListPos, DWORD nSize )
 }
 
 // Random access read for the index verification, keeps the read position; false if outside of the file
-bool CAVIParser::ReadAt( QWORD nPos, void* p, DWORD n )
+bool CAVIParser::ReadAt( QWORD nPos, void* p, DWORD n ) const
 {
 	const QWORD nFileSize = GetReadFileSize();
 	if ( nPos > nFileSize || n > nFileSize - nPos )
@@ -5186,7 +5181,7 @@ void CAVIParser::VerifyOdmlIndexes()
 }
 
 // DivX XSUB bitmap subtitle chunk (DXSB, DXSA with alpha), see FFmpeg xsubdec.c
-void CAVIParser::AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nRead, DWORD nSize, DWORD nChunkNo, QWORD nPos, bool bTraced )
+void CAVIParser::AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nRead, DWORD nSize, DWORD nChunkNo, QWORD nPos, bool bTraced ) const
 {
 	AVIStreamHeader::Analysis& a = pash->m_Analysis;
 	++a.nXsubChunks;
@@ -5290,7 +5285,7 @@ void CAVIParser::CheckInterleave( int hti ) const
 			while ( i + n < il.nPattern && il.aPattern[i + n] == il.aPattern[i] )
 				++n;
 			if ( !s.empty() )
-				s += " ";
+				s += ' ';
 			s += (char)il.aPattern[i];
 			if ( n > 1 )
 				s += "x" + ToString( n );
@@ -5499,7 +5494,8 @@ void CAVIParser::RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DW
 		codec::DecodeVorbisIdent( std::span<const BYTE>( pId, nId ), out, &inf );
 		EmitCodecOutput( htitmp, out );
 		if ( inf.nChannels != wf->nChannels || inf.nSampleRate != wf->nSamplesPerSec )
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Vorbis identification header differs from the WAVEFORMATEX (" + ToString( (DWORD)wf->nChannels ) + " channels, " + ToString( wf->nSamplesPerSec ) + " Hz)!" );		break; }
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Vorbis identification header differs from the WAVEFORMATEX (" + ToString( (DWORD)wf->nChannels ) + " channels, " + ToString( wf->nSamplesPerSec ) + " Hz)!" );		
+		break; }
 	case 0xF1AC: { // FLAC: STREAMINFO, optionally behind "fLaC" and the metadata block header
 		const BYTE* q = p;
 		DWORD m = n;
@@ -5517,7 +5513,8 @@ void CAVIParser::RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DW
 		codec::DecodeFlacStreamInfo( std::span<const BYTE>( q, m ), out, &inf );
 		EmitCodecOutput( htitmp, out );
 		if ( inf.nSampleRate != wf->nSamplesPerSec || inf.nChannels != wf->nChannels )
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "FLAC STREAMINFO differs from the WAVEFORMATEX (" + ToString( (DWORD)wf->nChannels ) + " channels, " + ToString( wf->nSamplesPerSec ) + " Hz)!" );		break; }
+			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "FLAC STREAMINFO differs from the WAVEFORMATEX (" + ToString( (DWORD)wf->nChannels ) + " channels, " + ToString( wf->nSamplesPerSec ) + " Hz)!" );		
+		break; }
 	}
 }
 
@@ -5531,7 +5528,7 @@ void CAVIParser::RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DW
 	return ((fcc[0] == FCC('RIFF') || fcc[0] == FCC('RIFX')) && fcc[2] == FCC('AVI '));
 }
 
-bool CAVIParser::ParseMP4Frame( int /*hti*/, DWORD nChunkSize )
+bool CAVIParser::ParseMP4Frame( int /*hti*/, DWORD nChunkSize ) const
 {
 	return ReadSeekFwdDump( nChunkSize );
 }

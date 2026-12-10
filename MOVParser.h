@@ -11,16 +11,16 @@ class CBoxReader; // MOVParserBoxes.cpp
 struct CMOVIsoBoxDesc; // MOVParserBoxes.cpp
 std::string FccText( FOURCC fcc ); // MOVParserBoxes.cpp: FOURCC as text, 0xA9 shown as (c)
 
-class CMOVParser : public CRIFFParser
+class CMOVParser final : public CRIFFParser
 {
 public:
-	CMOVParser( CIOService& ioservice );
+	explicit CMOVParser( CIOService& ioservice );
 
 	static bool Probe( BYTE buffer[12] );
 
 protected:
-	virtual bool ReadFile( int hti) override;
-	virtual bool ReadChunk( int hti, QWORD nChunkSize ) override;
+	bool ReadFile( int hti) override;
+	bool ReadChunk( int hti, QWORD nChunkSize ) override;
 	bool ReadMoovChunk( int hti, DWORD nParentSize );
 	bool ReadMdatChunk( int hti, QWORD nParentSize );
 	bool ReadTrakChunk( int hti, DWORD nParentSize );
@@ -47,8 +47,8 @@ protected:
 	bool ReadMetaHdlrChunk(int hti, DWORD nChunkSize);
 	bool ReadMetaIlstChunk(int hti, DWORD nChunkSize);
 
-	bool PeekVersion( BYTE& nVersion );
-	bool SkipInvalidAtom( int hti, FOURCC fcc, DWORD nSize, DWORD& nParentSize );
+	bool PeekVersion( BYTE& nVersion ) const;
+	bool SkipInvalidAtom( int hti, FOURCC fcc, DWORD nSize, DWORD& nParentSize ) const;
 
 	// ---- MOVParserBoxes.cpp: ISO/IEC 14496-12 boxes decoded from memory ----
 	// (fragmented MP4, sample tables, sample entries and codec configurations, common encryption, ...)
@@ -58,15 +58,15 @@ protected:
 	bool ReadIlstItem( int hti, FOURCC fcc, DWORD nPayloadSize );
 	void DecodeBox( int hti, FOURCC fcc, QWORD nBoxPos, DWORD nHeaderSize, CBoxReader& r );
 	void DecodeChildBoxes( int hti, CBoxReader& r );
-	void DecodeFullBoxHeader( int hti, CBoxReader& r, BYTE& nVersion, DWORD& nFlags, int nLevel = 3 );
+	void DecodeFullBoxHeader( int hti, CBoxReader& r, BYTE& nVersion, DWORD& nFlags, int nLevel = 3 ) const;
 	void DecodeSampleEntry( int hti, FOURCC fcc, CBoxReader& r );
 	void DecodeVisualSampleEntry( int hti, CBoxReader& r );
 	void DecodeAudioSampleEntry( int hti, CBoxReader& r );
 	void DecodeAudioBox( int hti, CBoxReader& r, codec::EAudio e ); // codec configuration box by the shared codec module, stored for the sample analysis
 	void DecodeDescriptors( int hti, CBoxReader& r, BYTE nObjectType );
 	void DecodeAudioSpecificConfig( int hti, CBoxReader& r );
-	void DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r );
-	void HexValue( int hti, int nLevel, const std::string& sName, CBoxReader& r, DWORD nBytes );
+	void DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r ) const;
+	void HexValue( int hti, int nLevel, const std::string& sName, CBoxReader& r, DWORD nBytes ) const;
 	void Value( int hti, int nLevel, const std::string& sName, const std::string& sValue ) const;
 	bool ShowEntry( DWORD nIndex ) const;
 	void MoreEntries( int hti, DWORD nShown, DWORD nTotal ) const;
@@ -213,22 +213,22 @@ protected:
 	void DecodeExif( int hti, const BYTE* p, DWORD n ) const;
 	void DecodeGpmf( int hti, CBoxReader& r, int nDepth, DWORD& nNodes ) const;
 	void DecodeCamm( int hti, const BYTE* p, DWORD n ) const;
-	void DecodeItemData( int hti, DWORD nItemID, FOURCC fccType, const BYTE* p, DWORD n, DWORD nTotal );
+	void DecodeItemData( int hti, DWORD nItemID, FOURCC fccType, const BYTE* p, DWORD n, DWORD nTotal ) const;
 
 	static bool IsUdtaIsoBox( FOURCC fcc ); // 'udta' children handled by ReadIsoBox()
 	void PeekAtom( FOURCC fcc, DWORD nSize ); // remember values of a QuickTime atom dumped by the DDEF readers
-	bool PeekFile( QWORD nPos, BYTE* p, DWORD n ); // random access read, the read position is restored
+	bool PeekFile( QWORD nPos, BYTE* p, DWORD n ) const; // random access read, the read position is restored
 	void BeginTrack();
 	void EndTrack() { m_nCurTrack = (size_t)-1; }
 	void HeifBegin();
 	void HeifFinish( int hti );
 	void FinishFile( int hti ); // chapters, timed metadata, consistency checks
-	void FinishChapters( int hti );
-	void FinishTimedMetadata( int hti );
-	void FinishVideoSamples( int hti ); // per sample analysis of the video tracks by the shared codec module
-	void FinishAudioSamples( int hti ); // per sample analysis of the audio tracks by the shared codec module
+	void FinishChapters( int hti ) const;
+	void FinishTimedMetadata( int hti ) const;
+	void FinishVideoSamples( int hti ) const; // per sample analysis of the video tracks by the shared codec module
+	void FinishAudioSamples( int hti ) const; // per sample analysis of the audio tracks by the shared codec module
 	void StoreVideoConfig( std::span<const BYTE> s ); // decoder configuration of the first sample entry of the current track
-	void FinishConsistency( int hti );
+	void FinishConsistency( int hti ) const;
 	void RecordTopBox( QWORD nPos, DWORD nHeaderSize, QWORD nSize, FOURCC fcc );
 	FOURCC m_fccBox = 0; // type of the box decoded by the current Box_xxx() decoder
 
@@ -263,7 +263,7 @@ protected:
 	struct SampleLoc { QWORD nOffset; DWORD nSize; };
 	MOVTrack* CurTrack() { return m_nCurTrack < m_vTracks.size() ? &m_vTracks[m_nCurTrack] : nullptr; }
 	const MOVTrack* FindTrack( DWORD nTrackID ) const;
-	bool ResolveSamples( const MOVTrack& t, DWORD nMax, std::vector<SampleLoc>& v ) const;
+	static bool ResolveSamples( const MOVTrack& t, DWORD nMax, std::vector<SampleLoc>& v );
 	static bool StscSampleCount( const MOVTrack& t, QWORD& nSamples ); // false if 'stsc' is not ascending
 	std::vector<MOVTrack> m_vTracks;
 	size_t m_nCurTrack = (size_t)-1;

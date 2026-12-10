@@ -3,6 +3,7 @@
 #include "CodecNames.h"
 #include "FLACParser.h"
 #include "OGGParser.h"
+#include <cmath>
 
 // Flash Video (FLV version 1, Adobe Flash Video File Format Specification 10.1) incl. Enhanced RTMP/FLV (veovera, v1/v2)
 
@@ -111,7 +112,7 @@ bool CFLVParser::ReadAt(QWORD nPos, void* p, DWORD n)
 
 /*static*/ std::string CFLVParser::AMFNumber(double f)
 {
-	if (f != f)
+	if (std::isnan(f))
 		return "NaN";
 	if (f == floor(f) && fabs(f) < 1e15)
 		return ToString((long long)f);
@@ -145,7 +146,7 @@ bool CFLVParser::METADATA::Number(const char* sKey, double& f) const
 	if (!p || (p->nType != 0 && p->nType != 1))
 		return false;
 	f = (p->nType == 0 ? p->f : (p->b ? 1.0 : 0.0));
-	return f == f;
+	return !std::isnan(f);
 }
 
 bool CFLVParser::ParseAMFProperties(const BYTE* p, DWORD n, DWORD& pos, AMFVALUE& v, DWORD nDepth, std::string& sError, DWORD nExpected)
@@ -275,6 +276,7 @@ bool CFLVParser::ParseAMF(const BYTE* p, DWORD n, DWORD& pos, AMFVALUE& v, DWORD
 		{
 			const QWORD q = CFLACParser::BE64(p + pos);
 			memcpy(&v.f, &q, sizeof(v.f));
+			v.nTimeZone = (short)CFLACParser::BE16(p + pos + 8);
 		}
 		pos += 10;
 		return true;
@@ -326,9 +328,13 @@ void CFLVParser::ShowAMF(int hti, const std::string& sName, const AMFVALUE& v, D
 		break;
 	case 11: {
 		std::string s = sPrefix + "date " + AMFNumber(v.f) + " ms";
-		if (v.f == v.f && fabs(v.f) < 1e16)
-			s += " (" + FormatUTCDateTime((long long)(v.f / 1000.0)) + " UTC)";
-		OSNodeCreateValue(hti, s);
+		if (!std::isnan(v.f) && std::fabs(v.f) < 1e16)
+			s += " (" + FormatUTCDateTime((long long)std::floor(v.f / 1000.0)) + " UTC)"; // floor: dates before 1970 with a millisecond remainder
+		if (v.nTimeZone != 0)
+			s += ", time zone " + ToString((int)v.nTimeZone) + " min";
+		const int h = OSNodeCreateValue(hti, s);
+		if (v.nTimeZone != 0)
+			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_INFO, "AMF0 date time zone is reserved and should be 0.");
 		break;
 	}
 	case 10: {
@@ -852,7 +858,7 @@ void CFLVParser::Account(TRACK& t, QWORD nPos, DWORD nTs, DWORD nSize, bool bTim
 	t.nBytes += nSize;
 }
 
-void CFLVParser::ShowTrack(int hti, const std::string& sName, const TRACK& t, bool bVideo)
+void CFLVParser::ShowTrack(int hti, const std::string& sName, const TRACK& t, bool bVideo) const
 {
 	if (t.nTags == 0)
 		return;

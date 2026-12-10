@@ -174,8 +174,8 @@ public:
 private:
 	void CountFrame( const AudioFrameHeader& h, QWORD nSize );
 	void NoteFirst( const AudioFrameHeader& h, const BYTE* p, size_t n );
-	void Note( std::vector<QWORD>& v, QWORD nPos ) const;
-	std::string Positions( const std::vector<QWORD>& v, QWORD nTotal ) const;
+	static void Note( std::vector<QWORD>& v, QWORD nPos );
+	static std::string Positions( const std::vector<QWORD>& v, QWORD nTotal );
 	void FlushJunk();
 	void StreamFrame( const AudioFrameHeader& h, const BYTE* p, size_t nAvail ); // frame at the stream buffer position
 	size_t NextCandidate( size_t nFrom ) const;

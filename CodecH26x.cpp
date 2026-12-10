@@ -3232,7 +3232,7 @@ struct CH26xStream::CImpl {
 			}
 			if ( m.bEncoder && sEncoder.empty() )
 				sEncoder = m.sEncoder;
-			if ( mSei.size() >= 64 && mSei.find( m.nType ) == mSei.end() )
+			if ( mSei.size() >= 64 && !mSei.contains( m.nType ) )
 				continue;
 			SeiStat& st = mSei[m.nType];
 			if ( st.nCount++ == 0 ) {
@@ -3256,7 +3256,7 @@ struct CH26xStream::CImpl {
 		cur = Pic();
 		const bool bBase = p.nLayer == 0;
 		if ( !bBase ) {
-			if ( mLayerPics.size() < 64 || mLayerPics.count( p.nLayer ) )
+			if ( mLayerPics.size() < 64 || mLayerPics.contains( p.nLayer ) )
 				++mLayerPics[p.nLayer];
 			if ( bInFrame )
 				++frame.nPictures;
@@ -3446,7 +3446,7 @@ struct CH26xStream::CImpl {
 		if ( br.UE() == 0 && !br.Overrun() ) {
 			if ( bInFrame )
 				++frame.nPictures;
-			if ( mLayerPics.size() < 64 || mLayerPics.count( nId + 1 ) )
+			if ( mLayerPics.size() < 64 || mLayerPics.contains( nId + 1 ) )
 				++mLayerPics[nId + 1]; // + 1: view_id 0 of a non-base view is possible
 		}
 	}
@@ -3516,7 +3516,7 @@ struct CH26xStream::CImpl {
 	}
 
 	// VVC: picture header in a PH NAL unit or in the slice header (sh_picture_header_in_slice_header_flag)
-	void VvcPictureHeader( CBitReader& br, Pic& s )
+	static void VvcPictureHeader( CBitReader& br, Pic& s )
 	{
 		const bool bGdrOrIrap = br.Bit();
 		br.Bits( 1 ); // ph_non_ref_pic_flag
@@ -3530,7 +3530,7 @@ struct CH26xStream::CImpl {
 			s.bI = true;
 	}
 
-	Pic VvcPic( unsigned t, unsigned nLayer, unsigned nTid ) const
+	static Pic VvcPic( unsigned t, unsigned nLayer, unsigned nTid )
 	{
 		Pic s;
 		s.nNalType = t;
@@ -3609,7 +3609,7 @@ struct CH26xStream::CImpl {
 		}
 		++aNal[t & 63];
 		aNalBytes[t & 63] += nFull;
-		if ( nLayer && (mLayerNals.size() < 64 || mLayerNals.count( nLayer )) )
+		if ( nLayer && (mLayerNals.size() < 64 || mLayerNals.contains( nLayer )) )
 			++mLayerNals[nLayer];
 		if ( e != EH26x::Avc && nTid < 8 )
 			++aTid[nTid];
@@ -3919,7 +3919,7 @@ struct CH26xStream::CImpl {
 		return true;
 	}
 
-	void TrailingBytes( const CByteReader& r, CCodecOutput& o )
+	static void TrailingBytes( const CByteReader& r, CCodecOutput& o )
 	{
 		if ( r.Remaining() > 0 )
 			o.Alert( ESeverity::Info, Num( r.Remaining() ) + " bytes after the configuration record." );
@@ -4332,7 +4332,7 @@ struct CH26xStream::CImpl {
 				Append( s, (e == EH26x::Avc ? (bSvc ? "dependency/quality " + Num( (l - 1) / 16 ) + "/" + Num( (l - 1) % 16 ) : "view_id " + Num( l - 1 )) : "nuh_layer_id " + Num( l )) + ": "
 					+ Num( n ) + " pictures" );
 			for ( const auto& [l, n] : mLayerNals )
-				if ( !mLayerPics.count( l ) && e != EH26x::Avc )
+				if ( !mLayerPics.contains( l ) && e != EH26x::Avc )
 					Append( s, "nuh_layer_id " + Num( l ) + ": " + Num( n ) + " NAL units" );
 			out.Value( 2, (e == EH26x::Avc ? (bSvc ? "SVC layers: " : "MVC non-base views: ") : "Layers above the base layer: ") + s );
 		}
@@ -4427,10 +4427,11 @@ struct CH26xStream::CImpl {
 CH26xStream::CH26xStream( EH26x e ) : m_p( std::make_unique<CImpl>( e ) ) {}
 CH26xStream::~CH26xStream() = default;
 EH26x CH26xStream::Codec() const { return m_p->e; }
-void CH26xStream::SetNalLengthSize( unsigned n ) { m_p->nLengthSize = n <= 4 ? n : 4; m_p->info.nLengthSize = m_p->nLengthSize; }
+void CH26xStream::SetNalLengthSize( unsigned n ) const
+{ m_p->nLengthSize = n <= 4 ? n : 4; m_p->info.nLengthSize = m_p->nLengthSize; }
 unsigned CH26xStream::NalLengthSize() const { return m_p->nLengthSize; }
-void CH26xStream::SetContainerKeyName( const std::string& s ) { m_p->sKeyName = s; }
-void CH26xStream::SetDolbyVision( unsigned nProfile, bool bRpu, bool bEl, bool bBl )
+void CH26xStream::SetContainerKeyName( const std::string& s ) const { m_p->sKeyName = s; }
+void CH26xStream::SetDolbyVision( unsigned nProfile, bool bRpu, bool bEl, bool bBl ) const
 {
 	m_p->bDv = true;
 	m_p->nDvProfile = nProfile;
@@ -4439,7 +4440,7 @@ void CH26xStream::SetDolbyVision( unsigned nProfile, bool bRpu, bool bEl, bool b
 	m_p->bDvBl = bBl;
 }
 
-bool CH26xStream::Config( std::span<const BYTE> rec, CCodecOutput* pOut )
+bool CH26xStream::Config( std::span<const BYTE> rec, CCodecOutput* pOut ) const
 {
 	CCodecOutput o;
 	bool b = false;
@@ -4453,7 +4454,7 @@ bool CH26xStream::Config( std::span<const BYTE> rec, CCodecOutput* pOut )
 	return b;
 }
 
-bool CH26xStream::ConfigLhvC( std::span<const BYTE> rec, CCodecOutput* pOut )
+bool CH26xStream::ConfigLhvC( std::span<const BYTE> rec, CCodecOutput* pOut ) const
 {
 	CCodecOutput o;
 	const bool b = m_p->e == EH26x::Hevc && m_p->LhvC( rec.data(), rec.size(), o );
@@ -4462,7 +4463,7 @@ bool CH26xStream::ConfigLhvC( std::span<const BYTE> rec, CCodecOutput* pOut )
 	return b;
 }
 
-bool CH26xStream::DecodeNal( std::span<const BYTE> nal, CCodecOutput& out )
+bool CH26xStream::DecodeNal( std::span<const BYTE> nal, CCodecOutput& out ) const
 {
 	if ( nal.size() < NalHeaderSize( m_p->e ) ) {
 		out.Alert( ESeverity::Warning, "NAL unit truncated!" );
@@ -4475,14 +4476,15 @@ bool CH26xStream::DecodeNal( std::span<const BYTE> nal, CCodecOutput& out )
 	return true;
 }
 
-H26xFrame CH26xStream::Frame( std::span<const BYTE> data, int nContainerKey, CCodecOutput* pTrace, bool bComplete )
+H26xFrame CH26xStream::Frame( std::span<const BYTE> data, int nContainerKey, CCodecOutput* pTrace, bool bComplete ) const
 {
 	return m_p->Frame( data.data(), data.size(), nContainerKey, pTrace, bComplete );
 }
 
-void CH26xStream::Stream( std::span<const BYTE> data ) { m_p->Stream( data.data(), data.size() ); }
-void CH26xStream::StreamEnd() { m_p->StreamEnd(); }
-void CH26xStream::SetStreamTrace( CCodecOutput* pOut, unsigned nAccessUnits ) { m_p->pStreamTrace = pOut; m_p->nTraceAUs = nAccessUnits; }
+void CH26xStream::Stream( std::span<const BYTE> data ) const { m_p->Stream( data.data(), data.size() ); }
+void CH26xStream::StreamEnd() const { m_p->StreamEnd(); }
+void CH26xStream::SetStreamTrace( CCodecOutput* pOut, unsigned nAccessUnits ) const
+{ m_p->pStreamTrace = pOut; m_p->nTraceAUs = nAccessUnits; }
 void CH26xStream::Summary( CCodecOutput& out ) const { m_p->Summary( out ); }
 std::string CH26xStream::SummaryLine() const { return m_p->SummaryLine(); }
 const H26xInfo& CH26xStream::Info() const { return m_p->info; }

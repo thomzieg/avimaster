@@ -17,7 +17,6 @@ CRIFFParser::ERET CRIFFParser::RIFFReadRiffChunk( int hti, DWORD nChunkSize, FOU
 { 
 FOURCC fcc2;
 int htitmp;
-std::stringstream s;
 	
 	if ( nChunkSize < 4 )
 		return CRIFFParser::ERET::ER_EOF;
@@ -46,7 +45,6 @@ CRIFFParser::ERET CRIFFParser::RIFFReadGenericChunk( int hti, DWORD nParentSize,
 FOURCC fcc;
 DWORD nSize;
 int htitmp;
-std::string s;
 	
 	while ( nParentSize >= 8 ) {
 		OSStatsSet( GetReadPos() );
@@ -285,7 +283,7 @@ int htitmp;
 	return CRIFFParser::ERET::ER_OK;
 }
 
-bool CRIFFParser::RIFFDumpWaveDispChunk( int hti, DWORD nSize ) 
+bool CRIFFParser::RIFFDumpWaveDispChunk( int hti, DWORD nSize ) const
 {
 	hti = OSNodeCreate( hti, GetReadPos() - 8, "RIFF Display Chunk", FCC('DISP'), nSize + 8 );
 	BYTE* buffer = new BYTE[nSize + 6](); // zero-filled: covers dwType for tiny chunks and terminates (UTF-16) text
@@ -427,7 +425,6 @@ DWORD nSize;
 DWORD fcc;
 WORD nSegmentCount = 0;
 int htitmp;
-std::stringstream s;
 bool bFlagRiff = false;
 
 	while ( GetReadFileSize() > 8 && GetReadTotalBytes() < GetReadFileSize() - 8 ) { 

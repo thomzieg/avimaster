@@ -12,7 +12,7 @@ static std::ostream& Indent( int hti )
 	return std::cout << std::setw( hti * 2 ) << "";
 }
 
-int CIOService::OSNodeCreateValue( int htiparent, std::string_view s ) const
+int CIOService::OSNodeCreateValue( int htiparent, std::string_view s )
 {
 	Indent( htiparent ) << s << '\n';
 	return htiparent + 1;
@@ -36,12 +36,12 @@ int CIOService::OSNodeAppendSize( int htiparent, QWORD nSize ) const
 	return htiparent + 1;
 }
 
-int CIOService::OSNodeAppendImportant( int htiparent ) const
+int CIOService::OSNodeAppendImportant( int htiparent )
 {
 	return htiparent;
 }
 
-int CIOService::OSNodeCreateAlert( int htiparent, CIOService::EPRIORITY ePriority, std::string_view sText ) const 
+int CIOService::OSNodeCreateAlert( int htiparent, CIOService::EPRIORITY ePriority, std::string_view sText )
 {
 	std::string_view sPrefix;
 	switch ( ePriority ) {
@@ -101,19 +101,19 @@ int CIOService::OSNodeCreate( int htiparent, QWORD nPos, std::string_view sText,
 	return htiparent + 1;
 }
 
-int CIOService::OSNodeCreate( int htiparent, std::string_view sText ) const
+int CIOService::OSNodeCreate( int htiparent, std::string_view sText )
 {
 	Indent( htiparent ) << sText << '\n';
 	return htiparent + 1;
 }
 
-int CIOService::OSNodeFileNew( int htiparent, std::string_view sText ) const 
+int CIOService::OSNodeFileNew( int htiparent, std::string_view sText )
 {
 	Indent( htiparent ) << sText << '\n';
 	return htiparent + 1;
 }
 
-int CIOService::OSNodeFileEnd( int htiparent, std::string_view sText ) const // Summary Text
+int CIOService::OSNodeFileEnd( int htiparent, std::string_view sText ) // Summary Text
 {
 	Indent( htiparent ) << sText << '\n';
 	return htiparent + 1;
@@ -129,7 +129,7 @@ void CIOService::OSStatsSet( QWORD /*nPos*/ ) const
 	if ( ((m_nStatCount++ == 0 && !_isatty( _fileno( stdout ) )) || m_nStatCount % 1000 == 0) && _isatty(_fileno( stderr ) ) )
 		std::cerr << "."; 
 }
-void CIOService::OSStatsSet( EPARSERSTATE /*eParserState*/ ) const 
+void CIOService::OSStatsSet( EPARSERSTATE /*eParserState*/ )
 {
 //	if ( ((m_nStatCount++ == 0 && !_isatty( _fileno( stdout ) )) || m_nStatCount % 1000 == 0) && _isatty( _fileno( stderr ) ) )
 //		std::cerr << "."; 
@@ -192,7 +192,7 @@ bool CIOService::ReadSeekFwdDump( QWORD n, int hti ) // only forward
 	}
 
 	if ( !hti || Settings.nVerbosity == 0 ) {
-		if ( !ReadSeek( (__int64)n ) ) { // now reposition and set counter
+		if ( !ReadSeek( (long long)n ) ) { // now reposition and set counter
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "File ends prematurely!" );
 			return false;
 		}
@@ -215,7 +215,7 @@ bool CIOService::ReadSeekFwdDump( QWORD n, int hti ) // only forward
 	delete[] p;
 
 	ior.SetPos( nPos ); // return to old pos
-	if ( !ReadSeek( (__int64)n ) ) { // now reposition and set counter
+	if ( !ReadSeek( (long long)n ) ) { // now reposition and set counter
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "File ends prematurely!" );
 		return false;
 	}
@@ -254,7 +254,7 @@ bool CIOService::ReadSeekFwdDumpChecksum(QWORD n, QWORD& nChecksum, int hti) // 
 	delete[] p;
 
 	ior.SetPos(nPos); // return to old pos
-	if (!ReadSeek((__int64)n)) { // now reposition and set counter
+	if (!ReadSeek((long long)n)) { // now reposition and set counter
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_FATAL, "File ends prematurely!");
 		return false;
 	}
@@ -309,7 +309,7 @@ std::stringstream s2;
 int j = 0;
 
 	for ( DWORD i = 0; i < n; ++i ) {
-		const BYTE c = reinterpret_cast<const BYTE*>( p )[i];
+		const BYTE c = static_cast<const BYTE*>( p )[i];
 		if ( c && __iscsym( c ) )
 			++j;
 		s1 << (c && (__iscsym( c ) || ispunct( c )) ? (char)c : '.');

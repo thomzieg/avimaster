@@ -9,7 +9,7 @@
 #endif
 
 #if defined(_WIN32) || defined(_WIN64)
-bool io::Seek( __int64 n, bool bCount ) 
+bool io::Seek( long long n, bool bCount ) 
 { 
 	if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_CURRENT ) != 0 )	{
 		if ( bCount )
@@ -27,9 +27,11 @@ QWORD io::GetPos() const
 	Error( false );
 	return 0;
 }
-bool    io::SetPos( QWORD n ) { return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
-bool    io::SetPosStart() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); } // SetFilePointerEx returns BOOL
-bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = (__int64)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
+bool    io::SetPos( QWORD n ) const { return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
+bool    io::SetPosStart() const
+{ win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); } // SetFilePointerEx returns BOOL
+bool    io::SetPosEnd() const
+{ win::LARGE_INTEGER n; n.QuadPart = (long long)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
 // bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_END ) != INVALID_SET_FILE_POINTER ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
 // TODO würde sich das cachen der FileSize für ior lohnen?
@@ -52,7 +54,7 @@ bool io::Close()
 }
 
 
-bool io::Error( bool b ) const 
+bool io::Error( bool b )
 { 
 	if ( b ) return true; 
 	wchar_t* lpMsgBuf = nullptr;
@@ -141,7 +143,7 @@ DWORD w;
 #endif
 }
 
-bool iow::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& n ) 
+bool iow::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& n ) const
 {
 DWORD r;
 	if ( win::ReadFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &r ), nullptr ) != 0 && n == r ) {
@@ -182,7 +184,7 @@ bool ior::Open( const std::string& sFilename )
 #endif....
 #endif
 
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 //	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
 //	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
 	if ( m_fh != INVALID_HANDLE_VALUE ) {
@@ -199,7 +201,7 @@ bool iow::OpenExisting( const std::string& sFilename )
 	ASSERT( !m_bOpen );
 	m_bCheckSize = false;
 #ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 	win::ULONG_PTR k = 0x1234;
 	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
 #else
@@ -218,11 +220,11 @@ bool iow::OpenCreate( const std::string& sFilename )
 	ASSERT( !m_bOpen );
 	m_bCheckSize = true;
 #ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 	win::ULONG_PTR k = 0x1234;
 	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
 #else
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
+	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
 #endif
 	if ( m_fh != INVALID_HANDLE_VALUE ) {
 		m_nTotalBytes = 0; 
@@ -235,7 +237,7 @@ bool iow::OpenCreate( const std::string& sFilename )
 }
 
 bool iow::ExtendNull( QWORD nSize ) {
-	if ( !Seek( (__int64)nSize ) )
+	if ( !Seek( (long long)nSize ) )
 		return false;
 	if ( GetPos() > nPreAllocateSize )
 		return Error( win::SetEndOfFile( m_fh ) != 0 );
@@ -243,7 +245,7 @@ bool iow::ExtendNull( QWORD nSize ) {
 		return true;
 }
 bool iow::Preallocate( QWORD nSize) {
-	if ( !Seek( (__int64)nSize, false ) )
+	if ( !Seek( (long long)nSize, false ) )
 		return false;
 	nPreAllocateSize = nSize;
 	if ( !Error( win::SetEndOfFile( m_fh ) != 0 ) )

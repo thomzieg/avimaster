@@ -43,8 +43,7 @@ FOURCC fcc;
 QWORD nQSize;
 DWORD nDSize;
 int htitmp;
-std::string s;
-	
+
 	while ( nParentSize >= 8 ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
@@ -1664,9 +1663,8 @@ bool CMOVParser::ReadGmhdChunk( int hti, DWORD nParentSize )
 { // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_4.html#//apple_ref/doc/uid/TP40000939-CH204-25663
 FOURCC fcc;
 DWORD nSize;
-int htitmp;
 
-	while ( nParentSize >= 8 ) {
+while ( nParentSize >= 8 ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return false;
 		if ( !ReadSizeType( nSize, fcc, hti ) )
@@ -1701,7 +1699,7 @@ int htitmp;
 				return false;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
+			int htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
 			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
@@ -1843,7 +1841,6 @@ bool CMOVParser::ReadMetaIlstChunk(int hti, DWORD nParentSize)
 {
 	FOURCC fcc;
 	DWORD nSize;
-	int htitmp;
 
 	while (nParentSize >= 8) {
 		if (GetReadTotalBytes() >= GetReadFileSize())
@@ -1865,7 +1862,7 @@ bool CMOVParser::ReadMetaIlstChunk(int hti, DWORD nParentSize)
 		nParentSize -= nSize;
 		// Item atom (iTunes: e.g. '©nam', QuickTime 'mdta': 1-based index into 'keys') with 'data' (and
 		// for freeform '----' items 'mean' and 'name') child atoms, see MOVParserBoxes.cpp
-		htitmp = OSNodeCreate(hti, GetReadPos() - 8, IlstItemName(fcc), FccText(fcc), nSize);
+		int htitmp = OSNodeCreate(hti, GetReadPos() - 8, IlstItemName(fcc), FccText(fcc), nSize);
 		if (!ReadIlstItem(htitmp, fcc, nSize - 8))
 			return false;
 	}
@@ -2665,14 +2662,11 @@ An 8-bit boolean whose value is normally 1, indicating that the movie should pla
 /*static*/ bool CMOVParser::Probe( BYTE buffer[12] )
 {
 	FOURCC* pfcc = reinterpret_cast<DWORD*>( buffer ); 
-#ifdef _DEBUG
-	std::string s = FCCToString( pfcc[1] );
-#endif
 	return ( pfcc[1] == FCC('ftyp') || pfcc[1] == FCC('mdat') || pfcc[1] == FCC('wide') || pfcc[1] == FCC('moov') || pfcc[1] == FCC('pnot') /*preview node, could by anything MACish*/);
 }
 
 
-bool CMOVParser::PeekVersion( BYTE& nVersion )
+bool CMOVParser::PeekVersion( BYTE& nVersion ) const
 {
 	return ReadBytes( &nVersion, sizeof( nVersion ), 0, false ) && ReadSeek( -(int)sizeof( nVersion ), false );
 }

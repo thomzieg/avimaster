@@ -832,11 +832,11 @@ struct AVIStreamHeader {
 #pragma pack(pop)
 
 
-class CAVIParser : public CRIFFParser
+class CAVIParser final : public CRIFFParser
 {
 public:
-	CAVIParser( CIOService& ioservice );
-	virtual ~CAVIParser();
+	explicit CAVIParser( CIOService& ioservice );
+	~CAVIParser() override;
 
 	void Parse( const std::string& sIFilename);
 	static bool Probe( BYTE buffer[12] );
@@ -1003,8 +1003,8 @@ public:
 
 
 public:
-	virtual bool ReadFile( int hti ) override;
-	//virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ReadFile( int hti ) override;
+	//bool ReadChunk(int hti, QWORD nChunkSize) override;
 
 	inline bool ISFCC_VALID( FOURCC fcc ) const
 	{
@@ -1025,7 +1025,7 @@ public:
 
 protected:
 	bool CheckConsistency( int hti ) const;
-	void CalcVectors();
+	void CalcVectors() const;
 
 	ERET RIFFReadRiffChunk( int hti, DWORD nChunkSize, FOURCC fcc, WORD& nSegmentCount );
 	ERET RIFFReadAvi_Chunk( int hti, DWORD nChunkSize, WORD nSegmentCount );
@@ -1033,7 +1033,7 @@ protected:
 	ERET RIFFReadAvi_StrhChunk( int hti, DWORD nChunkSize );
 	ERET RIFFReadAvi_MoviChunk( int hti, DWORD nChunkSize, WORD nSegment, QWORD nReadFileMoviPos );
 	bool RIFFReadAvi_MoviChunkSearchFCC( int hti, DWORD nChunkSize, FOURCC& fcc, DWORD& nOffset );
-	ERET RIFFReadAvi_Idx1Chunk( int hti, DWORD nChunkSize, QWORD nReadFileMoviPos );
+	ERET RIFFReadAvi_Idx1Chunk( int hti, DWORD nChunkSize, QWORD nReadFileMoviPos ) const;
 
 	ERET RIFFParseIndxChunk( int hti, const AVIMetaIndex* mi, QWORD nFilePos, DWORD nSize, WORD nStream, bool bHeader ); // ODML 'ix##' 'indx'
 
@@ -1055,17 +1055,17 @@ public:
 
 protected:
 	// payload analysis (MPEG-4 ASP, H.264, MJPEG, MPEG audio, AC-3, DTS, GAB2), camera metadata, size/limit checks
-	BYTE AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, DWORD nChunk, bool bTraced, DWORD nFullSize, std::span<const BYTE> tail = {} );
-	void AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nRead, DWORD nSize, DWORD nChunkNo, QWORD nPos, bool bTraced );
-	void TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD nChunkNo );
-	void TrackRecList( QWORD nListPos, DWORD nSize );
+	BYTE AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, DWORD nChunk, bool bTraced, DWORD nFullSize, std::span<const BYTE> tail = {} ) const;
+	void AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nRead, DWORD nSize, DWORD nChunkNo, QWORD nPos, bool bTraced ) const;
+	void TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD nChunkNo ) const;
+	void TrackRecList( QWORD nListPos, DWORD nSize ) const;
 	QWORD VerifyStdIndex( const AVIMetaIndex* mi, DWORD nSize, QWORD nChunkPos, WORD nStream, bool bInMovi );
 	void VerifyOdmlIndexes();
-	bool ReadAt( QWORD nPos, void* p, DWORD n );
+	bool ReadAt( QWORD nPos, void* p, DWORD n ) const;
 	bool RIFFDumpAvi_VideoExtraData( int hti, const my::BITMAPINFOHEADER* bh, DWORD nSize ) const;
 	void RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DWORD nSize ) const;
-	void AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, bool bTraced );
-	void AnalyzeAudioChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize );
+	void AnalyzeMJPEGChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize, bool bTraced ) const;
+	void AnalyzeAudioChunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize ) const;
 	void DumpGAB2Chunk( int hti, AVIStreamHeader* pash, const BYTE* p, DWORD nSize );
 	ERET RIFFReadAvi_NcdtList( int hti, DWORD nParentSize );
 	ERET RIFFReadAvi_IditChunk( int hti, DWORD nSize );
@@ -1081,12 +1081,12 @@ protected:
 	void DumpWriteIndexEntries( int hti, const vAVIINDEXENTRIES *ie, DWORD nIndex ) const;
 	void DumpWriteIndexEntry( int hti, const AVIIndexEntry* ie, DWORD nIndex, bool bMessage ) const;
 
-	std::string GetVideoFormat( FOURCC fcc ) const;
+	static std::string GetVideoFormat( FOURCC fcc );
 	
-	void CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI );
-	bool AssignFramesIndex( int hti );
-	bool ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize );
-	bool ParseMP4Frame( int hti, DWORD nChunkSize );
+	void CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const;
+	bool AssignFramesIndex( int hti ) const;
+	bool ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize ) const;
+	bool ParseMP4Frame( int hti, DWORD nChunkSize ) const;
 	//bool GetFramesFromIndex();
 
 public:

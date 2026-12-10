@@ -4,7 +4,7 @@
 #include "CodecVideo.h"
 #include <memory>
 
-class CASFParser : public CParser
+class CASFParser final : public CParser
 {
 public:
 	CASFParser( CIOService& ioservice );
@@ -12,28 +12,28 @@ public:
 	static bool Probe( BYTE buffer[12] );
 
 protected:
-	virtual bool ReadFile( int hti ) override;
+	bool ReadFile( int hti ) override;
 
-	virtual DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE* buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
+	DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE* buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
 
-	inline std::string Length100nsToString( QWORD length ) const { std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 10000000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 10000000 / 60)%60 << ':' << std::setw(2) << (int)(length / 10000000)%60; return ss.str(); }
-	inline std::string Length1msToString( QWORD length ) const { std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 1000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 1000 / 60)%60 << ':' << std::setw(2) << (int)(length / 1000)%60; return ss.str(); }
+	static std::string Length100nsToString( QWORD length )	{ std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 10000000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 10000000 / 60)%60 << ':' << std::setw(2) << (int)(length / 10000000)%60; return ss.str(); }
+	static std::string Length1msToString( QWORD length ) { std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 1000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 1000 / 60)%60 << ':' << std::setw(2) << (int)(length / 1000)%60; return ss.str(); }
 
-	virtual bool ReadChunk( int hti, QWORD nChunkSize ) override;
+	bool ReadChunk( int hti, QWORD nChunkSize ) override;
 	bool DumpSimpleIndexObject( int hti, DWORD nSize );
 	bool DumpIndexObject( int hti, DWORD nSize );
 	bool DumpHeaderObject( int hti, DWORD nSize );
 	bool DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize );
 	bool DumpMediaObjectIndexObject( int hti, DWORD nSize );
 	bool DumpTimecodeIndexObject( int hti, DWORD nSize );
-	bool DumpXMPObject(int hti, DWORD nSize);
+	bool DumpXMPObject(int hti, DWORD nSize) const;
 
 	bool DumpExtendedStreamPropertiesObject( int hti, DWORD nSize );
 	bool DumpLanguageListObject( int hti, DWORD nSize );
 	bool DumpMetadataObject( int hti, DWORD nSize );
 	bool DumpMetadataLibraryObject( int hti, DWORD nSize );
-	bool DumpPaddingObject( int hti, DWORD nSize );
-	bool DumpWrongPaddingObject( int hti, DWORD nSize );
+	bool DumpPaddingObject( int hti, DWORD nSize ) const;
+	bool DumpWrongPaddingObject( int hti, DWORD nSize ) const;
 	bool DumpStreamPrioritizationObject( int hti, DWORD nSize );
 	bool DumpIndexParametersObject( int hti, DWORD nSize );
 	bool DumpAdvancedMutualExclusionObject( int hti, DWORD nSize );
@@ -48,7 +48,7 @@ protected:
 	bool DumpFilePropertiesObject( int hti, DWORD nSize );
 	bool DumpHeaderExtensionObject( int hti, DWORD nSize );
 	bool DumpContentDescriptionObject( int hti, DWORD nSize );
-	bool DumpStreamPropertiesObject( int hti, DWORD nSize );
+	bool DumpStreamPropertiesObject( int hti, DWORD nSize ) const;
 	bool DumpStreamPropertiesObject( int hti, DWORD nSize, const BYTE* buffer ) const;
 	bool DumpCodecListObject( int hti, DWORD nSize );
 	bool DumpExtendedContentDescriptionObject( int hti, DWORD nSize );
@@ -66,12 +66,12 @@ protected:
 	DWORD DumpTypeParserCallback( DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField, const std::string& sName ) const;
 	DWORD DumpStreamPropertiesObjectParserCallback( DWORD nSize, const BYTE *buffer, DWORD pos, int hti, const VALUE_STACK& vstack ) const;
 
-	bool ReadGUID( GUID& guid, int hti ) { return ReadBytes( &guid, sizeof( guid ), hti ); }
-	bool ReadSize( QWORD& n, int hti );
-	bool ReadGUIDSize( GUID& guid, QWORD& nSize, int hti ) { return ReadGUID( guid, hti ) && ReadSize( nSize, hti ); }
+	bool ReadGUID( GUID& guid, int hti ) const { return ReadBytes( &guid, sizeof( guid ), hti ); }
+	bool ReadSize( QWORD& n, int hti ) const;
+	bool ReadGUIDSize( GUID& guid, QWORD& nSize, int hti ) const { return ReadGUID( guid, hti ) && ReadSize( nSize, hti ); }
 
 	// embedded structures, all decoders work on memory buffers and are bounds-checked
-	bool DumpPlayReadyObject( int hti, DWORD nSize );
+	bool DumpPlayReadyObject( int hti, DWORD nSize ) const;
 	void DumpPlayReadyObjectData( const BYTE* p, DWORD nSize, int hti ) const;
 	void DumpPayloadExtensions( int hti, BYTE nStreamNumber, const BYTE* p, DWORD nSize ) const;
 	void DumpPayloadExtension( int hti, const GUID& guid, const BYTE* p, DWORD nSize ) const;
@@ -82,9 +82,9 @@ protected:
 
 	// objects are read into memory and dumped from there; nValid limits Dump() to the structurally consistent part,
 	// so that no inconsistent string length reaches the string handling of Dump()
-	bool ReadObjectPayload( int hti, DWORD nSize, std::vector<BYTE>& v );
+	bool ReadObjectPayload( int hti, DWORD nSize, std::vector<BYTE>& v ) const;
 	bool DumpObject( int hti, DWORD nSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 );
-	bool DumpObjectPrefix( int hti, DWORD nSize, const std::vector<BYTE>& v, DWORD nValid, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 );
+	bool DumpObjectPrefix( int hti, DWORD nSize, const std::vector<BYTE>& v, DWORD nValid, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) const;
 	static bool IsUTF16LengthBad( DWORD nLength, DWORD nAvailable ) { return (nLength & 1) != 0 || nLength >= 0x8000 || nLength > nAvailable; }
 	static DWORD GetMetadataValidSize( const BYTE* p, DWORD n );
 	void DumpWaveFormatExtra( WORD wFormatTag, const BYTE* p, DWORD nSize, int hti ) const;
@@ -106,8 +106,8 @@ protected:
 	static constexpr QWORD m_nVideoReadBudget = 256 * 1024 * 1024; // media objects are reassembled completely (head and tail above codec::VIDEO_FRAME_FULL) until this many bytes per stream were analysed, then only their beginning
 	void AnalyzeVideoPackets( int hti, QWORD nStart, QWORD nEnd, DWORD nPacketSize );
 	bool AnalyzeVideoPacket( int hti, const BYTE* b, DWORD n );
-	void FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT = false, DWORD nPT = 0 );
-	void FinishVideoObject( int hti, WORD nStream, VIDEOSTREAM& vs );
+	void FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT = false, DWORD nPT = 0 ) const;
+	void FinishVideoObject( int hti, WORD nStream, VIDEOSTREAM& vs ) const;
 	void DumpWMPicture( const BYTE* p, DWORD nSize, int hti ) const;
 	void DumpAttributeValueExtras( const std::string& sName, DWORD nType, const BYTE* p, DWORD nSize, int hti ) const;
 

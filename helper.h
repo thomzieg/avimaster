@@ -216,7 +216,7 @@ struct GUID {
 	}
 	inline std::string TextLeft( std::string_view s, size_t nChars ) { return std::string( s.substr( 0, TextOffset( s, nChars ) ) ); }
 
-	template<typename T> static inline T FlipBytes( const T* t );
+	template<typename T> static T FlipBytes( const T* t );
 	template<> inline BYTE FlipBytes<BYTE>( const BYTE* t ) { return *t; }
 	template<> inline WORD FlipBytes<WORD>( const WORD* t ) { const BYTE* p = reinterpret_cast<const BYTE*>( t ); return (WORD)((WORD)p[1] | (WORD)(p[0] << 8)); }
 	template<> inline SHORT FlipBytes<SHORT>( const SHORT* t ) { const BYTE* p = reinterpret_cast<const BYTE*>( t ); return (SHORT)((WORD)p[1] | (WORD)(p[0] << 8)); }
@@ -288,16 +288,16 @@ struct GUID {
 			return s.str();
 		}
 	}
-	static inline std::string FCCToString( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); std::string s = "'"; s += !isprint(p[0]) ? ' ' : (char)p[0]; s += !isprint(p[1]) ? ' ' : (char)p[1]; s += !isprint(p[2]) ? ' ' : (char)p[2]; s += !isprint(p[3]) ? ' ' : (char)p[3]; s+= "'"; return s; };
-	static inline std::string DurationToLengthString( DWORD lengthms, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)((double)lengthms / 1000 / 60 / 60) << ':' << std::setw(2) << (int)((double)lengthms / 1000 / 60)%60 << ':' << std::setw(2) << (int)((double)lengthms / 1000)%60 << ':' << std::setw(2) << (int)(fmod( (double)lengthms / 1000, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
-	static inline std::string FramesToLengthString( DWORD frames, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)(frames / fps / 60 / 60) << ':' << std::setw(2) << (int)(frames / fps / 60)%60 << ':' << std::setw(2) << (int)(frames / fps)%60 << ':' << std::setw(2) << (int)(fmod( frames, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
+	inline std::string FCCToString( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); std::string s = "'"; s += !isprint(p[0]) ? ' ' : (char)p[0]; s += !isprint(p[1]) ? ' ' : (char)p[1]; s += !isprint(p[2]) ? ' ' : (char)p[2]; s += !isprint(p[3]) ? ' ' : (char)p[3]; s+= '\''; return s; };
+	inline std::string DurationToLengthString( DWORD lengthms, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)((double)lengthms / 1000 / 60 / 60) << ':' << std::setw(2) << (int)((double)lengthms / 1000 / 60)%60 << ':' << std::setw(2) << (int)((double)lengthms / 1000)%60 << ':' << std::setw(2) << (int)(fmod( (double)lengthms / 1000, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
+	inline std::string FramesToLengthString( DWORD frames, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)(frames / fps / 60 / 60) << ':' << std::setw(2) << (int)(frames / fps / 60)%60 << ':' << std::setw(2) << (int)(frames / fps)%60 << ':' << std::setw(2) << (int)(fmod( frames, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }
 
-	static inline DWORD GCD( DWORD a, DWORD b );
-	static inline int BCD2Int( BYTE bcd ) { return 10 * ((bcd & 0xf0) >> 4) + (bcd & 0x0f); }
-	static inline const void* AddBytes( const void* t, DWORD n ) { return static_cast<const BYTE*>( t ) + n; }
+	inline DWORD GCD( DWORD a, DWORD b );
+	inline int BCD2Int( BYTE bcd ) { return 10 * ((bcd & 0xf0) >> 4) + (bcd & 0x0f); }
+	inline const void* AddBytes( const void* t, DWORD n ) { return static_cast<const BYTE*>( t ) + n; }
 
 	// Count set 1 bits
-	static inline int BitsUsed( DWORD x ) { int numBits = 0; while (x != 0) { x >>= 1; ++numBits; } return numBits; }
+	inline int BitsUsed( DWORD x ) { int numBits = 0; while (x != 0) { x >>= 1; ++numBits; } return numBits; }
 
 inline std::string ToStringFromLatin1( const char08* p, size_t len )
 {
@@ -452,12 +452,10 @@ inline std::string ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t l
 
 inline unsigned long ConvertExtended( const BYTE* buffer ) 
 {
-   unsigned long mantissa;
-   unsigned long last = 0;
-   BYTE exp;
+	unsigned long last = 0;
 
-   mantissa = FlipBytes( reinterpret_cast<const DWORD*>(buffer + 2) );
-   exp = (BYTE)(30 - *(buffer + 1));
+	unsigned long mantissa = FlipBytes(reinterpret_cast<const DWORD*>(buffer + 2));
+   BYTE exp = (BYTE)(30 - *(buffer + 1));
    while ( exp-- )
    {
      last = mantissa;

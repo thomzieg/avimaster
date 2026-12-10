@@ -71,12 +71,13 @@ protected:
 
 	// Hier bei nSize die Gesamtgröße, also bereits gelesen (nFileOffset) + noch zu lesen reinstecken 
 	DWORD Dump( int hti, DWORD nFilePosOffset, DWORD nSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) { return Dump( hti, nFilePosOffset, nSize, nSize, ddef, nMaxCount ); }
-	DWORD Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 );
+	DWORD Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) const;
 	// hier bei nSize nur was noch zu lesen ist reinstecken
 	DWORD Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount = (DWORD)-1 ) const;
 	template<typename T> inline DWORD X( T t, int& hti, const std::string& sPrefix, const CParser::DDEF::DESC* ddef, DWORD nField, VALUE_STACK& nvValues, DWORD nLoopCount, DWORD nMaxCount ) const;
 	template<typename T> inline std::string& Values(bool bInfix, int hti, T t, std::string& s, const CParser::DDEFV* ddef) const;
-	template<typename T> inline std::string& ValuesString( T t, std::string& s, const CParser::DDEFV* ddef ) const;
+	template<typename T>
+	static inline std::string& ValuesString( T t, std::string& s, const CParser::DDEFV* ddef );
 
 	// emits the lines of a shared codec decoder (CodecCommon.h) below hti, honouring the verbosity of each line
 	void EmitCodecOutput( int hti, const codec::CCodecOutput& out, int nLevelOffset = 0 ) const;

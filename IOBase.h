@@ -44,24 +44,24 @@ protected:
 	std::string  m_sFileName;
 	bool    m_bOpen;
 public:
-	io() { m_nTotalBytes = 0; m_fh = 0; m_bOpen = false; };
-	~io() { if ( m_bOpen ) Close(); };
+	io() { m_nTotalBytes = 0; m_fh = nullptr; m_bOpen = false; }
+	~io() { if ( m_bOpen ) Close(); }
 	bool  Close();
-	bool  Seek( __int64 nOff, bool bCount = true );
-	bool  SetPos( QWORD nPos );
-	bool  SetPosStart();
-	bool  SetPosEnd();
+	bool  Seek( long long nOff, bool bCount = true );
+	bool  SetPos( QWORD nPos ) const;
+	bool  SetPosStart() const;
+	bool  SetPosEnd() const;
 	QWORD GetPos() const;
-	QWORD GetTotalBytes() const { return m_nTotalBytes; };
+	QWORD GetTotalBytes() const { return m_nTotalBytes; }
 	QWORD GetFileSize() const;
 //	win::SYSTEMTIME GetFileDate() const; // Beim findfirst wird eine FileTime zurückgeliefert...
 	//time_t GetFileDate() const;
-	const std::string& GetFileName() const { return m_sFileName; };
-	void  AddTotalBytes( QWORD nOffset ) { m_nTotalBytes += nOffset; };
+	const std::string& GetFileName() const { return m_sFileName; }
+	void  AddTotalBytes( QWORD nOffset ) { m_nTotalBytes += nOffset; }
 	bool IsOpen() const { return m_bOpen; }
 protected:
 #if defined(_WIN32) || defined(_WIN64)
-	bool Error( bool b ) const;
+	static bool Error( bool b );
 #else // Linux 
 	bool Error( bool b ) const { if ( b ) return true; perror( "AVIMaster" ); return false; };
 #endif
@@ -97,7 +97,7 @@ public:
 	bool  SetPos( QWORD nPos ) { pos = nPos; return true; }
 	bool  SetPosStart() { pos = 0; return true; }
 	bool  SetPosEnd() { pos = m_nTotalBytes; return true; }
-	bool  Seek( __int64 nOff, bool bCount = true ) { pos += nOff; if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&pos), nullptr, FILE_BEGIN ) != 0 ) { if ( bCount ) m_nTotalBytes += nOff; return true; } return Error( false ); }
+	bool  Seek( long long nOff, bool bCount = true ) { pos += nOff; if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&pos), nullptr, FILE_BEGIN ) != 0 ) { if ( bCount ) m_nTotalBytes += nOff; return true; } return Error( false ); }
 	QWORD GetPos() const { return pos; }
 	bool  Close() { if ( last_buffer ) WaitForCompletion(); return io::Close(); } // MUST be called to eat the completion message
 	bool WaitForCompletion() { win::DWORD t; win::ULONG_PTR k; VERIFY( win::GetQueuedCompletionStatus( m_io, &t, &k, &Overlapped, INFINITE ) ); ASSERT( t == last_len ); delete[] last_buffer; last_buffer = nullptr; return true; }
@@ -109,7 +109,7 @@ public:
 	bool OpenExisting( const std::string& sFilename );
 	bool OpenCreate( const std::string& sFilename );
 	bool Write(const void *p, DWORD n, bool bAsync, bool bCount = true);
-	bool Read( void *p, DWORD& n );
+	bool Read( void *p, DWORD& n ) const;
 	bool ExtendNull( QWORD nSize );
 	bool Preallocate( QWORD nSize );
 #if defined(_WIN32) || defined(_WIN64)

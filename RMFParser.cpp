@@ -1083,7 +1083,7 @@ bool CRMFParser::ReadIndxChunk( int hti, DWORD nChunkSize )
 }
 
 // Metadata Section: 'RJMD', version, root property (recursive), optionally footer 'RMJE'
-bool CRMFParser::ReadRmmdChunk( int hti, DWORD nChunkSize )
+bool CRMFParser::ReadRmmdChunk( int hti, DWORD nChunkSize ) const
 {
 	static constexpr DDEF ddef = {
 		2, nullptr, nullptr, 0, 0,
@@ -1257,7 +1257,7 @@ void CRMFParser::DumpRmjeFooter( int hti, const BYTE* p ) const
 	DumpPart( htitmp, p, m_nRmjeSize, nPos, m_nRmjeSize, &ddef );
 }
 
-bool CRMFParser::ReadRmjeFooter( int hti )
+bool CRMFParser::ReadRmjeFooter( int hti ) const
 {
 	BYTE buf[m_nRmjeSize];
 	if ( !ReadBytes( buf, sizeof( buf ), hti ) )
@@ -1266,13 +1266,13 @@ bool CRMFParser::ReadRmjeFooter( int hti )
 	return true;
 }
 
-bool CRMFParser::ReadSubtChunk( int hti, DWORD nChunkSize, WORD nVersion )
+bool CRMFParser::ReadSubtChunk( int hti, DWORD nChunkSize, WORD nVersion ) const
 { // format unknown
 	const int htitmp = OSNodeCreate( hti, GetReadPos() - m_nMinHeaderSize, "Subtitles (V" + ToString( nVersion ) + "), format unknown", "'.SUB'", (QWORD)nChunkSize + m_nMinHeaderSize );
 	return ReadSeekFwdDump( nChunkSize, htitmp );
 }
 
-bool CRMFParser::ReadId3v1Tag( int hti )
+bool CRMFParser::ReadId3v1Tag( int hti ) const
 { // TODO share with CID3Parser ID3v1 decoder
 	static constexpr DDEFV ddefvGenre = {
 		81, DDEFV::VDT_INFIX,
@@ -1409,7 +1409,7 @@ bool CRMFParser::ReadDataChunk( int hti, DWORD nChunkSize )
 				return false;
 			continue;
 		}
-		ReadSeek( -(__int64)(nPacketHeaderSize - 4u) ); // Dump() reads the header again
+		ReadSeek( -(long long)(nPacketHeaderSize - 4u) ); // Dump() reads the header again
 		if ( nVersion == 0 ) {
 			/*static*/ const DDEF ddef2 = { // darf nicht static sein, wegen nSize...
 				5, nullptr, nullptr, 8, 0,
@@ -1431,7 +1431,7 @@ bool CRMFParser::ReadDataChunk( int hti, DWORD nChunkSize )
 				DDEF::DESC::DT_DWORD, 0, 3, "Timestamp [ms]", nullptr, nullptr,
 				DDEF::DESC::DT_WORD, 0, 3, "AsmRule", nullptr, nullptr,
 				DDEF::DESC::DT_BYTE, DDEF::DESC::DTL_HEX, 3, "AsmFlags", nullptr, nullptr, // TODO undefined
-				DDEF::DESC::DT_BYTES, 0, 5, "Data", nullptr,} // rest of packet
+				DDEF::DESC::DT_BYTES, 0, 5, "Data", nullptr, nullptr } // rest of packet
 			};
 			int htitmp = OSNodeCreate( hti, nPacketPos, "", "DataEntry (V1) #" + ToString( nCount ), nSize );
 			if ( Dump( htitmp, 4, nSize, &ddef2 ) + 4 < nSize )
@@ -1680,11 +1680,11 @@ bool CRMFParser::ReadRaFile( int hti )
 	bool bId3 = false;
 	if ( nFileSize >= m_nId3v1Size + 6 ) {
 		BYTE tag[3] = {};
-		const __int64 nBack = (__int64)nFileSize - (__int64)nBuf; // position is nBuf
-		ReadSeek( nBack - (__int64)m_nId3v1Size, false );
+		const long long nBack = (long long)nFileSize - (long long)nBuf; // position is nBuf
+		ReadSeek( nBack - (long long)m_nId3v1Size, false );
 		if ( !ReadBytes( tag, sizeof( tag ), hti, false ) )
 			return false;
-		ReadSeek( -(nBack - (__int64)m_nId3v1Size + (__int64)sizeof( tag )), false );
+		ReadSeek( -(nBack - (long long)m_nId3v1Size + (long long)sizeof( tag )), false );
 		bId3 = (tag[0] == 'T' && tag[1] == 'A' && tag[2] == 'G');
 		if ( bId3 && nFileSize - m_nId3v1Size < nAvail )
 			nAvail = (DWORD)(nFileSize - m_nId3v1Size);
@@ -1693,7 +1693,7 @@ bool CRMFParser::ReadRaFile( int hti )
 	if ( nHeader > nAvail )
 		nHeader = nAvail;
 	OSNodeCreateValue( htihdr, 2, "Header Size: " + ToString( nHeader ) );
-	ReadSeek( -(__int64)(nBuf - nHeader) ); // back to the end of the header
+	ReadSeek( -(long long)(nBuf - nHeader) ); // back to the end of the header
 	const QWORD nPayload = nFileSize - nHeader - (bId3 ? m_nId3v1Size : 0);
 	DWORD nDataSize = 0;
 	if ( nVersion == 3 && nHeader >= 22 )
@@ -1714,9 +1714,6 @@ bool CRMFParser::ReadRaFile( int hti )
 /*static*/ bool CRMFParser::Probe( BYTE buffer[12] )
 {
 	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
-#ifdef _DEBUG
-	std::string s = FCCToString( fcc[0] );
-#endif
 	return (fcc[0] == 0x464d522e /*'.RMF'*/ || fcc[0] == m_fccRealAudio /*'.ra\xfd', standalone RealAudio*/ );
 }
 

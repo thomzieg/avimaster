@@ -280,7 +280,6 @@ bool DecodeFlacMetadata( std::span<const BYTE> s, CCodecOutput& out, AudioInfo* 
 	if ( s.size() >= 4 && memcmp( s.data(), "fLaC", 4 ) == 0 )
 		i = 4;
 	bool bLast = false, bStreamInfo = false;
-	std::vector<BYTE> vBlocks;
 	while ( !bLast && i + 4 <= s.size() ) {
 		const DWORD h = BE32( s.data() + i );
 		bLast = (h & 0x80000000) != 0;

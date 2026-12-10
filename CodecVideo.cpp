@@ -424,7 +424,7 @@ bool JoinLengthPrefixed( std::span<const BYTE> head, std::span<const BYTE> tail,
 // -------------------------------------------------------------------------------------------------------------------------
 // H.26x adapter
 
-class CH26xVideoStream : public CVideoStream
+class CH26xVideoStream final : public CVideoStream
 {
 public:
 	explicit CH26xVideoStream( EVideo e ) : CVideoStream( e ), m_s( e == EVideo::Avc ? EH26x::Avc : e == EVideo::Hevc ? EH26x::Hevc : EH26x::Vvc ) {}
@@ -465,7 +465,7 @@ public:
 	QWORD Samples() const override { return m_s.AccessUnits(); }
 	QWORD Pictures() const override { return m_s.Pictures(); }
 	bool HasHeader() const override { return m_s.HasSps(); }
-	void SetContainerKeyNameH26x( const std::string& s ) { m_s.SetContainerKeyName( s ); }
+	void SetContainerKeyNameH26x( const std::string& s ) const { m_s.SetContainerKeyName( s ); }
 private:
 	void Sync()
 	{

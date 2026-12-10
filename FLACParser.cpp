@@ -364,7 +364,7 @@ void CFLACParser::DecodeStreamInfo(int hti, const BYTE* p, DWORD n)
 		m_StreamInfo = si;
 }
 
-void CFLACParser::DecodeApplication(int hti, const BYTE* p, DWORD n)
+void CFLACParser::DecodeApplication(int hti, const BYTE* p, DWORD n) const
 {
 	if (n < 4) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "APPLICATION block too short!");
@@ -483,7 +483,7 @@ void CFLACParser::DecodeVorbisComment(int hti, const BYTE* p, DWORD n)
 		OSNodeCreateValue(hti, 3, ToString(n - pos) + " bytes after the comments");
 }
 
-void CFLACParser::DecodeCueSheet(int hti, const BYTE* p, DWORD n)
+void CFLACParser::DecodeCueSheet(int hti, const BYTE* p, DWORD n) const
 {
 	if (n < 396) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "CUESHEET too short!");
@@ -531,7 +531,7 @@ void CFLACParser::DecodeCueSheet(int hti, const BYTE* p, DWORD n)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_WARNING, ToString(n - pos) + " bytes after the last track!");
 }
 
-void CFLACParser::DecodePicture(int hti, const BYTE* p, DWORD n)
+void CFLACParser::DecodePicture(int hti, const BYTE* p, DWORD n) const
 {
 	if (n < 32) {
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "PICTURE block too short!");

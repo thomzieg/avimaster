@@ -2,14 +2,14 @@
 
 #include "Parser.h"
 
-class CID3Parser : 	public CParser
+class CID3Parser final : public CParser
 {
 public:
-	CID3Parser( CIOService& ioservice );
-	~CID3Parser();
+	explicit CID3Parser( CIOService& ioservice );
+	~CID3Parser() override;
 
-	//virtual bool ReadFile(int hti) override;
-	virtual bool ReadChunk(int hti, QWORD nChunkSize) override; // entry with "ID3" + major version byte already consumed
+	//bool ReadFile(int hti) override;
+	bool ReadChunk(int hti, QWORD nChunkSize) override; // entry with "ID3" + major version byte already consumed
 	bool ReadID3v2(int hti, QWORD nMaxSize); // entry at "ID3", at most nMaxSize bytes belong to the tag
 	static bool Probe(BYTE buffer[12]);
 
@@ -22,7 +22,7 @@ public:
 	// helpers, also used for RIFF/AIFF chunks
 	static std::string StringFromUTF8Safe(const BYTE* p, DWORD n); // invalid UTF-8 is shown as MBCS
 	static std::string StringFromLatin1(const BYTE* p, DWORD n); // stops at first NUL
-	void ShowMultilineText(int hti, const std::string& sLabel, const std::string& s, size_t nMaxChars);
+	void ShowMultilineText(int hti, const std::string& sLabel, const std::string& s, size_t nMaxChars) const;
 	static std::string GetImageFormat(const BYTE* p, DWORD n);
 
 protected:
@@ -39,15 +39,15 @@ protected:
 
 	bool ParseFrames(int hti, const BYTE* p, DWORD n, int nVersion, bool bTagUnsync, int nDepth, QWORD nPos);
 	void DecodeFrame(int hti, const std::string& sId, const BYTE* p, DWORD n, int nVersion, bool bTagUnsync, int nDepth, QWORD nPos);
-	void DecodeTextFrame(int hti, const std::string& sId, BYTE nEncoding, const BYTE* p, DWORD n); // p: text after the encoding byte
-	void DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22);
-	void DumpLimited(int hti, const BYTE* p, DWORD n);
+	void DecodeTextFrame(int hti, const std::string& sId, BYTE nEncoding, const BYTE* p, DWORD n) const; // p: text after the encoding byte
+	void DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22) const;
+	void DumpLimited(int hti, const BYTE* p, DWORD n) const;
 
-	bool ReadID3v1(int hti, const TRAILINGTAG& t);
-	bool ReadID3v1Ext(int hti, const TRAILINGTAG& t);
-	bool ReadAPEv2(int hti, const TRAILINGTAG& t);
-	bool ReadLyrics3v2(int hti, const TRAILINGTAG& t);
-	bool PeekBytes(QWORD nPos, void* p, DWORD n);
+	bool ReadID3v1(int hti, const TRAILINGTAG& t) const;
+	bool ReadID3v1Ext(int hti, const TRAILINGTAG& t) const;
+	bool ReadAPEv2(int hti, const TRAILINGTAG& t) const;
+	bool ReadLyrics3v2(int hti, const TRAILINGTAG& t) const;
+	bool PeekBytes(QWORD nPos, void* p, DWORD n) const;
 
 	static DWORD FindTerminator(BYTE nEncoding, const BYTE* p, DWORD n);
 	static DWORD TerminatorSize(BYTE nEncoding) { return (nEncoding == 1 || nEncoding == 2) ? 2u : 1u; }
@@ -64,7 +64,7 @@ protected:
 	static DWORD BE32(const BYTE* p) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3]; }
 	static DWORD LE32(const BYTE* p) { return ((DWORD)p[3] << 24) | ((DWORD)p[2] << 16) | ((DWORD)p[1] << 8) | (DWORD)p[0]; }
 
-	DWORD GetSyncSize( int hti );
+	DWORD GetSyncSize( int hti ) const;
 	QWORD m_nSize;
 };
 

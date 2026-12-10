@@ -194,7 +194,7 @@ static codec::EAudio MPGRawSyncAudio( const BYTE* p )
 
 bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 {
-	int htitmp = hti; // ...
+	//int htitmp = hti; // ...
 	ASSERT( GetReadPos() == 0 );
 
 	DWORD nSize = nParentSize >= 0xFFFFFFFFull ? (DWORD)-1 : (DWORD)nParentSize; // (was truncated to 16 bit)
@@ -606,7 +606,6 @@ static std::string MPGDVBString( const BYTE* p, DWORD n )
 		}
 		return ToStringFromUTF16( w.c_str(), w.length() );
 	}
-	std::string sEscaped;
 	for ( ; i < n; ++i ) {
 		const BYTE b = p[i];
 		char16_t c = 0;
@@ -1410,7 +1409,7 @@ static bool MPGDecodeES( CMPGParser::ECODEC e, const BYTE* p, DWORD n, CMPGParse
 //////////////////////////////////////////////////////////////////////////////
 // Shared helpers
 
-const BYTE* CMPGParser::BlockGet( BLOCK& b, QWORD nPos, DWORD n )
+const BYTE* CMPGParser::BlockGet( BLOCK& b, QWORD nPos, DWORD n ) const
 {
 	if ( b.nLen > 0 && nPos >= b.nPos && nPos + n <= b.nPos + b.nLen )
 		return b.v.data() + (size_t)(nPos - b.nPos);
@@ -1429,7 +1428,7 @@ const BYTE* CMPGParser::BlockGet( BLOCK& b, QWORD nPos, DWORD n )
 }
 
 // File position of the next 00 00 01 nCode at or after nFrom, the file size if there is none
-QWORD CMPGParser::BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode )
+QWORD CMPGParser::BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode ) const
 {
 	const QWORD nFileSize = GetReadFileSize();
 	for ( QWORD nBase = nFrom; nBase + 4 <= nFileSize; ) {
@@ -1445,7 +1444,7 @@ QWORD CMPGParser::BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode )
 	return nFileSize;
 }
 
-void CMPGParser::PrintLines( int hti, const LINES& v, int nLevelOffset )
+void CMPGParser::PrintLines( int hti, const LINES& v, int nLevelOffset ) const
 {
 	for ( LINES::const_iterator it = v.begin(); it != v.end(); ++it ) {
 		if ( it->first == 0 )
@@ -1458,7 +1457,7 @@ void CMPGParser::PrintLines( int hti, const LINES& v, int nLevelOffset )
 }
 
 // Decodes the beginning of a PES payload, warns if the bitstream does not match the declared stream type
-void CMPGParser::ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es )
+void CMPGParser::ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es ) const
 {
 	++es.nDecoded;
 	LINES v;
@@ -1537,7 +1536,7 @@ void CMPGParser::ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE
 	}
 }
 
-void CMPGParser::TimelinePrint( int hti, const MPGTIMELINE& t )
+void CMPGParser::TimelinePrint( int hti, const MPGTIMELINE& t ) const
 {
 	if ( !t.bHave ) {
 		OSNodeCreateValue( hti, 2, "PES packets: " + ToString( t.nPES ) + ", no PTS" );
@@ -1579,9 +1578,7 @@ bool CMPGParser::ParseTransportDump( int hti )
 			nPos -= nPrefix;
 	}
 	QWORD nCount = 0;
-	for ( ;; ) {
-		if ( nPos >= nFileSize )
-			break;
+	while (nPos < nFileSize) {
 		if ( nCount > Settings.nTraceMoviEntries && Settings.nFastmodeCount > 0 && nCount > Settings.nFastmodeCount ) {
 			m_bTSFastStop = true;
 			break;
@@ -1625,7 +1622,7 @@ bool CMPGParser::ParseTransportDump( int hti )
 }
 
 // Next packet start after a sync loss: sync byte confirmed by the following packet, the file size if there is none
-QWORD CMPGParser::TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix )
+QWORD CMPGParser::TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix ) const
 {
 	const QWORD nFileSize = GetReadFileSize();
 	const DWORD nChunk = 65536;
@@ -1709,7 +1706,7 @@ std::string CMPGParser::TSPIDLabel( WORD pid )
 	}
 }
 
-void CMPGParser::TSNotePCR( TSPID& t, QWORD nPCR, QWORD nPos, bool bDisc )
+void CMPGParser::TSNotePCR( TSPID& t, QWORD nPCR, QWORD nPos, bool bDisc ) const
 {
 	nPCR %= MPG_PCR_MOD;
 	++t.nPCR;
@@ -2646,7 +2643,7 @@ static std::string MPGSCTE35BreakDuration( MPGBitReader& br )
 	return "break_duration " + MPGTime90( d ) + (bAuto ? " (auto_return)" : "");
 }
 
-void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n )
+void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n ) const
 {
 	if ( n < 20 ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "splice_info_section too short" );
@@ -3546,7 +3543,7 @@ void CMPGParser::PSMap( int hti, const BYTE* p, DWORD n )
 	}
 }
 
-void CMPGParser::PSNav( int hti, const BYTE* p, DWORD n )
+void CMPGParser::PSNav( int hti, const BYTE* p, DWORD n ) const
 {
 	if ( n < 7 )
 		return;
@@ -4357,17 +4354,17 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			case 0x02:
 				s = " (P-Frame)";
 				if ( m_sGOP.length() < 50 )
-					m_sGOP += "P";
+					m_sGOP += 'P';
 				break;
 			case 0x03:
 				s = " (B-Frame)";
 				if ( m_sGOP.length() < 50 )
-					m_sGOP += "B";
+					m_sGOP += 'B';
 				break;
 			default:
 				s = " (Undefined)";
 				if ( m_sGOP.length() < 50 )
-					m_sGOP += "?";
+					m_sGOP += '?';
 				break;
 			}
 			m_pParser->OSNodeCreateValue( htitmp, 2, "Frame Type: " + ToString( frame_type ) + s );
@@ -5524,7 +5521,7 @@ static void MPGCompareFrames( CMPGParser::LINES& v, const std::string& sWhat, QW
 
 // nCount consecutive frames of the same stream at nPos (fewer if the audio data ends behind a complete frame,
 // a truncated frame after the first one is accepted)
-bool CMPGParser::RawValidAt( int nFormat, BLOCK& b, QWORD nPos, QWORD nEnd, DWORD nFree, DWORD nCount )
+bool CMPGParser::RawValidAt( int nFormat, BLOCK& b, QWORD nPos, QWORD nEnd, DWORD nFree, DWORD nCount ) const
 {
 	MPGMPAFrame m0;
 	MPGADTSFrame a0;
@@ -5592,7 +5589,7 @@ bool CMPGParser::RawProbeLATM( QWORD nPos )
 }
 
 // skipped data between frames: zero padding at the start or the end of the audio data, otherwise junk
-void CMPGParser::RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, QWORD nTo, QWORD nStart, QWORD nEnd, bool bTrace )
+void CMPGParser::RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, QWORD nTo, QWORD nStart, QWORD nEnd, bool bTrace ) const
 {
 	if ( nTo <= nFrom )
 		return;
@@ -5629,7 +5626,7 @@ void CMPGParser::RawNoteJunk( int hti, BLOCK& b, MPGAudioStats& s, QWORD nFrom, 
 }
 
 // free format: distance to the next header with the same fixed fields, confirmed by a third frame; 0 if not found
-DWORD CMPGParser::MPAFreeFormatSize( BLOCK& b, QWORD nPos, QWORD nEnd, const MPGMPAFrame& h )
+DWORD CMPGParser::MPAFreeFormatSize( BLOCK& b, QWORD nPos, QWORD nEnd, const MPGMPAFrame& h ) const
 {
 	const DWORD nLen = (DWORD)std::min<QWORD>( 2 * MPG_MPA_FREE_MAX + 16, nEnd - nPos );
 	const BYTE* p = BlockGet( b, nPos, nLen );
@@ -6267,11 +6264,10 @@ bool CMPGParser::CMPGESAudioParser::Parse( int hti, BYTE nStreamId, DWORD nChunk
 
 bool CMPGParser::CMPGESAudioParser::ParseAudioFrame( int hti, BYTE /*nStreamId*/, DWORD& nMaxSize )
 {
-	std::string s;
 	DWORD nSizeCorr = nBufferSize;
 
 	if ( pBuffer ) {
-		int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffered", "", nBufferSize ); 
+		/*int htitmp =*/ m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffered", "", nBufferSize ); 
 		if ( !Bitstream.SetBuffer( pBuffer, nBufferSize ) )
 			return false;
 //		nMaxSize += nBufferSize;
@@ -6401,7 +6397,7 @@ bool CMPGParser::CMPGESAudioParser::ParseAudioFrame( int hti, BYTE /*nStreamId*/
 		|| fcc[0] == 0x05334449); // MP3 (ID3)
 }
 
-bool CMPGParser::ProbeTransportPaket(int hti, CMPGParser::MPEG_TYPE eType)
+bool CMPGParser::ProbeTransportPaket(int hti, CMPGParser::MPEG_TYPE eType) const
 {
 	int nPaketSize;
 	if (eType == CMPGParser::MPEG_TYPE::MT_TS)
@@ -6527,7 +6523,7 @@ void CMPGParser::ParserFactory::Statistics( int hti ) const
 }
 // raw video elementary stream without PS/PES packets (.m2v, .m1v, .m4v, .vc1): the file has to start with a sequence header
 // (MPEG-1/2 0xB3, MPEG-4 Visual VOS 0xB0 or VOL 0x20..0x2F, VC-1 advanced profile 0x0F); the whole stream goes through the codec module
-bool CMPGParser::ESVideoAnalysis(int hti)
+bool CMPGParser::ESVideoAnalysis(int hti) const
 {
 	BYTE h[4096];
 	const DWORD nHead = (DWORD)std::min<QWORD>(sizeof(h), GetReadFileSize());
