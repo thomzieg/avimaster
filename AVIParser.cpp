@@ -64,7 +64,7 @@ void CAVIParser::Parse( const std::string& sIFilename )
 		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING );
 		OSStatsInit(GetReadFileSize());
 		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")" << std::ends; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
+		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
 																															// TODO filetime ausgeben...
 		hti = OSNodeCreate(hti, s.str());
 		if (ReadFile(hti)) {
@@ -150,7 +150,7 @@ std::stringstream s;
 
 	switch( fcc2 ) {
 	case FCC('AVI '):
-		s << "RIFF AVI Chunk, Segment #" << nSegmentCount << std::ends; 
+		s << "RIFF AVI Chunk, Segment #" << nSegmentCount; 
 		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
 		if ( nSegmentCount != 1 || m_bIsAVI )
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
@@ -158,7 +158,7 @@ std::stringstream s;
 		m_pAVIDesc->m_vRiffSizes.push_back( (QWORD)nChunkSize + 8 );
 		return RIFFReadAvi_Chunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('AVIX'):
-		s << "RIFF AVI Chunk, Segment #" << nSegmentCount << std::ends; 
+		s << "RIFF AVI Chunk, Segment #" << nSegmentCount; 
 		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
 		if ( nSegmentCount < 2 || !m_bIsAVI )
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_FATAL, "Unexpected Token!" );
@@ -166,7 +166,7 @@ std::stringstream s;
 		return RIFFReadAvi_Chunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('INDX'): // Matrox rt2000.avi uses this
 	case FCC('menu'): // DIVX 6
-		s << "RIFF Unexpected Chunk, Segment #" << nSegmentCount << std::ends; 
+		s << "RIFF Unexpected Chunk, Segment #" << nSegmentCount; 
 		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
 		return RIFFReadAvi_MoviChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount, GetReadPos() - 4 );
 	default:
@@ -2269,7 +2269,7 @@ int htitmp;
 				}
 				else if ( sf->m_size >= sizeof( my::BITMAPINFOHEADER ) ) {
 					RIFFDumpAvi_StrfVidsHeaderBitmapinfo( hti, sf->data.pbh, sf->m_size );
-					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "DVINFO missing!" );
+					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "No DVINFO behind the BITMAPINFOHEADER (optional for DV Type 2)." );
 				}
 			}
 			return;
@@ -3518,7 +3518,7 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 				if ( p->payload[i] == 0x13 && p->payload[i+1] != 0xff && !b1 ) {
 					std::stringstream o;
 					o.fill( '0' ); o.flags( std::ios::right );
-					o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+1] & 0x3f)) << std::ends;
+					o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+1] & 0x3f));
 					pi->sTimecode = o.str();
 					b1 = true;
 					i += 5;
@@ -3528,14 +3528,14 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 						if ( year < 25 ) year += 2000; else year += 1900;
 						std::stringstream o;
 						o.fill( '0' ); o.flags( std::ios::right );
-						o << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x3f)) << std::ends;
+						o << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x3f));
 						pi->sCreatedDate = o.str();
 						i += 5;
 						if ( p->payload[i] == 0x63 ) {
 							// skip one
 							std::stringstream o;
 							o.fill( '0' ); o.flags( std::ios::right );
-							o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f)) << std::ends;
+							o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
 							pi->sCreatedTime = o.str();
 						}
 						b3 = true;
@@ -3566,14 +3566,14 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 					if ( year < 25 ) year += 2000; else year += 1900;
 					std::stringstream o;
 					o.fill( '0' ); o.flags( std::ios::right );
-					o << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int(BYTE(p->payload[i+2] & 0x3f)) << std::ends;
+					o << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int(BYTE(p->payload[i+2] & 0x3f));
 					pi->sCreatedDate = o.str();
 					i += 5;
 					if ( p->payload[i] == 0x63 ) {
 						// skip one
 						std::stringstream o;
 						o.fill( '0' ); o.flags( std::ios::right );
-						o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f)) << std::ends;
+						o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
 						pi->sCreatedTime = o.str();
 					}
 					b3 = true;
@@ -3928,9 +3928,10 @@ int htitmp;
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Stream Rate / Scale: " + ToString( pash->GetFPS() ) + "!" );
 	s = "08 Avg Bytes/sec: " + ToString( wf->nAvgBytesPerSec ); // for buffer estimation
 	htitmp = OSNodeCreateValue( hti, s );
-	if ( pash ) {
-		DWORD t = (DWORD)((double)pash->dwLength / wf->nAvgBytesPerSec * 1000 * wf->nBlockAlign + .5);
-		if ( t > 0 && t != pash->GetLengthMSec() )
+	if ( pash && pash->dwSampleSize > 0 && wf->nAvgBytesPerSec > 0 ) { // only with a fixed sample size the stream length counts bytes (in units of SampleSize), with SampleSize 0 (VBR) it counts chunks
+		const DWORD t = (DWORD)((double)pash->dwLength * pash->dwSampleSize / wf->nAvgBytesPerSec * 1000 + .5);
+		const DWORD l = pash->GetLengthMSec();
+		if ( t > 0 && (t > l ? t - l : l - t) > 1 )
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "AvgBytesPerSec Length " + DurationToLengthString( t, pash->GetFPS() ) + "!" );
 	}
 	if ( wf->wFormatTag == WAVE_FORMAT_PCM && wf->nAvgBytesPerSec != wf->nSamplesPerSec * wf->nBlockAlign ) // nAvgBytesPerSec should be equal to the product of nSamplesPerSec and nBlockAlign
@@ -3963,9 +3964,10 @@ int htitmp;
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "PCM BitsPerSamples should be 8 or 16!" );
 		} else if ( wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && wf->wBitsPerSample % 8 != 0 ) // wBitsPerSample should be a multiple of 8 for WAVE_FORMAT_EXTENSIBLE
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Ext. BitsPerSamples should be a multiple of 8!" );
-		if ( pash ) {
-			DWORD t = (DWORD)((double)pash->dwLength * wf->nBlockAlign * wf->wBitsPerSample / 8 / wf->nAvgBytesPerSec * wf->nChannels * 1000 + .5 );
-			if ( t > 0 && t != pash->GetLengthMSec() )
+		if ( pash && AVIEffectiveAudioTag( wf, nSize ) == WAVE_FORMAT_PCM && pash->dwSampleSize > 0 && wf->nChannels > 0 && wf->wBitsPerSample > 0 && wf->nSamplesPerSec > 0 ) { // PCM: stream length in bytes -> sample frames -> duration
+			const DWORD t = (DWORD)((double)pash->dwLength * pash->dwSampleSize / (wf->nChannels * ((wf->wBitsPerSample + 7) / 8)) / wf->nSamplesPerSec * 1000 + .5);
+			const DWORD l = pash->GetLengthMSec();
+			if ( t > 0 && (t > l ? t - l : l - t) > 1 )
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "BitsPerSample Length " + DurationToLengthString( t, pash->GetFPS() ) + "!" );
 		}
 		if ( nSize > sizeof( PCMWAVEFORMAT ) ) {

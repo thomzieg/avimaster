@@ -612,6 +612,11 @@ struct CMOVIsoBoxDesc {
 		{ FCC('SA3D'), "Spatial Audio", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		{ FCC('glbl'), "Global Codec Header", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		{ FCC('jpeg'), "JPEG Description", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		// Avid DNxHD/DNxHR sample entry extensions (QuickTime)
+		{ FCC('ACLR'), "Avid Color Range", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		{ FCC('APRG'), "Avid Progressive", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		{ FCC('ARES'), "Avid Resolution (CID)", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		{ FCC('AVdh'), "Avid DNxHD Header", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		// HEIF / AVIF image items (in 'meta')
 		{ FCC('pitm'), "Primary Item", EBoxKind::BK_LEAF, &P::Box_pitm, true },
 		{ FCC('iinf'), "Item Information", EBoxKind::BK_LEAF, &P::Box_iinf, true },
@@ -4719,6 +4724,13 @@ void CMOVParser::FinishConsistency( int hti )
 		const double fDuration = t.nTimescale ? (double)t.nSttsDuration / t.nTimescale : 0.0;
 		if ( t.nTimescale && t.bStts )
 			sHead += ", " + Fixed( fDuration, 3 ) + " s";
+		if ( t.fccHandler == FCC('vide') && t.nTimescale && t.bStts && t.nSttsDuration > 0 && t.nSttsSamples > 1 ) { // frame rate from 'stts': constant delta or average
+			const bool bConst = t.vStts.size() == 1 || (t.vStts.size() == 2 && t.vStts[1].first == 1); // the last sample may have its own duration
+			if ( bConst && t.vStts[0].second > 0 )
+				sHead += ", " + codec::FormatFrameRate( t.nTimescale, t.vStts[0].second ) + " fps";
+			else
+				sHead += ", " + codec::FormatFrameRate( (double)t.nSttsSamples * (double)t.nTimescale / (double)t.nSttsDuration ) + " fps (average)";
+		}
 		const int h = OSNodeCreateValue( htiChecks, sHead );
 		DWORD nProblems = 0;
 		if ( t.bCapped )

@@ -170,6 +170,7 @@ public:
 	bool HasHeader() const { return m_info.bHeader; }
 	void SetPos( QWORD nPos ) { m_nPos = nPos; m_bPos = true; } // file offset of the next sample (positions in the summary)
 	void SetUnit( const char* s ) { m_sUnit = s; }            // "sample", "PES payload", "chunk"
+	void SetShowFormat() { m_bShowFormat = true; }                // the summary names the format (containers without own audio header: MPEG-TS Opus)
 private:
 	void CountFrame( const AudioFrameHeader& h, QWORD nSize );
 	void NoteFirst( const AudioFrameHeader& h, const BYTE* p, size_t n );
@@ -186,6 +187,7 @@ private:
 	bool m_bPos = false;
 	const char* m_sUnit = "sample";
 	bool m_bFirst = true;
+	bool m_bShowFormat = false;
 	DWORD m_nRefParams = 0, m_nRefMode = 0;
 	// Stream() state
 	std::vector<BYTE> m_vBuf;

@@ -2,6 +2,7 @@
 
 #include "Parser.h"
 #include "CodecVideo.h"
+#include "CodecAudio.h"
 #include <memory>
 
 class COGGParser : public CParser
@@ -33,6 +34,8 @@ protected:
 		std::vector<BYTE> vPacket;
 		QWORD nPacketSize = 0;
 		std::shared_ptr<codec::CVideoStream> pVideo; // VP8: frame analysis of the data packets (CodecVideo.h)
+		std::shared_ptr<codec::CAudioStream> pAudio; // Vorbis, Opus, FLAC: analysis of the audio packets (CodecAudio.h)
+		QWORD nTheoraFrames = 0, nTheoraKey = 0, nTheoraRepeat = 0, nTheoraHeaderLike = 0; // Theora data packets: frames, intra frames, empty packets (repeated frame), packets with the header bit
 		bool bPending = false;
 		bool bSkipPartial = false; // continued data without a start, skip until the next packet starts
 		bool bCapped = false;

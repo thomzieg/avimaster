@@ -467,6 +467,8 @@ AudioFrameHeader CAudioStream::Frame( std::span<const BYTE> data, CCodecOutput* 
 		}
 		first.nSamples = OpusPacketSamples( p, n );
 		first.nSampleRate = 48000;
+		if ( !first.nChannels && n > 0 )
+			first.nChannels = (p[0] & 0x04) ? 2 : 1; // TOC stereo flag (without OpusHead/dOps: MPEG-TS)
 		if ( first.nSamples == 0 && n > 0 ) {
 			++s.nNoSync;
 			Note( s.vNoSyncPos, nPos );
@@ -670,6 +672,8 @@ void CAudioStream::Summary( CCodecOutput& out ) const
 	const CAudioStats& s = m_st;
 	if ( s.nSamples == 0 )
 		return;
+	if ( m_info.bHeader && (m_bStream || m_bShowFormat) ) // byte streams (MPEG-PS/TS, raw files): the parameters of the first frame
+		out.Value( 2, "Format: " + m_info.Short() );
 	std::string t = "Frames: " + AudioNum( s.nFrames );
 	if ( s.nExtFrames )
 		t += ", extension frames " + AudioNum( s.nExtFrames );

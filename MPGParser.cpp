@@ -105,7 +105,7 @@ void CMPGParser::Parse(const std::string& sIFilename)
 		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING);
 		OSStatsInit(GetReadFileSize());
 		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")" << std::ends; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
+		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
 																															// TODO filetime ausgeben...
 		hti = OSNodeCreate(hti, s.str());
 		/*bool b =*/ ReadFile(hti);
@@ -118,7 +118,12 @@ bool CMPGParser::ReadFile(int hti)
 {
 	m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_UNKNOWN;
 	std::string s;
-	if (ReadChunk(hti, GetReadFileSize()))
+	bool bOK = ReadChunk(hti, GetReadFileSize());
+	if (m_eMPEG_TYPE == CMPGParser::MPEG_TYPE::MT_UNKNOWN && ESVideoAnalysis(hti)) {
+		m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_ESV;
+		bOK = true;
+	}
+	if (bOK)
 		s = "This is a MPEG file of type: ";
 	else
 		s = "This might not be a valid MPEG file of type: ";
@@ -2856,6 +2861,52 @@ void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n )
 //////////////////////////////////////////////////////////////////////////////
 // TS PES reassembly and summary
 
+// Opus in MPEG-2 TS: every access unit starts with an opus_control_header (11 bit prefix 0x3FF, start/end trim and
+// extension flags, au_size as a sequence of bytes 0xFF + last byte, optional trims and extension); the Opus packets go
+// to the codec module, an incomplete access unit waits for the next PES payload
+void CMPGParser::TSOpusAccessUnits( TSPID& t )
+{
+	std::vector<BYTE>& v = t.vOpus;
+	size_t i = 0;
+	while ( i + 2 <= v.size() ) {
+		if ( (MPGBE16( v.data() + i ) & 0xFFE0) != 0x7FE0 ) {
+			++i;
+			++t.nOpusSkipped;
+			continue;
+		}
+		const BYTE f = v[i + 1];
+		size_t k = i + 2;
+		size_t nSize = 0;
+		bool bMore = false;
+		for ( ;; ) {
+			if ( k >= v.size() ) {
+				bMore = true;
+				break;
+			}
+			const BYTE b = v[k++];
+			nSize += b;
+			if ( b != 0xFF )
+				break;
+		}
+		if ( bMore )
+			break;
+		if ( f & 0x10 ) // start_trim_flag
+			k += 2;
+		if ( f & 0x08 ) // end_trim_flag
+			k += 2;
+		if ( f & 0x04 ) { // control_extension_flag
+			if ( k >= v.size() )
+				break;
+			k += 1 + v[k];
+		}
+		if ( k + nSize > v.size() )
+			break;
+		t.pAudio->Frame( std::span<const BYTE>( v.data() + k, nSize ) );
+		i = k + nSize;
+	}
+	v.erase( v.begin(), v.begin() + (ptrdiff_t)i );
+}
+
 void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError, bool bTrace )
 {
 	if ( bPUSI ) {
@@ -2874,6 +2925,15 @@ void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 		++t.nPESStarts;
 		t.nPESLength = MPGBE16( p + 4 );
 		t.vPES.clear();
+		// stream_type 0x82 outside of Blu-ray means SCTE-27 subtitles, which are carried in sections, not in PES packets;
+		// ffmpeg writes DTS with stream_type 0x82 without the HDMV registration: detected from the payload
+		if ( t.eCodec == ECODEC::EC_SCTE27 && t.nPESStarts == 1 && n >= 9 && MPGHasPESExtension( p[3] ) && 9u + p[8] < n
+			&& codec::DtsSyncKind( p + 9 + p[8], n - 9 - p[8] ) >= 0 ) {
+			t.eCodec = ECODEC::EC_DTS;
+			const size_t nType = t.sLabel.find( " (stream_type" );
+			t.sLabel = MPGCodecName( t.eCodec ) + (nType != std::string::npos ? t.sLabel.substr( nType ) : std::string());
+			OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_INFO, "PID " + MPGHex( pid, 4 ) + ": stream_type 0x82 without Blu-ray registration carries PES packets with DTS frames, handled as DTS audio" );
+		}
 		if ( bTrace && htipl ) {
 			MPGPESHeader h;
 			MPGParsePESHeader( p, n, h );
@@ -2908,6 +2968,21 @@ void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 				t.pVideo = (eVideo == codec::EVideo::Vc1Adv ? codec::CreateVc1Stream( true, m_bTSBluRay ) : codec::CreateVideoStream( eVideo ));
 			if ( t.pVideo )
 				t.pVideo->Stream( std::span<const BYTE>( p + nSkip, n - nSkip ) );
+		}
+	} else if ( t.eCodec == ECODEC::EC_OPUS ) { // Opus: access units with opus_control_header, every Opus packet through the codec module
+		DWORD nSkip = 0;
+		if ( bPUSI ) {
+			t.bH26xSkip = n < 9 || (p[6] & 0x30) != 0 || 9u + p[8] > n || !MPGHasPESExtension( p[3] );
+			nSkip = t.bH26xSkip ? n : 9u + p[8];
+		}
+		if ( !t.bH26xSkip && !t.bPESBroken && n > nSkip ) {
+			if ( !t.pAudio ) {
+				t.pAudio = codec::CreateAudioStream( codec::EAudio::Opus );
+				t.pAudio->SetUnit( "access unit" );
+				t.pAudio->SetShowFormat();
+			}
+			t.vOpus.insert( t.vOpus.end(), p + nSkip, p + n );
+			TSOpusAccessUnits( t );
 		}
 	} else if ( const codec::EAudio eAudio = MPGAudioOf( t.eCodec == ECODEC::EC_PRIVATE || t.eCodec == ECODEC::EC_UNKNOWN ? t.es.eDetected : t.eCodec ); eAudio != codec::EAudio::Unknown ) { // sync word based audio: the whole stream through the codec module
 		DWORD nSkip = 0;
@@ -3074,6 +3149,10 @@ void CMPGParser::TSSummary( int hti )
 			codec::CCodecOutput out;
 			t.pAudio->Summary( out );
 			EmitCodecOutput( hc, out );
+			if ( t.nOpusSkipped )
+				OSNodeCreateAlert( hc, CIOService::EPRIORITY::EP_WARNING, ToString( t.nOpusSkipped ) + " bytes skipped while searching the opus_control_header!" );
+			if ( !t.vOpus.empty() )
+				OSNodeCreateAlert( hc, CIOService::EPRIORITY::EP_INFO, "The last access unit is incomplete (" + ToString( t.vOpus.size() ) + " bytes)." );
 		}
 		if ( t.nCCErrors > 0 )
 			OSNodeCreateAlert( hp, CIOService::EPRIORITY::EP_WARNING, "Continuity counter errors: " + ToString( t.nCCErrors ) + MPGPositions( t.vCCErrPos, t.nCCErrors ) );
@@ -3224,7 +3303,6 @@ static std::string MPGPSStreamName( WORD nKey )
 void CMPGParser::PSReset()
 {
 	m_mPSStream.clear();
-	m_nPSVideoFrom = 0;
 	memset( m_anPSMStreamType, 0, sizeof( m_anPSMStreamType ) );
 	m_bPSM = m_bPSHaveSCR = m_bPSRateBound = m_bPSFastStop = false;
 	m_nPSMVersion = 0;
@@ -3375,8 +3453,7 @@ void CMPGParser::PSVideoPES( BLOCK& b, BYTE code, QWORD nPos, DWORD nLen, DWORD 
 		if ( e == ECODEC::EC_UNKNOWN && !m_bPSM )
 			e = ECODEC::EC_MPEG2V;
 		s.pVideo = codec::CreateVideoStream( MPGVideoOf( e ) );
-		if ( m_nPSVideoFrom == 0 )
-			m_nPSVideoFrom = nPos;
+		s.nCodecFrom = nPos;
 	}
 	if ( s.pVideo )
 		s.pVideo->Stream( std::span<const BYTE>( pl, nl ) );
@@ -3410,8 +3487,10 @@ void CMPGParser::PSAudioPES( BLOCK& b, BYTE code, WORD nKey, QWORD nPos, DWORD n
 	if ( !p )
 		return;
 	PSSTREAM& s = m_mPSStream[nKey];
-	if ( !s.pAudio )
+	if ( !s.pAudio ) {
 		s.pAudio = codec::CreateAudioStream( e );
+		s.nCodecFrom = nPos;
+	}
 	s.pAudio->Stream( std::span<const BYTE>( p + nHeaderSize + nSkip, 6 + nLen - nHeaderSize - nSkip ) );
 }
 
@@ -3504,7 +3583,7 @@ bool CMPGParser::PSQuietScan( int hti, QWORD nPos )
 	BLOCK b;
 	b.v.resize( 512 * 1024 );
 	const int hq = OSNodeCreateValue( hti, 3, "Quiet analysis of the rest of the file from " + ToString( nPos ) );
-	// the video PES packets in front of nPos (traced part) for the whole stream video analysis (PSVideoPES), packs and PES packets only
+	// the video and audio PES packets in front of nPos (traced part) for the whole stream analysis (PSVideoPES, PSAudioPES), packs and PES packets only
 	for ( QWORD q = 0; q + 6 <= nPos; ) {
 		const BYTE* p = BlockGet( b, q, (DWORD)std::min<QWORD>( 64, nFileSize - q ) );
 		if ( !p )
@@ -3529,11 +3608,18 @@ bool CMPGParser::PSQuietScan( int hti, QWORD nPos )
 				q = BlockFindStartCode( b, q + 6, 0xBA );
 				continue;
 			}
-			if ( p[3] >= 0xE0 && p[3] <= 0xEF && q + 6 + nLen <= nPos ) {
+			const BYTE code = p[3];
+			const bool bVideo = code >= 0xE0 && code <= 0xEF;
+			const bool bAudio = (code >= 0xC0 && code <= 0xDF) || code == PRIVATE_STREAM_1;
+			if ( (bVideo || bAudio) && q + 6 + nLen <= nPos ) {
 				MPGPESHeader h;
 				MPGParsePESHeader( p, nAvail, h );
-				if ( h.nScrambling == 0 )
-					PSVideoPES( b, p[3], q, nLen, h.nHeaderSize );
+				if ( h.nScrambling == 0 ) {
+					if ( bVideo )
+						PSVideoPES( b, code, q, nLen, h.nHeaderSize );
+					else if ( code != PRIVATE_STREAM_1 || h.nHeaderSize < nAvail )
+						PSAudioPES( b, code, code == PRIVATE_STREAM_1 ? MPGPSKey( code, p + h.nHeaderSize, nAvail - h.nHeaderSize ) : WORD( code ), q, nLen, h.nHeaderSize );
+				}
 			}
 			q += 6 + nLen;
 		}
@@ -3671,7 +3757,7 @@ void CMPGParser::PSSummary( int hti )
 			continue;
 		if ( s.pVideo ) {
 			s.pVideo->StreamEnd();
-			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::VideoName( s.pVideo->Codec() ) ) + " analysis (from " + ToString( m_nPSVideoFrom ) + "): " + s.pVideo->SummaryLine() );
+			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::VideoName( s.pVideo->Codec() ) ) + " analysis (from " + ToString( s.nCodecFrom ) + "): " + s.pVideo->SummaryLine() );
 			codec::CCodecOutput out;
 			s.pVideo->Summary( out );
 			EmitCodecOutput( hc, out );
@@ -3679,7 +3765,7 @@ void CMPGParser::PSSummary( int hti )
 		if ( s.pAudio )
 			s.pAudio->StreamEnd();
 		if ( s.pAudio && (s.pAudio->Frames() > 0 || s.nPackets > 1) ) { // no summary for a stream with a single packet and no frame
-			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::AudioName( s.pAudio->Codec() ) ) + " analysis (from " + ToString( m_nPSVideoFrom ) + "): " + s.pAudio->SummaryLine() );
+			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::AudioName( s.pAudio->Codec() ) ) + " analysis (from " + ToString( s.nCodecFrom ) + "): " + s.pAudio->SummaryLine() );
 			codec::CCodecOutput out;
 			s.pAudio->Summary( out );
 			EmitCodecOutput( hc, out );
@@ -6306,6 +6392,8 @@ bool CMPGParser::CMPGESAudioParser::ParseAudioFrame( int hti, BYTE /*nStreamId*/
 		|| MPGRawSyncAudio( buffer ) != codec::EAudio::Unknown // AC-3/E-AC-3, DTS, TrueHD/MLP elementary stream
 		|| fcc[0] == 0xba010000 
 		|| fcc[0] == 0xb3010000 
+		|| fcc[0] == 0xb0010000 // MPEG-4 Visual elementary stream (VOS)
+		|| fcc[0] == 0x0f010000 // VC-1 advanced profile elementary stream (sequence header)
 		|| fcc[0] == 0x01334449
 		|| fcc[0] == 0x02334449
 		|| fcc[0] == 0x03334449
@@ -6436,4 +6524,55 @@ void CMPGParser::ParserFactory::Statistics( int hti ) const
 				m_pParser->OSNodeCreateValue( htitmp, 1, "GOP:" + m_vESParser[i]->m_sGOP );
 		}
 	}
+}
+// raw video elementary stream without PS/PES packets (.m2v, .m1v, .m4v, .vc1): the file has to start with a sequence header
+// (MPEG-1/2 0xB3, MPEG-4 Visual VOS 0xB0 or VOL 0x20..0x2F, VC-1 advanced profile 0x0F); the whole stream goes through the codec module
+bool CMPGParser::ESVideoAnalysis(int hti)
+{
+	BYTE h[4096];
+	const DWORD nHead = (DWORD)std::min<QWORD>(sizeof(h), GetReadFileSize());
+	if (nHead < 8 || !SetReadPos(0) || !ReadBytes(h, nHead, 0, false))
+		return false;
+	DWORD o = 0;
+	while (o < 8 && o + 4 < nHead && h[o] == 0)
+		++o;
+	if (o < 2 || h[o] != 1 || o + 1 >= nHead)
+		return false;
+	const BYTE c = h[o + 1];
+	codec::EVideo e = codec::EVideo::Unknown;
+	if (c == 0xB3) {
+		e = codec::EVideo::Mpeg1;
+		for (DWORD i = o; i + 4 <= nHead; ++i)
+			if (h[i] == 0 && h[i + 1] == 0 && h[i + 2] == 1 && h[i + 3] == 0xB5) {
+				e = codec::EVideo::Mpeg2;
+				break;
+			}
+	} else if (c == 0xB0 || (c >= 0x20 && c <= 0x2F) || (c <= 0x1F && o + 5 < nHead && h[o + 2] == 0 && h[o + 3] == 0 && h[o + 4] == 1 && h[o + 5] >= 0x20 && h[o + 5] <= 0x2F))
+		e = codec::EVideo::Mpeg4;
+	else if (c == 0x0F)
+		e = codec::EVideo::Vc1Adv;
+	else
+		return false;
+	const std::unique_ptr<codec::CVideoStream> pVideo = codec::CreateVideoStream(e);
+	if (!pVideo)
+		return false;
+	const QWORD nTotal = (Settings.nFastmodeCount > 0 ? std::min<QWORD>(GetReadFileSize(), 64 * 1024 * 1024) : GetReadFileSize());
+	std::vector<BYTE> vBlock(1024 * 1024);
+	for (QWORD nDone = 0; nDone < nTotal; ) {
+		const DWORD nRead = (DWORD)std::min<QWORD>(vBlock.size(), nTotal - nDone);
+		if (!SetReadPos(nDone) || !ReadBytes(vBlock.data(), nRead, 0, false))
+			break;
+		pVideo->Stream(std::span<const BYTE>(vBlock.data(), nRead));
+		nDone += nRead;
+	}
+	pVideo->StreamEnd();
+	if (pVideo->Pictures() == 0 && !pVideo->HasHeader())
+		return false;
+	const int hc = OSNodeCreateValue(hti, 1, std::string(codec::VideoName(e)) + " analysis: " + pVideo->SummaryLine());
+	codec::CCodecOutput out;
+	pVideo->Summary(out);
+	EmitCodecOutput(hc, out);
+	if (nTotal < GetReadFileSize())
+		OSNodeCreateValue(hc, 2, "Fast mode: only the first " + ToString(nTotal) + " of " + ToString(GetReadFileSize()) + " bytes analysed");
+	return true;
 }

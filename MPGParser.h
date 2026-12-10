@@ -19,6 +19,7 @@ public:
 	void Parse( const std::string& sIFilename );
 	virtual bool ReadFile(int hti) override;
 	virtual bool ReadChunk(int hti, QWORD nChunkSize) override;
+	bool ESVideoAnalysis(int hti); // raw MPEG-1/2 video, MPEG-4 Visual or VC-1 elementary stream: whole stream through the codec module
 	static bool Probe( BYTE buffer[12] );
 	bool ParseMuxFrame( int hti, DWORD& nSize );
 
@@ -169,9 +170,10 @@ protected:
 		std::shared_ptr<codec::CH26xStream> pH26x; bool bH26xSkip = false; // H.264/HEVC/VVC: whole stream analysis
 		std::shared_ptr<codec::CVideoStream> pVideo; // MPEG-1/2 video, MPEG-4 Visual, VC-1: whole stream analysis (CodecVideo.h)
 		std::shared_ptr<codec::CAudioStream> pAudio; // sync word based audio: whole stream analysis (CodecAudio.h)
+		std::vector<BYTE> vOpus; QWORD nOpusSkipped = 0; // Opus: access units behind an opus_control_header (Opus in MPEG-2 TS mapping), bytes skipped while searching it
 	};
 	struct TSTABLE { bool bHave = false, bWarnedChange = false; BYTE nVersion = 0; DWORD nCRC = 0; QWORD nSeen = 0, nShown = 0, nCRCErrors = 0; };
-	struct PSSTREAM { QWORD nPackets = 0, nBytes = 0; ESSTATE es; MPGTIMELINE tl; std::shared_ptr<codec::CVideoStream> pVideo; bool bVideoInit = false; std::shared_ptr<codec::CAudioStream> pAudio; }; // pVideo/pAudio: whole stream analysis (CodecVideo.h, CodecAudio.h)
+	struct PSSTREAM { QWORD nPackets = 0, nBytes = 0; ESSTATE es; MPGTIMELINE tl; std::shared_ptr<codec::CVideoStream> pVideo; bool bVideoInit = false; std::shared_ptr<codec::CAudioStream> pAudio; QWORD nCodecFrom = 0; }; // pVideo/pAudio: whole stream analysis (CodecVideo.h, CodecAudio.h), nCodecFrom: file position of its first PES packet
 	struct BLOCK { std::vector<BYTE> v; QWORD nPos = 0; DWORD nLen = 0; };
 
 	// Transport Stream state
@@ -184,7 +186,6 @@ protected:
 	std::map<QWORD, TSTABLE> m_mTSTable;
 	// Program Stream state
 	std::map<WORD, PSSTREAM> m_mPSStream; // stream_id, private stream 1: 0xBD00 | substream_id
-	QWORD m_nPSVideoFrom = 0; // file position of the first PES packet of the whole stream video analysis (quiet analysis)
 	BYTE m_anPSMStreamType[256] = {};
 	bool m_bPSM = false, m_bPSHaveSCR = false, m_bPSRateBound = false, m_bPSFastStop = false;
 	BYTE m_nPSMVersion = 0;
@@ -215,6 +216,7 @@ protected:
 	void TSTOT( int hti, const BYTE* p, DWORD n );
 	void TSSCTE35( int hti, const BYTE* p, DWORD n );
 	void Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESDESC* pInfo, BYTE nStreamType );
+	void TSOpusAccessUnits( TSPID& t );
 	void TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPUSI, QWORD nPos, int htipl, bool bCCError, bool bTrace );
 	void TSDecodePES( TSPID& t, WORD pid );
 	void TSFinishPES( TSPID& t, WORD pid, bool bEOF );

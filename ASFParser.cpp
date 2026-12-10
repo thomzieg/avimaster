@@ -845,7 +845,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 			return false;
 	}
 
-	if ( nLengthCalc > 0 && !m_VideoStreams.empty() ) // video frame analysis of all data packets
+	if ( nLengthCalc > 0 ) // frame analysis of all data packets (video streams), media objects of the other streams
 		AnalyzeVideoPackets( htiorg, nFilePos + 26, std::min<QWORD>( nFilePos + nSize, GetReadFileSize() ), nLengthCalc );
 	const QWORD nRead = GetReadPos() - nFilePos;
 	if ( nRead > nSize ) { // continue with the next object at the declared end of the Data Object
@@ -2352,9 +2352,14 @@ void CASFParser::AnalyzeVideoPackets( int hti, QWORD nStart, QWORD nEnd, DWORD n
 		vs.p->Summary( out );
 		EmitCodecOutput( hc, out );
 		OSNodeCreateValue( hc, 2, "Media objects: " + ToString( vs.nObjects ) + " reassembled from " + ToString( vs.nPayloads ) + " payloads (" + ToString( nPackets ) + " data packets parsed)" );
+		if ( vs.bPT && vs.nPTObjects > 1 && vs.nMaxPT > vs.nMinPT )
+			OSNodeCreateValue( hc, 1, "Frame rate from the presentation times: " + codec::FormatFrameRate( (double)(vs.nPTObjects - 1) * 1000.0 / (vs.nMaxPT - vs.nMinPT) ) + " fps (average)" );
 		if ( vs.nGaps > 0 )
 			OSNodeCreateAlert( hc, CIOService::EPRIORITY::EP_WARNING, ToString( vs.nGaps ) + " media object(s) with missing payloads (offset gaps or size mismatch)!" );
 	}
+	for ( const auto& [nStream, os] : m_OtherStreams )
+		if ( os.nObjects )
+			OSNodeCreateValue( hti, 1, "Stream " + ToString( nStream ) + ": " + ToString( os.nObjects ) + " media objects in " + ToString( os.nPayloads ) + " payloads" );
 	if ( nBad > 0 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Video frame analysis: " + ToString( nBad ) + " of " + ToString( nPackets ) + " data packets could not be parsed!" );
 }
@@ -2416,11 +2421,20 @@ bool CASFParser::AnalyzeVideoPacket( int hti, const BYTE* b, DWORD n )
 			return false;
 		QWORD nObjectSize = 0;
 		const bool bCompressed = (nRdl == 1);
-		if ( bCompressed )
-			++i; // presentation time delta
-		else {
-			if ( nRdl >= 8 && i + 4 <= nEnd )
+		bool bPT = false;
+		DWORD nPT = 0, nPTDelta = 0;
+		if ( bCompressed ) { // OffsetIntoMediaObject is the presentation time, followed by the presentation time delta
+			if ( i >= nEnd )
+				return false;
+			bPT = true;
+			nPT = nOffset;
+			nPTDelta = b[i++];
+		} else {
+			if ( nRdl >= 8 && i + 8 <= nEnd ) {
 				nObjectSize = GetLE32( b + i );
+				nPT = GetLE32( b + i + 4 );
+				bPT = true;
+			}
 			if ( nRdl > nEnd - std::min( nEnd, i ) )
 				return false;
 			i += nRdl;
@@ -2444,14 +2458,25 @@ bool CASFParser::AnalyzeVideoPacket( int hti, const BYTE* b, DWORD n )
 					j += l;
 				}
 			} else
-				FeedVideoPayload( hti, nStream, nObject, nOffset, nObjectSize, bKey, b + i, nLen );
+				FeedVideoPayload( hti, nStream, nObject, nOffset, nObjectSize, bKey, b + i, nLen, bPT, nPT );
+		} else if ( it == m_VideoStreams.end() ) { // other streams (audio): count media objects
+			OTHERSTREAM& os = m_OtherStreams[nStream];
+			++os.nPayloads;
+			if ( bCompressed ) {
+				for ( DWORD j = i; j < i + nLen; j += 1u + b[j] )
+					++os.nObjects;
+			} else if ( !os.bHave || nObject != os.nObject || nOffset == 0 ) {
+				++os.nObjects;
+				os.bHave = true;
+				os.nObject = nObject;
+			}
 		}
 		i += nLen;
 	}
 	return true;
 }
 
-void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n )
+void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT, DWORD nPT )
 {
 	VIDEOSTREAM& vs = m_VideoStreams[nStream];
 	++vs.nPayloads;
@@ -2468,6 +2493,12 @@ void CASFParser::FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD n
 		vs.vTail.clear();
 		vs.nHeadMax = (vs.nRead >= m_nVideoReadBudget ? 4096 : vs.nSize <= codec::VIDEO_FRAME_FULL ? codec::VIDEO_FRAME_FULL : codec::VIDEO_FRAME_HEAD);
 		vs.nTailStart = (vs.nRead < m_nVideoReadBudget && vs.nSize > vs.nHeadMax ? std::max<QWORD>( vs.nHeadMax, vs.nSize - codec::VIDEO_FRAME_TAIL ) : vs.nSize);
+		if ( bPT ) {
+			vs.nMinPT = (vs.bPT ? std::min( vs.nMinPT, nPT ) : nPT);
+			vs.nMaxPT = (vs.bPT ? std::max( vs.nMaxPT, nPT ) : nPT);
+			vs.bPT = true;
+			++vs.nPTObjects;
+		}
 	}
 	if ( nOffset != vs.nGot )
 		vs.bGap = true;

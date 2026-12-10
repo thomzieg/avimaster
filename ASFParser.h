@@ -97,13 +97,16 @@ protected:
 		QWORD nSize = 0, nGot = 0, nHeadMax = 0, nTailStart = 0;
 		std::vector<BYTE> vHead, vTail;
 		QWORD nRead = 0, nObjects = 0, nGaps = 0, nPayloads = 0;
+		bool bPT = false; DWORD nMinPT = 0, nMaxPT = 0; QWORD nPTObjects = 0; // presentation times (ms) of the media objects: frame rate
 		int htiTrace = 0;
 	};
 	mutable std::map<WORD, VIDEOSTREAM> m_VideoStreams; // by stream number, filled by DumpVideoCodecPrivate()
+	struct OTHERSTREAM { DWORD nObject = 0; bool bHave = false; QWORD nObjects = 0, nPayloads = 0; };
+	std::map<WORD, OTHERSTREAM> m_OtherStreams; // streams without frame analysis (audio): media objects and payloads, counted by AnalyzeVideoPackets
 	static constexpr QWORD m_nVideoReadBudget = 256 * 1024 * 1024; // media objects are reassembled completely (head and tail above codec::VIDEO_FRAME_FULL) until this many bytes per stream were analysed, then only their beginning
 	void AnalyzeVideoPackets( int hti, QWORD nStart, QWORD nEnd, DWORD nPacketSize );
 	bool AnalyzeVideoPacket( int hti, const BYTE* b, DWORD n );
-	void FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n );
+	void FeedVideoPayload( int hti, WORD nStream, DWORD nObject, DWORD nOffset, QWORD nObjectSize, bool bKey, const BYTE* p, DWORD n, bool bPT = false, DWORD nPT = 0 );
 	void FinishVideoObject( int hti, WORD nStream, VIDEOSTREAM& vs );
 	void DumpWMPicture( const BYTE* p, DWORD nSize, int hti ) const;
 	void DumpAttributeValueExtras( const std::string& sName, DWORD nType, const BYTE* p, DWORD nSize, int hti ) const;

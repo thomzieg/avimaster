@@ -33,6 +33,29 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.1.0
+
+2.1.0 compares AVIMaster with ffprobe on a corpus of real encoder output and closes the gaps that showed up.
+
+**Fixes**
+- MPEG-PS: the audio analysis no longer loses the frames in front of the first video PES packet.
+- AVI: no false length warnings from `AvgBytesPerSec`/`BitsPerSample` for VBR and compressed audio;
+  a missing `DVINFO` in DV type 2 files is reported as information, not as an error.
+- No more NUL bytes in the redirected output.
+- WAV: MP3 with a VBR style `fmt ` (BlockAlign 1152) is no longer called "presumably VBR" when the stream
+  is CBR; the payload analysis decides.
+
+**More analysis**
+- MPEG-TS: DTS with stream_type 0x82 without Blu-ray registration is detected from the payload; Opus in TS.
+- Ogg: whole-stream analysis of Vorbis, Opus and FLAC, Theora frame counts (intra/inter).
+- MP4/MOV: frame rate of video tracks, Avid boxes (`ACLR`, `APRG`, `ARES`, `AVdh`).
+- WAV: whole-stream analysis of MPEG audio, AC-3 and DTS in the `data` chunk.
+- ASF: video frame rate from the presentation times, media object counts of the audio streams.
+- MXF: frame counts of frame-wrapped picture essence.
+- Raw MPEG-1/2 video, MPEG-4 Part 2 and VC-1 elementary streams: whole-stream analysis.
+- Byte-stream audio summaries (PS/TS/raw) show the format line.
+- `tests\make-ffprobe-corpus.ps1` and `tests\compare-ffprobe.ps1` build the corpus and run the comparison.
+
 ## What's new in 2.0.0
 
 2.0.0 is a large rework of the 2004-2022 code base. Every parser was brought up to date, several formats
@@ -179,6 +202,16 @@ AVIMasterCL.exe -v3 build\testfiles\fragmented.mp4 > fragmented.txt
 The files are written to `build\testfiles`; compare the dumps before and after a change. For real-world
 files the FFmpeg FATE suite (https://fate-suite.ffmpeg.org) and the codec conformance bitstreams are a
 good source.
+
+`make-ffprobe-corpus.ps1` encodes about 90 short files with a local ffmpeg build (all containers and codecs
+ffmpeg can write) into `build\cmp\corpus`; `compare-ffprobe.ps1` runs AVIMaster and ffprobe on them and
+lists the values ffprobe reports that AVIMaster does not (frame rate, frame counts, sample rate,
+channels), plus every AVIMaster warning, in `build\cmp\compare-report.txt`:
+
+```
+powershell -ExecutionPolicy Bypass -File tests\make-ffprobe-corpus.ps1 -FFmpegDir <ffmpeg\bin>
+powershell -ExecutionPolicy Bypass -File tests\compare-ffprobe.ps1 -Exe Release64\AVIMasterCL.exe -FFmpegDir <ffmpeg\bin>
+```
 
 ## Source overview
 

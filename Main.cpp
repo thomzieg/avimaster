@@ -59,7 +59,7 @@ void Usage( std::ostream& o, bool bAll )
 #endif
 	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
 	o << " -h      Show extended help\n";
-	o << std::ends;
+	o << std::flush;
 	exit( 1 );
 }
 
@@ -71,7 +71,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.0.0";
+std::string sProgramTitle = "AVIMaster 2.1.0";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.

@@ -1875,9 +1875,6 @@ int htitmp;
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( wf->nBlockAlign == 0 )
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Illegal BlockAlign detected." );
-	if ( wf->wFormatTag == WAVE_FORMAT_MPEGLAYER3 && wf->nBlockAlign >= 960 ) {
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "Presumably variable Bitrate MP3." );
-	}
 	if ( (wf->wFormatTag == WAVE_FORMAT_PCM || wf->wFormatTag == WAVE_FORMAT_EXTENSIBLE) && wf->nBlockAlign != wf->nChannels * wf->wBitsPerSample / 8 ) // nBlockAlign must be equal to the product of nChannels and wBitsPerSample (aufgerundet auf volle 8/16/24... bits) divided by 8 (bits per byte). 
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "PCM BlockAlign should be Channels * BitsPerSample / 8!" );
 	else if ( wf->wBitsPerSample > 0 && wf->nChannels > 0 && wf->nBlockAlign % (wf->nChannels * ((wf->wBitsPerSample + 7) / 8)) != 0 ) // entschärft, ein Vielfachses davon reicht
@@ -3275,9 +3272,11 @@ void CRIFFSpecParser::AnalyzeCompressed( int hti, QWORD nPos, QWORD nSize, WORD 
 	RSPAudioFrame f;
 	DWORD nOffset = (DWORD)-1;
 	std::string sCodec;
+	codec::EAudio eAudio = codec::EAudio::Unknown; // codec for the whole stream analysis (not for byte-swapped or 14 bit data)
 	if ( nTag == WAVE_FORMAT_MPEG || nTag == WAVE_FORMAT_MPEGLAYER3 ) {
 		sCodec = "MPEG audio";
 		nOffset = RSPFindMPA( p, n, f );
+		eAudio = codec::EAudio::Mpa;
 		if ( nOffset != (DWORD)-1 ) {
 			if ( nTag == WAVE_FORMAT_MPEGLAYER3 && f.nLayer != 3 )
 				IssueAdd( "MPEG audio layer differs from FormatTag 0x0055 (MPEG Layer 3)", RSP_WARN, "Frame header Layer " + ToString( f.nLayer ) );
@@ -3289,9 +3288,10 @@ void CRIFFSpecParser::AnalyzeCompressed( int hti, QWORD nPos, QWORD nSize, WORD 
 	} else if ( nTag == WAVE_FORMAT_AC3 ) {
 		sCodec = "AC-3";
 		for ( DWORD i = 0; i + 8 <= n && nOffset == (DWORD)-1; ++i ) {
-			if ( p[i] == 0x0B && p[i + 1] == 0x77 && RSPDecodeAC3( p + i, n - i, f ) )
+			if ( p[i] == 0x0B && p[i + 1] == 0x77 && RSPDecodeAC3( p + i, n - i, f ) ) {
 				nOffset = i;
-			else if ( p[i] == 0x77 && p[i + 1] == 0x0B && (i & 1) == 0 ) {
+				eAudio = codec::EAudio::Ac3;
+			} else if ( p[i] == 0x77 && p[i + 1] == 0x0B && (i & 1) == 0 ) {
 				std::vector<BYTE> sw;
 				for ( DWORD k = i; k + 1 < n && sw.size() < 64; k += 2 ) {
 					sw.push_back( p[k + 1] );
@@ -3313,7 +3313,9 @@ void CRIFFSpecParser::AnalyzeCompressed( int hti, QWORD nPos, QWORD nSize, WORD 
 			codec::DtsNormalize( p + i, n - i, k, vCore );
 			if ( RSPDecodeDTS( vCore.data(), (DWORD)vCore.size(), f ) ) {
 				nOffset = i;
-				if ( k != 0 )
+				if ( k == 0 )
+					eAudio = codec::EAudio::Dts;
+				else
 					IssueAdd( "DTS stream is not 16-bit big endian", RSP_INFO, codec::DtsSyncKindName( k ) );
 			}
 		}
@@ -3332,6 +3334,32 @@ void CRIFFSpecParser::AnalyzeCompressed( int hti, QWORD nPos, QWORD nSize, WORD 
 	if ( f.nChannels != 0 && m_w.nChannels != f.nChannels )
 		IssueAdd( "Channels in 'fmt ' differ from the first frame header", (nTag == WAVE_FORMAT_MPEG || nTag == WAVE_FORMAT_MPEGLAYER3) ? RSP_WARN : RSP_INFO,
 			"'fmt ' " + ToString( (DWORD)m_w.nChannels ) + ", frame " + ToString( f.nChannels ) );
+	// BlockAlign >= 960 (samples per frame) and AvgBytesPerSec 0: 'fmt ' written for VBR MP3 (e.g. by ffmpeg), the stream decides
+	const bool bVbrHeader = (nTag == WAVE_FORMAT_MPEGLAYER3 && m_w.nBlockAlign >= 960);
+	if ( eAudio == codec::EAudio::Unknown || Settings.nFastmodeCount > 0 ) {
+		if ( bVbrHeader )
+			IssueAdd( "'fmt ' is written for variable bit rate MP3 (BlockAlign " + ToString( (DWORD)m_w.nBlockAlign ) + ")", RSP_INFO, "Stream not analysed" );
+		return;
+	}
+	// the whole 'data' chunk through the codec module: frames, duration, bit rate, CRC, sync losses
+	const std::unique_ptr<codec::CAudioStream> pAudio = codec::CreateAudioStream( eAudio );
+	pAudio->SetUnit( "block" );
+	const QWORD nTotal = std::min<QWORD>( nSize, GetReadFileSize() - nPos );
+	std::vector<BYTE> vBlock( 1024 * 1024 );
+	for ( QWORD nDone = 0; nDone < nTotal; ) {
+		const DWORD nRead = (DWORD)std::min<QWORD>( vBlock.size(), nTotal - nDone );
+		if ( !PeekData( nPos + nDone, vBlock.data(), nRead ) )
+			break;
+		pAudio->Stream( std::span<const BYTE>( vBlock.data(), nRead ) );
+		nDone += nRead;
+	}
+	pAudio->StreamEnd();
+	const int hc = OSNodeCreateValue( htip, std::string( codec::AudioName( eAudio ) ) + " analysis: " + pAudio->SummaryLine() );
+	codec::CCodecOutput out;
+	pAudio->Summary( out );
+	EmitCodecOutput( hc, out );
+	if ( bVbrHeader && pAudio->SummaryLine().find( " CBR" ) != std::string::npos )
+		OSNodeCreateAlert( hc, CIOService::EPRIORITY::EP_INFO, "'fmt ' is written for variable bit rate MP3 (BlockAlign " + ToString( (DWORD)m_w.nBlockAlign ) + ", AvgBytesPerSec " + ToString( m_w.nAvgBytesPerSec ) + "), the stream has a constant bit rate." );
 }
 
 // ---------------------------------------------------------------------------------------------------------------

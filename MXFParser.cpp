@@ -3100,6 +3100,11 @@ void CMXFParser::ShowEssence(int hti)
 			const double f = (double)t.nBytes / (double)t.nCount * 8.0 * tr->nEditNum / tr->nEditDen / 1000000.0;
 			s += ", " + CFLACParser::Fixed(f, 3) + " Mbit/s";
 		}
+		if (tr && tr->nKind == 1 && t.nCount > 0) { // frame-wrapped picture essence: one element per frame
+			const auto bit = m_mBody.find(t.nBodySID);
+			if (bit != m_mBody.end() && bit->second.nElements != bit->second.vSeg.size())
+				s += ", " + ToString(t.nCount) + " frames";
+		}
 		if (!t.sCodec.empty())
 			s += ", " + t.sCodec;
 		const int ht = OSNodeCreateValue(h, 1, s);

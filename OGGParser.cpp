@@ -221,12 +221,19 @@ void COGGParser::Identify(int hti, STREAM& s, const BYTE* p, DWORD n)
 	if (Is("\x01vorbis", 7)) {
 		s.eCodec = ECODEC::VORBIS; s.sCodec = "Vorbis"; s.nHeaders = 3;
 		DecodeVorbisIdent(hti, s, p, n);
+		s.pAudio = codec::CreateAudioStream(codec::EAudio::Vorbis);
+		s.pAudio->Config(std::span<const BYTE>(p, n), nullptr);
 	} else if (Is("OpusHead", 8)) {
 		s.eCodec = ECODEC::OPUS; s.sCodec = "Opus"; s.nHeaders = 2; s.nRate = 48000;
 		DecodeOpusHead(hti, p, n, &s.nPreSkip, &s.nChannels);
+		s.pAudio = codec::CreateAudioStream(codec::EAudio::Opus);
+		s.pAudio->Config(std::span<const BYTE>(p, n), nullptr);
 	} else if (Is("\x7f" "FLAC", 5)) {
 		s.eCodec = ECODEC::FLAC; s.sCodec = "FLAC";
 		DecodeFLACIdent(hti, s, p, n);
+		s.pAudio = codec::CreateAudioStream(codec::EAudio::Flac);
+		if (n > 9)
+			s.pAudio->Config(std::span<const BYTE>(p + 9, n - 9), nullptr); // "fLaC" + STREAMINFO
 	} else if (Is("\x80theora", 7)) {
 		s.eCodec = ECODEC::THEORA; s.sCodec = "Theora"; s.nHeaders = 3;
 		DecodeTheoraIdent(hti, s, p, n);
@@ -365,6 +372,20 @@ void COGGParser::Packet(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nSize,
 			s.pVideo->Frame(std::span<const BYTE>(p, n), -1, nullptr, n < nSize ? nSize : 0);
 		return;
 	}
+	if (nIndex >= s.nHeaders && s.pAudio) { // Vorbis/Opus/FLAC audio packet
+		s.pAudio->Frame(std::span<const BYTE>(p, n), nullptr, n < nSize ? nSize : 0);
+		return;
+	}
+	if (nIndex >= s.nHeaders && s.eCodec == ECODEC::THEORA) { // Theora data packet: an empty packet repeats the previous frame
+		++s.nTheoraFrames;
+		if (nSize == 0)
+			++s.nTheoraRepeat;
+		else if (n > 0 && (p[0] & 0x80))
+			++s.nTheoraHeaderLike;
+		else if (n > 0 && (p[0] & 0x40) == 0)
+			++s.nTheoraKey;
+		return;
+	}
 	if (nIndex >= s.nHeaders || s.nDecoded >= m_nMaxDecodedPackets)
 		return;
 	if (!hti && (size_t)(&s - m_vStreams.data()) >= m_nMaxShownStreams) {
@@ -390,8 +411,11 @@ void COGGParser::Packet(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nSize,
 		if (!s.bBOS)
 			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "Stream started without BOS page, codec detection may be wrong!");
 		Identify(h, s, p, n);
-	} else
+	} else {
 		DecodeHeaderPacket(h, s, p, n, nIndex);
+		if (nIndex >= s.nHeaders && s.pAudio) // FLAC with an unknown number of header packets: this was the first audio frame
+			s.pAudio->Frame(std::span<const BYTE>(p, n));
+	}
 }
 
 // EP_NOPAGE only while searching for the next page (bResync), the capture pattern was found but there is no valid page
@@ -605,9 +629,11 @@ COGGParser::EPAGE COGGParser::ReadPage(int hti, QWORD& nPos, bool bResync)
 			continue;
 		}
 		const bool bVideo = (s.pVideo && s.nPackets >= s.nHeaders && s.pVideo->Samples() < m_nMaxVideoFrames); // VP8 frame, only its beginning is stored
-		const bool bStore = (s.nPackets < s.nHeaders && s.nDecoded < m_nMaxDecodedPackets) || bVideo;
+		const bool bAudio = (s.pAudio && s.nPackets >= s.nHeaders); // audio packet (Opus TOC, FLAC frame header and CRC)
+		const bool bTheora = (s.eCodec == ECODEC::THEORA && s.nPackets >= s.nHeaders); // Theora data packet: the first segment holds the frame type
+		const bool bStore = (s.nPackets < s.nHeaders && s.nDecoded < m_nMaxDecodedPackets) || bVideo || bAudio || bTheora;
 		if (bStore && !s.bCapped) {
-			if (s.vPacket.size() + nLacing <= (bVideo ? codec::VIDEO_FRAME_FULL : m_nMaxPacketStored))
+			if (s.vPacket.size() + nLacing <= (bVideo ? codec::VIDEO_FRAME_FULL : bAudio ? 256 * 1024 : bTheora ? 255 : m_nMaxPacketStored))
 				s.vPacket.insert(s.vPacket.end(), pData + nOff, pData + nOff + nLacing);
 			else
 				s.bCapped = true;
@@ -698,6 +724,20 @@ void COGGParser::Statistics(int hti)
 			codec::CCodecOutput out;
 			s.pVideo->Summary(out);
 			EmitCodecOutput(hc, out);
+		}
+		if (s.pAudio && s.pAudio->Samples() > 0) {
+			const int hc = OSNodeCreateValue(h, 1, std::string(codec::AudioName(s.pAudio->Codec())) + " analysis: " + s.pAudio->SummaryLine());
+			codec::CCodecOutput out;
+			s.pAudio->Summary(out);
+			EmitCodecOutput(hc, out);
+		}
+		if (s.nTheoraFrames) {
+			const int hc = OSNodeCreateValue(h, 1, "Theora frames: " + ToString(s.nTheoraFrames) + " (intra " + ToString(s.nTheoraKey) + ", inter " + ToString(s.nTheoraFrames - s.nTheoraKey - s.nTheoraRepeat - s.nTheoraHeaderLike)
+				+ (s.nTheoraRepeat ? ", repeated (empty packets) " + ToString(s.nTheoraRepeat) : std::string()) + ")");
+			if (s.nTheoraHeaderLike)
+				OSNodeCreateAlert(hc, CIOService::EPRIORITY::EP_WARNING, ToString(s.nTheoraHeaderLike) + " data packets with the header packet bit set!");
+			if (s.nTheoraFrames > 0 && s.nTheoraKey == 0)
+				OSNodeCreateAlert(hc, CIOService::EPRIORITY::EP_WARNING, "No intra frame in the stream!");
 		}
 		if (s.bHaveGranule) {
 			bool bValid = false;

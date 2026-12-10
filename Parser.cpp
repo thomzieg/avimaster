@@ -24,7 +24,7 @@ void CParser::Parse(const std::string& sIFilename )
 		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING);
 		OSStatsInit(GetReadFileSize());
 		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")" << std::ends; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
+		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
 		// TODO filetime ausgeben...
 		hti = OSNodeCreate(hti, s.str());
 		ReadFile(hti);
