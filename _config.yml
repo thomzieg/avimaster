@@ -1,0 +1,15 @@
+# GitHub Pages (Jekyll): README.md is the start page
+plugins:
+  - jekyll-sitemap
+
+# not part of the Pages site
+exclude:
+  - tests
+  - build
+
+defaults:
+  # Search Console verification file: must stay online, but not in the sitemap
+  - scope:
+      path: "googleb7b2ecd07310225c.html"
+    values:
+      sitemap: false
