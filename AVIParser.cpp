@@ -4265,6 +4265,8 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 			a.pVideo = codec::CreateVideoStream( e );
 			if ( !a.pVideo )
 				break;
+			if ( sf.data.pb && sf.m_size >= 20 )
+				a.pVideo->SetFourCC( (FOURCC)sf.data.pbh->biCompression );
 			if ( sf.data.pb && sf.m_size > nBih ) { // codec private data in the 'strf' extra data (VOL, sequence header, STRUCT_C, ...)
 				codec::CCodecOutput out;
 				a.pVideo->Config( std::span<const BYTE>( sf.data.pb + nBih, sf.m_size - nBih ), &out );

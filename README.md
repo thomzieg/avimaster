@@ -33,6 +33,29 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.2.0
+
+**MP4/MOV timing**
+- Composition times (`ctts`/`trun`) are checked against the picture order count of H.264, HEVC and VVC: wrong composition order, equal composition times, missing `ctts` with B-frames.
+- Edit list against the B-frame reorder delay, `cslg` and `max_num_reorder_frames` consistency.
+- `sdtp` and `trun` sample flags against the coded pictures (reference/non-reference, depends-on), sync samples against IDR/CRA/GDR pictures.
+- Sample groups `sync`, `rap ` and `roll` (`sgpd`/`sbgp`) against the NAL unit types; hint on CRA pictures with leading pictures.
+- Frame rate: `stts` against the VUI timing, variable frame rate, H.264 field pictures and `fixed_frame_rate_flag`.
+
+**VVC**
+- Complete picture header and slice header: slice types (B/P/I, earlier B slices were shown as P), reference picture lists, non-reference pictures.
+- PPS: CTU size, tiles, rectangular slices, subpicture ids, tools; SPS: subpicture layout, extra header bits.
+- Adaptation parameter sets (ALF, LMCS, scaling lists): references to APS that were never received are reported as errors.
+- Reference picture resampling (picture sizes against the SPS) and subpicture consistency checks.
+
+**Apple ProRes and VC-3 (DNxHD/DNxHR)** (new codec module `CodecProVideo`)
+- ProRes: frame header (encoder, chroma format, interlacing, aspect ratio, frame rate, colour, alpha, quantization matrices), picture headers of both fields and slice table. Errors for a wrong `frame_size`, slice count or slice sizes, pictures beyond the frame and 4:4:4/alpha in a ProRes 422 sample entry. The Matroska layout without frame size and `icpf` is recognized.
+- VC-3: compression ID against size, interlacing, bit depth and the fixed DNxHD frame size, macroblock rows, end of frame marker `0x600DC0DE`.
+- Per-frame analysis in MOV, AVI (`AVdn`, `apch`, ...) and Matroska (`V_PRORES`, `V_QUICKTIME`); MXF uses the same header description. MOV box `ADHR` is named.
+
+**Tests**
+- New generators `make-mp4-timing-testfiles.ps1`, `make-vvc-testfiles.ps1` and `make-prores-testfiles.ps1` with intact and deliberately broken files.
+
 ## What's new in 2.1.1
 
 - FLV: AMF0 dates before 1970 are no longer off by one second, and a non-zero (reserved) time zone field is shown with a hint.
@@ -77,9 +100,11 @@ were added, and the codec analysis moved into a shared module used by all contai
 - **HEIF/HEIC/AVIF** images (items, properties, grids, derived images), W64, CAF.
 
 **Shared codec module** (`Codec*.cpp`), used by every container that carries the codec
-- Video: H.264 (incl. MVC/SVC hints, SEI, HDR/Dolby Vision), HEVC (incl. multilayer, SEI, HDR10+), VVC,
-  AV1, VP8, VP9, MPEG-1/2 (incl. user data, AFD, pulldown, broadcast flavours), MPEG-4 Part 2 (DivX/Xvid,
-  packed bitstream), H.263/Sorenson, MS-MPEG-4, WMV7/8, VC-1/WMV9.
+- Video: H.264 (incl. MVC/SVC hints, SEI, HDR/Dolby Vision), HEVC (incl. multilayer, SEI, HDR10+), VVC
+  (picture and slice headers, PPS tiles/slices/subpictures, ALF/LMCS/scaling APS references, reference picture
+  resampling), AV1, VP8, VP9, MPEG-1/2 (incl. user data, AFD, pulldown, broadcast flavours), MPEG-4 Part 2 (DivX/Xvid,
+  packed bitstream), H.263/Sorenson, MS-MPEG-4, WMV7/8, VC-1/WMV9, Apple ProRes (frame and picture headers, slice
+  table, Matroska layout, profile vs. sample entry) and VC-3 DNxHD/DNxHR (CID, frame size, end of frame marker).
 - Audio: AAC (AudioSpecificConfig, SBR/PS, ADTS, LATM), MPEG audio Layer I-III (Xing/LAME/VBRI), AC-3,
   E-AC-3 (incl. Atmos/JOC hint), DTS (core, HD/X/LBR), TrueHD/MLP, Opus, Vorbis, FLAC, LPCM, ALAC.
 - Configuration records (`avcC`, `hvcC`, `vvcC`, `av1C`, `vpcC`, `esds`, `dac3`/`dec3`, `dOps`, `dfLa`,
@@ -118,7 +143,7 @@ were added, and the codec analysis moved into a shared module used by all contai
 | Format | Parsed |
 |---|---|
 | **AVI** (incl. OpenDML / AVI 2.0) | headers, stream formats, `movi` entries, `indx`/`idx1` index checked against the `movi` data, frames via the codec module |
-| **MP4 / ISO BMFF** (`.mp4`, `.m4a`, `.m4v`, `.3gp`, CMAF/DASH segments) | all atoms/boxes incl. 64-bit sizes; fragmented MP4 (`moof`/`traf`/`trun`, `sidx`, `mfra`, `emsg`, `prft`); sample tables; codec configurations; HDR/colour (`colr`, `mdcv`, `clli`); Common Encryption (`sinf`/`tenc`, `pssh`, `senc`, `saiz`/`saio`); iTunes/QuickTime metadata; per-sample codec analysis |
+| **MP4 / ISO BMFF** (`.mp4`, `.m4a`, `.m4v`, `.3gp`, CMAF/DASH segments) | all atoms/boxes incl. 64-bit sizes; fragmented MP4 (`moof`/`traf`/`trun`, `sidx`, `mfra`, `emsg`, `prft`); sample tables; codec configurations; composition times (`ctts`/`trun`) checked against the H.264/HEVC/VVC picture order count, edit list against the B-frame reorder delay, `cslg`; `sdtp`/`trun` sample flags and the `sync`, `rap `, `roll` sample groups against the pictures; constant/variable frame rate against the bitstream timing; field pictures per sample; HDR/colour (`colr`, `mdcv`, `clli`); Common Encryption (`sinf`/`tenc`, `pssh`, `senc`, `saiz`/`saio`); iTunes/QuickTime metadata; per-sample codec analysis |
 | **HEIF / HEIC / AVIF** | items (`iinf`, `iloc`, `iref`), properties (`ipco`/`ipma`), grids and derived images, image sequences |
 | **QuickTime** (`.mov`) | as MP4, plus QuickTime specifics (sound description v1/v2, `wave`, `chan`, `gmhd`, `tmcd`, ...) |
 | **MPEG-1/2** program and transport streams (`.mpg`, `.vob`, `.ts`, `.m2ts`) | packs, PES packets, PSI/SI tables, SCTE-35, PCR/PTS timeline, whole-stream video and audio analysis |
@@ -189,6 +214,9 @@ each parser, including deliberately broken ones:
 | Script | Files |
 |---|---|
 | `make-testfiles.ps1`, `make-mov-testfiles.ps1` | MP4/MOV: classic and fragmented, encryption, codec configurations, 64-bit sizes, broken sizes, metadata, wildcard directory tree |
+| `make-mp4-timing-testfiles.ps1` | MP4 timing defects (composition order, equal composition times, missing `ctts`, edit list, `max_num_reorder_frames`, frame rate, VFR, `sdtp`, sample groups), made from the H.264 and HEVC corpus files of `make-ffprobe-corpus.ps1` |
+| `make-vvc-testfiles.ps1` | VVC elementary streams with libvvenc (B pyramid, IDR, no ALF, RPR, tiles, WPP) and a stream without its APS |
+| `make-prores-testfiles.ps1` | ProRes and DNxHD/DNxHR in MOV, Matroska, MXF and AVI, plus patched frames (frame size, slice count, slice sizes, CID, height, end of frame marker, profile) |
 | `make-avi-testfiles.ps1` | AVI / OpenDML |
 | `make-mpg-testfiles.ps1` | MPEG-PS/TS |
 | `make-mkv-testfiles.ps1` | Matroska / WebM |
@@ -233,7 +261,7 @@ powershell -ExecutionPolicy Bypass -File tests\compare-ffprobe.ps1 -Exe Release6
 | `ESParser.*`, `IVFParser.*` | raw video elementary streams, IVF |
 | `RIFFParser.*`, `RIFFSpecParser.*` | generic RIFF and the RIFF-based formats (WAV, W64, MIDI, AIFF, CAF, ...) |
 | `CodecCommon.*`, `CodecNames.*` | bit/byte readers, CRCs, start codes, codec and FourCC name tables, result model |
-| `CodecVideo.*`, `CodecH26x.*`, `CodecAV1.*`, `CodecVPx.*`, `CodecMpegVideo.*`, `CodecVC1.*` | video codec decoders and stream analysis |
+| `CodecVideo.*`, `CodecH26x.*`, `CodecAV1.*`, `CodecVPx.*`, `CodecMpegVideo.*`, `CodecVC1.*`, `CodecProVideo.*` | video codec decoders and stream analysis |
 | `CodecAudio.*`, `CodecAAC.cpp`, `CodecMPA.cpp`, `CodecAC3.cpp`, `CodecDTS.cpp`, `CodecXiph.cpp` | audio codec decoders and stream analysis |
 
 Source files are UTF-8 (without BOM) with CRLF line endings.

@@ -37,6 +37,8 @@ enum class EVideo : BYTE {
 	Wmv1, Wmv2,                              // Windows Media Video 7/8
 	Vc1,                                     // VC-1 Simple/Main (WMV3, STRUCT_C)
 	Vc1Adv,                                  // VC-1 Advanced (WVC1, WMVA)
+	ProRes,                                  // CodecProVideo.h: Apple ProRes (RDD 36)
+	Vc3,                                     // VC-3: Avid DNxHD/DNxHR (ST 2019-1)
 };
 
 const char* VideoName( EVideo e );                       // "AV1", "MPEG-2 Video", "VC-1 Advanced", ...
@@ -59,6 +61,7 @@ struct VideoInfo {
 	unsigned nSarW = 0, nSarH = 0;          // sample aspect ratio, 0 = not signalled
 	unsigned nDarW = 0, nDarH = 0;          // display aspect ratio (MPEG-2 aspect_ratio_information), 0 = not signalled
 	QWORD nFpsNum = 0, nFpsDen = 0;         // frame rate from the bitstream, nFpsDen 0 = unknown
+	bool bFixedFrameRate = false;           // the bitstream signals a constant frame rate (AVC fixed_frame_rate_flag)
 	QWORD nBitrate = 0;                     // bit/s from the bitstream (MPEG-1/2 bit_rate, VC-1 HRD), 0 = unknown
 	unsigned nProfileLevel = 0;             // MPEG-2 profile_and_level_indication (sequence extension), 0 = none (MPEG-1)
 	unsigned nBitDepth = 8;
@@ -86,6 +89,14 @@ struct VideoFrame {
 	unsigned nHidden = 0;                   // VP9/AV1: frames with show_frame 0
 	unsigned nWidth = 0, nHeight = 0;       // frame size signalled in this sample (key frames), 0 = none
 	bool bIncomplete = false;               // the sample was not read completely
+	// H.26x: picture order count of the first picture, display order = order of (nPocPeriod, nPoc), see H26xFrame
+	bool bPoc = false;
+	int nPoc = 0;
+	unsigned nPocPeriod = 0;
+	unsigned nNalType = 0;                  // H.26x: first VCL NAL unit type
+	bool bRef = true, bRasl = false, bRadl = false, bIntra = false; // H.26x: reference picture, RASL/RADL, only intra slices
+	unsigned nFields = 0;                   // H.26x: base layer field pictures in the sample
+	bool bCra = false, bGdr = false, bRecovery = false; // H.26x: HEVC CRA/BLA or VVC CRA, VVC GDR, recovery point SEI
 };
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -114,6 +125,7 @@ public:
 
 	EVideo Codec() const { return m_e; }
 	void SetContainerKeyName( const std::string& s ) { m_sKeyName = s; } // e.g. "SimpleBlock keyframe flag", used in the summary
+	void SetFourCC( FOURCC fcc ) { m_fcc = fcc; }  // sample entry / biCompression, for codecs whose profile is in the FourCC (ProRes)
 	// codec private data / decoder configuration (av1C, vpcC, sequence header, VOL, STRUCT_C, BITMAPINFOHEADER extra
 	// data, avcC/hvcC/vvcC); pOut: decoded output; false if nothing decodable was found (an alert is in *pOut then)
 	virtual bool Config( std::span<const BYTE> rec, CCodecOutput* pOut ) = 0;
@@ -150,6 +162,7 @@ protected:
 	VideoInfo m_info;
 	CVideoStats m_st;
 	std::string m_sKeyName = "key frame flag";
+	FOURCC m_fcc = 0;
 	// Stream() state
 	std::vector<BYTE> m_vAu;
 	size_t m_nScan = 0;

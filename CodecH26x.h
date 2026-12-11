@@ -60,6 +60,7 @@ struct H26xInfo {
 	bool bInterlaced = false;               // AVC frame_mbs_only_flag 0, HEVC field_seq_flag/interlaced_source_flag
 	DWORD nUnitsInTick = 0, nTimeScale = 0; // VUI/HRD timing
 	QWORD nFpsNum = 0, nFpsDen = 0;         // frame rate from the timing info, nFpsDen 0 = unknown
+	bool bFixedFrameRate = false;           // AVC VUI fixed_frame_rate_flag
 	bool bColour = false;                   // colour description present
 	unsigned nPrimaries = 2, nTransfer = 2, nMatrix = 2;
 	bool bFullRange = false;
@@ -98,6 +99,18 @@ struct H26xFrame {
 	char cType = '?';  // 'I', 'P', 'B'; VVC: 'I' or 'P' (inter, P/B not distinguished)
 	unsigned nPictures = 0;  // pictures (fields, layer pictures) that start in the sample
 	unsigned nNals = 0;
+	// picture order count of the first base layer picture (field: of that field); bPoc false: unknown (no parameter sets,
+	// RASL picture of a CRA that starts the stream); nPocPeriod is incremented at every POC reset (AVC IDR, HEVC/VVC IRAP
+	// that starts a coded video sequence): the display order of the pictures is the order of (nPocPeriod, nPoc)
+	bool bPoc = false;
+	int nPoc = 0;
+	unsigned nPocPeriod = 0;
+	// first base layer picture: first VCL NAL unit type, reference picture (AVC nal_ref_idc > 0, HEVC not a sub-layer non-reference
+	// picture, VVC ph_non_ref_pic_flag 0), RASL/RADL; base layer field pictures of the sample and their parity
+	unsigned nNalType = 0;
+	bool bRef = true, bRasl = false, bRadl = false;
+	unsigned nFields = 0;
+	bool bTopField = false, bBottomField = false;
 };
 
 class CH26xStream

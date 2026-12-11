@@ -73,6 +73,8 @@ static codec::EVideo MKVVideoCodec(const std::string& sCodecID, const BYTE* p, s
 	codec::EVideo e = codec::VideoFromMatroska(sCodecID);
 	if (sCodecID == "V_MS/VFW/FOURCC")
 		e = n >= 40 ? codec::VideoFromVfwFourCC(codec::LE32(p + 16)) : codec::EVideo::Unknown;
+	else if (sCodecID == "V_QUICKTIME" && n >= 8) // QuickTime sample description: size, data format (ProRes, DNxHD/DNxHR)
+		e = codec::VideoFromIsoEntry(codec::LE32(p + 4));
 	return codec::IsH26x(e) ? codec::EVideo::Unknown : e;
 }
 

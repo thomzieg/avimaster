@@ -214,6 +214,7 @@
     <ClCompile Include="CodecH26x.cpp" />
     <ClCompile Include="CodecMpegVideo.cpp" />
     <ClCompile Include="CodecVC1.cpp" />
+    <ClCompile Include="CodecProVideo.cpp" />
     <ClCompile Include="CodecVideo.cpp" />
     <ClCompile Include="CodecVPx.cpp" />
     <ClCompile Include="ESParser.cpp" />
@@ -248,6 +249,7 @@
     <ClInclude Include="CodecH26x.h" />
     <ClInclude Include="CodecMpegVideo.h" />
     <ClInclude Include="CodecVC1.h" />
+    <ClInclude Include="CodecProVideo.h" />
     <ClInclude Include="CodecVideo.h" />
     <ClInclude Include="CodecVPx.h" />
     <ClInclude Include="ESParser.h" />

@@ -2,6 +2,7 @@
 
 #include "RIFFParser.h"
 #include "CodecAudio.h"
+#include "CodecVideo.h"
 
 #include <map>
 #include <string>
@@ -244,8 +245,12 @@ protected:
 		bool bSelfContained = true; // 'dref' self reference
 		bool bStts = false; QWORD nSttsSamples = 0; QWORD nSttsDuration = 0; DWORD nSttsMaxDelta = 0; std::vector<std::pair<DWORD, DWORD>> vStts;
 		bool bCtts = false; QWORD nCttsSamples = 0; __int64 nCttsMaxOffset = 0;
+		std::vector<std::pair<DWORD, long long>> vCtts; // (sample count, offset), offsets signed (version 1, version 0 is often written signed)
+		bool bCslg = false; long long aCslg[5] = {}; // CompositionToDTSShift, Least/GreatestDecodeToDisplayDelta, CompositionStart/EndTime
 		bool bStss = false; DWORD nStssCount = 0; std::vector<DWORD> vStss;
-		bool bSdtp = false; DWORD nSdtpCount = 0;
+		bool bSdtp = false; DWORD nSdtpCount = 0; std::vector<BYTE> vSdtp; // one byte per sample: is_leading, sample_depends_on, sample_is_depended_on, has_redundancy
+		struct SampleGroup { FOURCC fcc = 0; std::vector<int> vValues; std::vector<std::pair<DWORD, DWORD>> vMap; }; // values: 'roll' distance, 'rap ' byte, 'sync' NAL unit type; map: (sample count, group description index)
+		std::vector<SampleGroup> vGroups; // 'sgpd'/'sbgp' of the sample table: 'roll', 'rap ', 'sync'
 		bool bStsz = false; DWORD nStszCount = 0; DWORD nStszConstant = 0; QWORD nStszTotal = 0; std::vector<DWORD> vStsz;
 		bool bStsc = false; std::vector<Stsc> vStsc;
 		bool bStco = false; DWORD nChunkCount = 0; std::vector<QWORD> vChunks;
@@ -256,10 +261,20 @@ protected:
 		BYTE nObjectType = 0; // esds objectTypeIndication
 		std::vector<BYTE> vAudioConfig; // esds DecoderSpecificInfo/dOps/dac3/dec3/dmlp/ddts/dfLa (without the FullBox header)/alac of the first sample entry
 		DWORD nEntryChannels = 0, nEntryRate = 0; // first audio sample entry
-		struct FragSample { QWORD nOffset; DWORD nSize; bool bKey; };
+		struct FragSample { QWORD nOffset; DWORD nSize; bool bKey; QWORD nDts; long long nCto; BYTE nDep; }; // nDts: decoding time (tfdt + durations), nCto: composition offset, nDep: sample flags in the 'sdtp' layout
 		std::vector<FragSample> vFragSamples; // first samples of the track fragments ('trun')
 		QWORD nFragSamples = 0;
+		QWORD nFragDts = 0; bool bFragCto = false; // decoding time of the next fragment sample, a 'trun' has composition offsets
 	};
+	// H.26x video track: composition times against the picture order count, edit list against the reorder delay, 'cslg'
+	struct SampleTime {
+		DWORD nSample; QWORD nDts; long long nCto; bool bPoc; int nPoc; unsigned nPocPeriod;
+		bool bPicture, bKey, bCra, bIntra, bRef, bRasl, bRadl, bRecovery, bGdr; unsigned nNalType; // bitstream (H.26x)
+		bool bSync; bool bDep; BYTE nDep; // container: sync sample, 'sdtp'/'trun' sample flags
+	};
+	void CheckSampleFlags( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl, codec::EVideo e ) const;
+	void CheckFrameRate( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl, const codec::VideoInfo& info ) const;
+	void CheckCompositionTimes( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl ) const;
 	struct SampleLoc { QWORD nOffset; DWORD nSize; };
 	MOVTrack* CurTrack() { return m_nCurTrack < m_vTracks.size() ? &m_vTracks[m_nCurTrack] : nullptr; }
 	const MOVTrack* FindTrack( DWORD nTrackID ) const;

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <iomanip>
 #include <map>
+#include <set>
 
 // Shared H.264/AVC, H.265/HEVC and H.266/VVC analysis, see CodecH26x.h
 // References: ITU-T H.264 (08/2021), ITU-T H.265 (09/2023), ITU-T H.266 (09/2023), ITU-T H.274, ISO/IEC 14496-15,
@@ -36,6 +37,7 @@ static std::string Fixed( double f, int nDigits )
 static std::string Named( QWORD n, const char* s ) { return Num( n ) + (s ? " (" + std::string( s ) + ")" : std::string()); }
 static void Append( std::string& s, const std::string& t, const char* sSep = ", " ) { if ( !t.empty() ) s += (s.empty() ? "" : sSep) + t; }
 static unsigned UEc( CBitReader& br, unsigned nMax ) { return std::min<unsigned>( br.UE(), nMax ); } // ue(v) clamped for loop counts and shifts
+static int SEc( CBitReader& br, int nMin, int nMax ) { return (int)std::clamp<long long>( br.SE(), nMin, nMax ); } // se(v) clamped
 static DWORD Bitsc( CBitReader& br, unsigned n ) { return n == 0 ? 0u : (DWORD)br.Get( (int)std::min<unsigned>( n, 32 ) ); } // u(v) with v from the data
 
 // payload of a NAL unit without header and emulation prevention bytes, trailing zero bytes removed
@@ -457,6 +459,7 @@ struct AvcSps {
 	bool bSeparate = false, bLossless = false, bScaling = false;
 	unsigned nLog2MaxFrameNum = 4, nPocType = 0, nLog2MaxPocLsb = 4, nPocCycle = 0;
 	bool bDeltaPocZero = false;
+	int nOffsetNonRef = 0, nOffsetTopToBottom = 0; std::vector<int> vOffsetRefFrame; // pic_order_cnt_type 1
 	unsigned nMaxRef = 0; bool bGaps = false;
 	unsigned nWidthMbs = 0, nHeightMapUnits = 0;
 	bool bFrameMbsOnly = true, bMbaff = false, bDirect8x8 = false, bCrop = false;
@@ -543,6 +546,14 @@ struct VvcPtl {
 	unsigned aSubLevel[8] = {}; bool aSubLevelPresent[8] = {};
 };
 
+// 7.3.10 ref_pic_list_struct(): what the picture and slice headers need of it
+struct VvcRpl {
+	unsigned nEntries = 0, nLtrp = 0; // num_ref_entries, long term entries (NumLtrpEntries)
+	bool bLtrpInHeader = true;        // ltrp_in_header_flag (inferred 1 in picture/slice headers)
+};
+
+struct VvcSubpic { unsigned nX = 0, nY = 0, nW = 0, nH = 0; }; // in CTUs
+
 struct VvcSps {
 	bool bValid = false, bTruncated = false, bComplete = false;
 	unsigned nId = 0, nVpsId = 0, nMaxSubLayers = 1, nChroma = 1, nLog2Ctb = 5;
@@ -551,6 +562,17 @@ struct VvcSps {
 	unsigned nMaxW = 0, nMaxH = 0, nWidth = 0, nHeight = 0;
 	bool bConf = false; unsigned aConf[4] = {};
 	bool bSubpic = false; unsigned nSubpics = 1;
+	bool bSubpicIndependent = true, bSubpicSameSize = false, bSubpicIdExplicit = false, bSubpicIdInSps = false;
+	unsigned nSubpicIdLen = 0;
+	std::vector<VvcSubpic> vSubpics;    // layout (sps_subpic_info_present_flag 1)
+	std::vector<unsigned> vSubpicIds;   // sps_subpic_id
+	// what the picture header and the slice header need (7.3.2.8, 7.3.7)
+	bool bPocMsbCycle = false; unsigned nPocMsbCycleLen = 0, nExtraPhBits = 0, nExtraShBits = 0;
+	bool bPartitionOverride = false, bDualTree = false, bAlf = false, bCcAlf = false, bLmcs = false, bScaling = false;
+	bool bVirtualBoundaries = false, bVirtualBoundariesInSps = false, bWeighted = false, bWeightedBi = false, bLongTerm = false, bInterLayer = false;
+	unsigned aNumRpl[2] = {};
+	std::vector<VvcRpl> vRpl[2];
+	bool bTmvp = false, bMmvdFullpel = false, bBdofInPh = false, bDmvrInPh = false, bProfInPh = false, bSao = false, bJointCbCr = false;
 	unsigned nDepth = 8, nLog2MaxPocLsb = 4;
 	bool bWpp = false, bEntryPoints = false;
 	unsigned nMaxDecBuf = 0, nNumReorder = 0;
@@ -562,11 +584,32 @@ struct VvcSps {
 };
 
 struct VvcPps {
-	bool bValid = false, bTruncated = false;
+	bool bValid = false, bTruncated = false, bComplete = false;
 	unsigned nId = 0, nSpsId = 0, nWidth = 0, nHeight = 0;
 	bool bMixedNalTypes = false, bConf = false, bScalingWindow = false, bOutputFlag = false, bNoPicPartition = false;
 	unsigned aConf[4] = {};
+	// subpicture ids
+	bool bSubpicIdMapping = false; unsigned nSubpics = 1, nSubpicIdLen = 0; std::vector<unsigned> vSubpicIds;
+	// tiles and slices (6.5.1)
+	unsigned nLog2Ctu = 0;                       // 0: not signalled (no_pic_partition)
+	std::vector<unsigned> vColW, vRowH;          // tile columns/rows in CTUs
+	bool bRectSlice = true, bSingleSlicePerSubpic = false, bLoopAcrossTiles = false, bLoopAcrossSlices = false;
+	unsigned nSlices = 1;                        // pps_num_slices_in_pic_minus1 + 1 (rectangular slices)
+	std::vector<std::pair<unsigned, unsigned>> vSliceCtu; // top left CTU (x, y) of each rectangular slice
+	bool bPartitionComplete = true;              // the slice layout could be derived
+	// what the picture header and the slice header need
+	bool bCabacInit = false, bRpl1IdxPresent = false, bWeighted = false, bWeightedBi = false, bWraparound = false;
+	unsigned aNumRefIdxDefault[2] = { 1, 1 };
+	int nInitQp = 26;
+	bool bCuQpDelta = false, bChromaToolOffsets = false, bCuChromaQpOffsetList = false;
+	bool bDbfControl = false, bDbfOverride = false, bDbfDisabled = false, bDbfInPh = false;
+	bool bRplInPh = false, bSaoInPh = false, bAlfInPh = false, bWpInPh = false, bQpDeltaInPh = false;
+	bool bPhExtension = false, bShExtension = false;
+	unsigned Tiles() const { return (unsigned)std::max<size_t>( 1, vColW.size() * vRowH.size() ); }
 };
+
+// 7.3.2.6 adaptation_parameter_set_rbsp(): type and id
+struct VvcApsKey { unsigned nType = 0, nId = 0; auto operator<=>( const VvcApsKey& ) const = default; };
 
 struct VvcVps {
 	bool bValid = false, bTruncated = false;
@@ -956,11 +999,11 @@ static void ParseAvcSpsData( CBitReader& br, AvcSps& s )
 		s.nLog2MaxPocLsb = UEc( br, 1000 ) + 4;
 	else if ( s.nPocType == 1 ) {
 		s.bDeltaPocZero = br.Bit();
-		br.SE(); // offset_for_non_ref_pic
-		br.SE(); // offset_for_top_to_bottom_field
+		s.nOffsetNonRef = br.SE();
+		s.nOffsetTopToBottom = br.SE();
 		s.nPocCycle = UEc( br, 255 );
 		for ( unsigned i = 0; i < s.nPocCycle && !br.Overrun(); ++i )
-			br.SE();
+			s.vOffsetRefFrame.push_back( br.SE() );
 	}
 	s.nMaxRef = UEc( br, 1000 );
 	s.bGaps = br.Bit();
@@ -1880,13 +1923,15 @@ static void VvcVpsOutput( const VvcVps& v, CCodecOutput& out )
 }
 
 // 7.3.10 ref_pic_list_struct()
-static void SkipVvcRpl( CBitReader& br, unsigned nListIdx, unsigned nRplsIdx, unsigned nNumRpl, bool bLongTerm, bool bInterLayer, bool bWeighted, unsigned nPocLsbBits )
+static VvcRpl ParseVvcRpl( CBitReader& br, unsigned nRplsIdx, unsigned nNumRpl, bool bLongTerm, bool bInterLayer, bool bWeighted, unsigned nPocLsbBits )
 {
+	VvcRpl rpl;
 	const unsigned nEntries = UEc( br, 64 );
-	bool bLtrpInHeader = false;
+	rpl.nEntries = nEntries;
+	bool bLtrpInHeader = true; // inferred 1 when not present
 	if ( bLongTerm && nRplsIdx < nNumRpl && nEntries > 0 )
 		bLtrpInHeader = br.Bit();
-	(void)nListIdx;
+	rpl.bLtrpInHeader = bLtrpInHeader;
 	for ( unsigned i = 0; i < nEntries && !br.Overrun(); ++i ) {
 		bool bIlrp = false;
 		if ( bInterLayer )
@@ -1900,11 +1945,15 @@ static void SkipVvcRpl( CBitReader& br, unsigned nListIdx, unsigned nRplsIdx, un
 				const unsigned nAbsDelta = (bWeighted && i != 0) ? nAbs : nAbs + 1;
 				if ( nAbsDelta > 0 )
 					br.Bits( 1 ); // strp_entry_sign_flag
-			} else if ( !bLtrpInHeader )
-				br.Skip( nPocLsbBits );
+			} else {
+				++rpl.nLtrp;
+				if ( !bLtrpInHeader )
+					br.Skip( nPocLsbBits );
+			}
 		} else
 			br.UE(); // ilrp_idx
 	}
+	return rpl;
 }
 
 // 7.3.2.4 seq_parameter_set_rbsp()
@@ -1937,39 +1986,70 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 			bIndependent = br.Bit();
 			bSameSize = br.Bit();
 		}
+		s.bSubpicIndependent = bIndependent;
+		s.bSubpicSameSize = bSameSize;
 		const unsigned nCtbsW = (s.nMaxW + nCtb - 1) / nCtb, nCtbsH = (s.nMaxH + nCtb - 1) / nCtb;
 		unsigned nBitsW = 0, nBitsH = 0;
 		while ( (1u << nBitsW) < nCtbsW && nBitsW < 31 )
 			++nBitsW;
 		while ( (1u << nBitsH) < nCtbsH && nBitsH < 31 )
 			++nBitsH;
+		// subpicture layout in CTUs (7.4.3.4: missing positions 0, missing sizes up to the picture edge)
+		s.vSubpics.assign( s.nSubpics, VvcSubpic() );
 		for ( unsigned i = 0; s.nSubpics > 1 && i < s.nSubpics && !br.Overrun(); ++i ) {
+			VvcSubpic& sp = s.vSubpics[i];
+			bool bW = false, bH = false;
 			if ( !bSameSize || i == 0 ) {
 				if ( i > 0 && s.nMaxW > nCtb )
-					br.Skip( nBitsW );
+					sp.nX = br.Bits( (int)nBitsW );
 				if ( i > 0 && s.nMaxH > nCtb )
-					br.Skip( nBitsH );
-				if ( i < s.nSubpics - 1 && s.nMaxW > nCtb )
-					br.Skip( nBitsW );
-				if ( i < s.nSubpics - 1 && s.nMaxH > nCtb )
-					br.Skip( nBitsH );
+					sp.nY = br.Bits( (int)nBitsH );
+				if ( i < s.nSubpics - 1 && s.nMaxW > nCtb ) {
+					sp.nW = br.Bits( (int)nBitsW ) + 1;
+					bW = true;
+				}
+				if ( i < s.nSubpics - 1 && s.nMaxH > nCtb ) {
+					sp.nH = br.Bits( (int)nBitsH ) + 1;
+					bH = true;
+				}
 			}
+			if ( bSameSize && i > 0 && s.vSubpics[0].nW && s.vSubpics[0].nH ) {
+				const unsigned nCols = std::max( 1u, nCtbsW / s.vSubpics[0].nW );
+				sp.nX = (i % nCols) * s.vSubpics[0].nW;
+				sp.nY = (i / nCols) * s.vSubpics[0].nH;
+				sp.nW = s.vSubpics[0].nW;
+				sp.nH = s.vSubpics[0].nH;
+				bW = bH = true;
+			}
+			if ( !bW )
+				sp.nW = nCtbsW > sp.nX ? nCtbsW - sp.nX : 1;
+			if ( !bH )
+				sp.nH = nCtbsH > sp.nY ? nCtbsH - sp.nY : 1;
 			if ( !bIndependent )
 				br.Bits( 2 );
 		}
+		if ( s.nSubpics == 1 )
+			s.vSubpics[0] = { 0, 0, nCtbsW, nCtbsH };
 		const unsigned nIdLen = UEc( br, 15 ) + 1;
-		if ( br.Bit() ) // sps_subpic_id_mapping_explicitly_signalled_flag
-			if ( br.Bit() ) // sps_subpic_id_mapping_present_flag
-				br.Skip( (QWORD)s.nSubpics * nIdLen );
+		s.nSubpicIdLen = nIdLen;
+		s.bSubpicIdExplicit = br.Bit(); // sps_subpic_id_mapping_explicitly_signalled_flag
+		if ( s.bSubpicIdExplicit ) {
+			s.bSubpicIdInSps = br.Bit(); // sps_subpic_id_mapping_present_flag
+			for ( unsigned i = 0; s.bSubpicIdInSps && i < s.nSubpics && !br.Overrun(); ++i )
+				s.vSubpicIds.push_back( br.Bits( (int)nIdLen ) );
+		}
 	}
 	s.nDepth = UEc( br, 1000 ) + 8;
 	s.bWpp = br.Bit();
 	s.bEntryPoints = br.Bit();
 	s.nLog2MaxPocLsb = br.Bits( 4 ) + 4;
-	if ( br.Bit() ) // sps_poc_msb_cycle_flag
-		br.UE();
-	br.Skip( 8 * (QWORD)br.Bits( 2 ) ); // sps_num_extra_ph_bytes, sps_extra_ph_bit_present_flag
-	br.Skip( 8 * (QWORD)br.Bits( 2 ) ); // sps_num_extra_sh_bytes
+	s.bPocMsbCycle = br.Bit();
+	if ( s.bPocMsbCycle )
+		s.nPocMsbCycleLen = UEc( br, 31 ) + 1;
+	for ( unsigned i = 0, n = 8 * br.Bits( 2 ); i < n; ++i ) // sps_num_extra_ph_bytes, sps_extra_ph_bit_present_flag
+		s.nExtraPhBits += br.Bit() ? 1 : 0;
+	for ( unsigned i = 0, n = 8 * br.Bits( 2 ); i < n; ++i ) // sps_num_extra_sh_bytes, sps_extra_sh_bit_present_flag
+		s.nExtraShBits += br.Bit() ? 1 : 0;
 	if ( s.bPtl ) {
 		bool bSubLayerDpb = false;
 		if ( s.nMaxSubLayers > 1 )
@@ -1981,7 +2061,7 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 		}
 	}
 	br.UE(); // sps_log2_min_luma_coding_block_size_minus2
-	br.Bits( 1 ); // sps_partition_constraints_override_enabled_flag
+	s.bPartitionOverride = br.Bit();
 	br.UE(); // sps_log2_diff_min_qt_min_cb_intra_slice_luma
 	if ( br.UE() != 0 ) { // sps_max_mtt_hierarchy_depth_intra_slice_luma
 		br.UE();
@@ -1990,6 +2070,7 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 	bool bDualTree = false;
 	if ( s.nChroma != 0 )
 		bDualTree = br.Bit();
+	s.bDualTree = bDualTree;
 	if ( bDualTree ) {
 		br.UE();
 		if ( br.UE() != 0 ) {
@@ -2015,6 +2096,7 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 	const bool bLfnst = br.Bit();
 	if ( s.nChroma != 0 ) {
 		const bool bJointCbCr = br.Bit();
+		s.bJointCbCr = bJointCbCr;
 		const bool bSameQp = br.Bit();
 		const unsigned nTables = bSameQp ? 1 : (bJointCbCr ? 3 : 2);
 		for ( unsigned i = 0; i < nTables && !br.Overrun(); ++i ) {
@@ -2036,24 +2118,38 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 	bool bInterLayer = false;
 	if ( s.nVpsId > 0 )
 		bInterLayer = br.Bit();
+	s.bSao = bSao;
+	s.bAlf = bAlf;
+	s.bCcAlf = bCcAlf;
+	s.bLmcs = bLmcs;
+	s.bWeighted = bWeighted;
+	s.bWeightedBi = bWeightedBi;
+	s.bLongTerm = bLongTerm;
+	s.bInterLayer = bInterLayer;
 	br.Bits( 1 ); // sps_idr_rpl_present_flag
 	const bool bRpl1Same = br.Bit();
 	for ( unsigned i = 0; i < (bRpl1Same ? 1u : 2u) && !br.Overrun(); ++i ) {
 		const unsigned nNum = UEc( br, 64 );
+		s.aNumRpl[i] = nNum;
 		for ( unsigned j = 0; j < nNum && !br.Overrun(); ++j )
-			SkipVvcRpl( br, i, j, nNum, bLongTerm, bInterLayer, bWeighted || bWeightedBi, s.nLog2MaxPocLsb );
+			s.vRpl[i].push_back( ParseVvcRpl( br, j, nNum, bLongTerm, bInterLayer, bWeighted || bWeightedBi, s.nLog2MaxPocLsb ) );
+	}
+	if ( bRpl1Same ) {
+		s.aNumRpl[1] = s.aNumRpl[0];
+		s.vRpl[1] = s.vRpl[0];
 	}
 	br.Bits( 1 ); // sps_ref_wraparound_enabled_flag
-	if ( br.Bit() ) // sps_temporal_mvp_enabled_flag
+	s.bTmvp = br.Bit();
+	if ( s.bTmvp )
 		br.Bits( 1 ); // sps_sbtmvp_enabled_flag
 	const bool bAmvr = br.Bit();
 	if ( br.Bit() ) // sps_bdof_enabled_flag
-		br.Bits( 1 );
+		s.bBdofInPh = br.Bit();
 	br.Bits( 1 ); // sps_smvd_enabled_flag
 	if ( br.Bit() ) // sps_dmvr_enabled_flag
-		br.Bits( 1 );
+		s.bDmvrInPh = br.Bit();
 	if ( br.Bit() ) // sps_mmvd_enabled_flag
-		br.Bits( 1 );
+		s.bMmvdFullpel = br.Bit();
 	const unsigned nMaxMerge = 6 - std::min( UEc( br, 6 ), 6u );
 	br.Bits( 1 ); // sps_sbt_enabled_flag
 	const bool bAffine = br.Bit();
@@ -2063,7 +2159,7 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 		if ( bAmvr )
 			br.Bits( 1 );
 		if ( br.Bit() ) // sps_affine_prof_enabled_flag
-			br.Bits( 1 );
+			s.bProfInPh = br.Bit();
 	}
 	br.Bits( 1 ); // sps_bcw_enabled_flag
 	br.Bits( 1 ); // sps_ciip_enabled_flag
@@ -2095,6 +2191,7 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 		}
 	}
 	const bool bScaling = br.Bit();
+	s.bScaling = bScaling;
 	if ( bLfnst && bScaling )
 		br.Bits( 1 );
 	bool bScalingAltDisabled = false;
@@ -2103,8 +2200,10 @@ static void ParseVvcSps( CBitReader& br, VvcSps& s )
 	if ( bScalingAltDisabled )
 		br.Bits( 1 );
 	br.Bits( 2 ); // dep_quant, sign_data_hiding
-	if ( br.Bit() ) { // sps_virtual_boundaries_enabled_flag
-		if ( br.Bit() ) {
+	s.bVirtualBoundaries = br.Bit();
+	if ( s.bVirtualBoundaries ) {
+		s.bVirtualBoundariesInSps = br.Bit();
+		if ( s.bVirtualBoundariesInSps ) {
 			const unsigned nVer = UEc( br, 3 );
 			for ( unsigned i = 0; i < nVer; ++i )
 				br.UE();
@@ -2231,6 +2330,20 @@ static void VvcSpsOutput( const VvcSps& s, CCodecOutput& out )
 	out.Value( 3, "max size " + Num( s.nMaxW ) + "x" + Num( s.nMaxH ) + (s.bConf ? ", conformance window left " + Num( s.aConf[0] ) + ", right " + Num( s.aConf[1] ) + ", top "
 		+ Num( s.aConf[2] ) + ", bottom " + Num( s.aConf[3] ) + " -> display size " + Num( s.nWidth ) + "x" + Num( s.nHeight ) : std::string())
 		+ (s.bSubpic ? ", " + Num( s.nSubpics ) + " subpictures" : std::string()) + (s.bRpr ? ", resolution change in CLVS " + Flag( s.bResChange ) : std::string()) );
+	if ( s.bSubpic ) {
+		const unsigned nCtb = 1u << s.nLog2Ctb;
+		std::string t = "subpictures: " + Num( s.nSubpics ) + (s.bSubpicIndependent ? ", independent" : "") + (s.bSubpicSameSize ? ", same size" : "")
+			+ ", id length " + Num( s.nSubpicIdLen ) + " bit" + (s.bSubpicIdExplicit ? (s.bSubpicIdInSps ? ", ids in the SPS" : ", ids in the PPS") : "");
+		for ( size_t i = 0; i < s.vSubpics.size() && i < 8; ++i ) {
+			const VvcSubpic& sp = s.vSubpics[i];
+			t += (i ? "; " : ": ") + Num( sp.nW * nCtb ) + "x" + Num( sp.nH * nCtb ) + " at " + Num( sp.nX * nCtb ) + "," + Num( sp.nY * nCtb );
+		}
+		if ( s.vSubpics.size() > 8 )
+			t += "; ...";
+		out.Value( 3, t );
+	}
+	if ( s.nExtraPhBits || s.nExtraShBits )
+		out.Value( 3, "extra bits: picture header " + Num( s.nExtraPhBits ) + ", slice header " + Num( s.nExtraShBits ) );
 	if ( s.bPtl )
 		out.Value( 3, "dpb: max_dec_pic_buffering " + Num( s.nMaxDecBuf ) + ", max_num_reorder_pics " + Num( s.nNumReorder ) + ", WPP " + Flag( s.bWpp ) + ", entry points " + Flag( s.bEntryPoints ) );
 	if ( !s.sTools.empty() )
@@ -2252,7 +2365,36 @@ static void VvcSpsOutput( const VvcSps& s, CCodecOutput& out )
 	out.End();
 }
 
-// 7.3.2.5 pic_parameter_set_rbsp(), first part
+// 7.3.2.5 pic_parameter_set_rbsp(), tile and rectangular slice layout from 6.5.1
+static unsigned CeilLog2( unsigned n )
+{
+	unsigned b = 0;
+	while ( b < 31 && (1u << b) < n )
+		++b;
+	return b;
+}
+
+// explicit sizes, then the last one repeated, the rest at the end (6.5.1, colWidth/RowHeight)
+static std::vector<unsigned> VvcTileSizes( const std::vector<unsigned>& vExplicit, unsigned nTotal )
+{
+	std::vector<unsigned> v;
+	unsigned nRemaining = nTotal;
+	for ( unsigned n : vExplicit ) {
+		if ( n > nRemaining )
+			return {}; // invalid
+		v.push_back( n );
+		nRemaining -= n;
+	}
+	const unsigned nUniform = vExplicit.empty() ? nTotal : vExplicit.back();
+	while ( nUniform && nRemaining >= nUniform && v.size() < 1024 ) {
+		v.push_back( nUniform );
+		nRemaining -= nUniform;
+	}
+	if ( nRemaining > 0 )
+		v.push_back( nRemaining );
+	return v;
+}
+
 static void ParseVvcPps( CBitReader& br, VvcPps& p )
 {
 	p.nId = br.Bits( 6 );
@@ -2270,15 +2412,201 @@ static void ParseVvcPps( CBitReader& br, VvcPps& p )
 			br.SE();
 	p.bOutputFlag = br.Bit();
 	p.bNoPicPartition = br.Bit();
+	p.bSubpicIdMapping = br.Bit();
+	if ( p.bSubpicIdMapping ) {
+		if ( !p.bNoPicPartition )
+			p.nSubpics = UEc( br, 600 ) + 1;
+		p.nSubpicIdLen = UEc( br, 15 ) + 1;
+		for ( unsigned i = 0; i < p.nSubpics && !br.Overrun(); ++i )
+			p.vSubpicIds.push_back( br.Bits( (int)p.nSubpicIdLen ) );
+	}
+	if ( !p.bNoPicPartition ) {
+		p.nLog2Ctu = br.Bits( 2 ) + 5;
+		const unsigned nCtb = 1u << p.nLog2Ctu;
+		const unsigned nPicW = (p.nWidth + nCtb - 1) / nCtb, nPicH = (p.nHeight + nCtb - 1) / nCtb;
+		const unsigned nExpCols = UEc( br, 1024 ) + 1, nExpRows = UEc( br, 1024 ) + 1;
+		std::vector<unsigned> vCols, vRows;
+		for ( unsigned i = 0; i < nExpCols && !br.Overrun(); ++i )
+			vCols.push_back( UEc( br, 0xFFFF ) + 1 );
+		for ( unsigned i = 0; i < nExpRows && !br.Overrun(); ++i )
+			vRows.push_back( UEc( br, 0xFFFF ) + 1 );
+		p.vColW = VvcTileSizes( vCols, nPicW );
+		p.vRowH = VvcTileSizes( vRows, nPicH );
+		if ( p.vColW.empty() || p.vRowH.empty() ) {
+			p.bTruncated = true; // tile sizes larger than the picture
+			return;
+		}
+		const unsigned nCols = (unsigned)p.vColW.size(), nRows = (unsigned)p.vRowH.size(), nTiles = nCols * nRows;
+		if ( nTiles > 1 ) {
+			p.bLoopAcrossTiles = br.Bit();
+			p.bRectSlice = br.Bit();
+		}
+		if ( p.bRectSlice )
+			p.bSingleSlicePerSubpic = br.Bit();
+		std::vector<unsigned> vColX( nCols + 1, 0 ), vRowY( nRows + 1, 0 );
+		for ( unsigned i = 0; i < nCols; ++i )
+			vColX[i + 1] = vColX[i] + p.vColW[i];
+		for ( unsigned i = 0; i < nRows; ++i )
+			vRowY[i + 1] = vRowY[i] + p.vRowH[i];
+		unsigned nSlicesMinus1 = 0;
+		if ( p.bRectSlice && !p.bSingleSlicePerSubpic ) {
+			nSlicesMinus1 = UEc( br, 1000 );
+			p.nSlices = nSlicesMinus1 + 1;
+			bool bTileIdxDelta = false;
+			if ( nSlicesMinus1 > 1 )
+				bTileIdxDelta = br.Bit();
+			// interleaved syntax and derivation of SliceTopLeftTileIdx / NumSlicesInTile
+			long long nTileIdx = 0;
+			unsigned nPrevHeight = 0;
+			for ( unsigned i = 0; i <= nSlicesMinus1 && !br.Overrun(); ++i ) {
+				if ( nTileIdx < 0 || nTileIdx >= (long long)nTiles ) {
+					p.bPartitionComplete = false;
+					break;
+				}
+				const unsigned nTileX = (unsigned)nTileIdx % nCols, nTileY = (unsigned)nTileIdx / nCols;
+				unsigned nWidth = 0, nHeight = 0; // _minus1
+				if ( i < nSlicesMinus1 ) {
+					if ( nTileX != nCols - 1 )
+						nWidth = UEc( br, nCols );
+					if ( nTileY != nRows - 1 && (bTileIdxDelta || nTileX == 0) )
+						nHeight = UEc( br, nRows );
+					else if ( !bTileIdxDelta && nTileX > 0 )
+						nHeight = nPrevHeight; // inferred
+				} else {
+					nWidth = nCols - nTileX - 1;
+					nHeight = nRows - nTileY - 1;
+				}
+				nPrevHeight = nHeight;
+				unsigned nInTile = 1;
+				if ( i < nSlicesMinus1 && nWidth == 0 && nHeight == 0 && p.vRowH[nTileY] > 1 ) {
+					const unsigned nExp = UEc( br, p.vRowH[nTileY] );
+					std::vector<unsigned> vExp;
+					for ( unsigned j = 0; j < nExp && !br.Overrun(); ++j )
+						vExp.push_back( UEc( br, p.vRowH[nTileY] ) + 1 );
+					if ( nExp ) {
+						const std::vector<unsigned> vH = VvcTileSizes( vExp, p.vRowH[nTileY] );
+						nInTile = std::max<unsigned>( 1, (unsigned)vH.size() );
+						unsigned y = vRowY[nTileY];
+						for ( unsigned h : vH ) {
+							p.vSliceCtu.emplace_back( vColX[nTileX], y );
+							y += h;
+						}
+					}
+				}
+				if ( nInTile == 1 )
+					p.vSliceCtu.emplace_back( vColX[nTileX], vRowY[nTileY] );
+				i += nInTile - 1;
+				if ( bTileIdxDelta && i < nSlicesMinus1 )
+					nTileIdx += SEc( br, -(int)nTiles, (int)nTiles );
+				else if ( i < nSlicesMinus1 ) {
+					nTileIdx += nWidth + 1;
+					if ( nTileIdx % nCols == 0 )
+						nTileIdx += (long long)nHeight * nCols;
+				}
+			}
+			if ( p.vSliceCtu.size() != p.nSlices )
+				p.bPartitionComplete = false;
+		}
+		if ( !p.bRectSlice || p.bSingleSlicePerSubpic || nSlicesMinus1 > 0 )
+			p.bLoopAcrossSlices = br.Bit();
+	}
+	p.bCabacInit = br.Bit();
+	for ( unsigned& n : p.aNumRefIdxDefault )
+		n = UEc( br, 14 ) + 1;
+	p.bRpl1IdxPresent = br.Bit();
+	p.bWeighted = br.Bit();
+	p.bWeightedBi = br.Bit();
+	p.bWraparound = br.Bit();
+	if ( p.bWraparound )
+		br.UE(); // pps_pic_width_minus_wraparound_offset
+	p.nInitQp = 26 + SEc( br, -100, 100 );
+	p.bCuQpDelta = br.Bit();
+	p.bChromaToolOffsets = br.Bit();
+	if ( p.bChromaToolOffsets ) {
+		br.SE(); // pps_cb_qp_offset
+		br.SE(); // pps_cr_qp_offset
+		const bool bJoint = br.Bit();
+		if ( bJoint )
+			br.SE();
+		br.Bits( 1 ); // pps_slice_chroma_qp_offsets_present_flag
+		p.bCuChromaQpOffsetList = br.Bit();
+		if ( p.bCuChromaQpOffsetList ) {
+			const unsigned nLen = UEc( br, 5 ) + 1;
+			for ( unsigned i = 0; i < nLen && !br.Overrun(); ++i ) {
+				br.SE();
+				br.SE();
+				if ( bJoint )
+					br.SE();
+			}
+		}
+	}
+	p.bDbfControl = br.Bit();
+	if ( p.bDbfControl ) {
+		p.bDbfOverride = br.Bit();
+		p.bDbfDisabled = br.Bit();
+		if ( !p.bNoPicPartition && p.bDbfOverride )
+			p.bDbfInPh = br.Bit();
+		if ( !p.bDbfDisabled ) {
+			br.SE();
+			br.SE();
+			if ( p.bChromaToolOffsets )
+				for ( int i = 0; i < 4; ++i )
+					br.SE();
+		}
+	}
+	if ( !p.bNoPicPartition ) {
+		p.bRplInPh = br.Bit();
+		p.bSaoInPh = br.Bit();
+		p.bAlfInPh = br.Bit();
+		if ( (p.bWeighted || p.bWeightedBi) && p.bRplInPh )
+			p.bWpInPh = br.Bit();
+		p.bQpDeltaInPh = br.Bit();
+	}
+	p.bPhExtension = br.Bit();
+	p.bShExtension = br.Bit();
+	br.Bits( 1 ); // pps_extension_flag
 	p.bTruncated = br.Overrun();
 	p.bValid = !p.bTruncated;
+	p.bComplete = p.bValid;
 }
 
 static void VvcPpsOutput( const VvcPps& p, CCodecOutput& out )
 {
 	out.Begin( 2, "PPS id " + Num( p.nId ) + " (SPS " + Num( p.nSpsId ) + "): " + Num( p.nWidth ) + "x" + Num( p.nHeight ) + (p.bMixedNalTypes ? ", mixed NAL unit types" : "") );
 	out.Value( 3, "conformance window " + Flag( p.bConf ) + ", scaling window " + Flag( p.bScalingWindow ) + ", output_flag_present " + Flag( p.bOutputFlag )
-		+ ", no_pic_partition " + Flag( p.bNoPicPartition ) + " (further fields not decoded)" );
+		+ ", no_pic_partition " + Flag( p.bNoPicPartition ) );
+	if ( !p.bNoPicPartition && !p.vColW.empty() ) {
+		std::string s = "CTU " + Num( (QWORD)1 << p.nLog2Ctu ) + ", tiles " + Num( (QWORD)p.vColW.size() ) + "x" + Num( (QWORD)p.vRowH.size() );
+		if ( p.bRectSlice )
+			s += p.bSingleSlicePerSubpic ? ", one rectangular slice per subpicture" : ", " + Num( p.nSlices ) + (p.nSlices == 1 ? " rectangular slice" : " rectangular slices");
+		else
+			s += ", raster scan slices";
+		s += ", loop filter across tiles " + Flag( p.bLoopAcrossTiles ) + ", across slices " + Flag( p.bLoopAcrossSlices );
+		out.Value( 3, s );
+		if ( !p.bPartitionComplete )
+			out.Alert( ESeverity::Warning, "PPS: the rectangular slice layout does not fit the tiles!" );
+	}
+	if ( p.bSubpicIdMapping )
+		out.Value( 3, "subpicture ids (" + Num( p.nSubpics ) + ", " + Num( p.nSubpicIdLen ) + " bit)" );
+	if ( p.bValid ) {
+		std::string s = "init_qp " + SNum( p.nInitQp ) + ", num_ref_idx_default_active " + Num( p.aNumRefIdxDefault[0] ) + "/" + Num( p.aNumRefIdxDefault[1] );
+		if ( p.bCabacInit ) Append( s, "cabac_init" );
+		if ( p.bWeighted || p.bWeightedBi ) Append( s, std::string( "weighted prediction" ) + (p.bWeighted && p.bWeightedBi ? " P/B" : p.bWeighted ? " P" : " B") );
+		if ( p.bWraparound ) Append( s, "wraparound" );
+		if ( p.bCuQpDelta ) Append( s, "cu_qp_delta" );
+		if ( p.bChromaToolOffsets ) Append( s, "chroma QP offsets" );
+		if ( p.bDbfControl ) Append( s, std::string( "deblocking " ) + (p.bDbfDisabled ? "disabled" : "enabled") + (p.bDbfOverride ? " (override)" : "") );
+		std::string sPh;
+		if ( p.bRplInPh ) Append( sPh, "RPL" );
+		if ( p.bWpInPh ) Append( sPh, "weights" );
+		if ( p.bSaoInPh ) Append( sPh, "SAO" );
+		if ( p.bAlfInPh ) Append( sPh, "ALF" );
+		if ( p.bQpDeltaInPh ) Append( sPh, "QP delta" );
+		if ( p.bDbfInPh ) Append( sPh, "deblocking" );
+		if ( !sPh.empty() )
+			s += "; in the picture header: " + sPh;
+		out.Value( 3, s );
+	}
 	if ( p.bTruncated )
 		out.Alert( ESeverity::Warning, "PPS truncated or invalid!" );
 	out.End();
@@ -2830,6 +3158,14 @@ struct CH26xStream::CImpl {
 	std::map<unsigned, VvcSps> mVvcSps;
 	std::map<unsigned, VvcPps> mVvcPps;
 	std::map<unsigned, VvcVps> mVvcVps;
+	std::set<VvcApsKey> sVvcAps;                // received adaptation parameter sets
+	QWORD aVvcApsCount[3] = {}, nVvcApsReserved = 0, nApsMissing = 0, nVvcSliceUnknown = 0, nVvcBadSubpicId = 0;
+	unsigned nVvcFirstBadSubpicId = 0;
+	std::string sFirstApsMissing;
+	bool bVvcIrapSeen = false;
+	QWORD nVvcRprPics = 0, nVvcSizeErrors = 0, nVvcSizeChanges = 0, nVvcPicSizes = 0, nVvcSubpicErrors = 0;
+	unsigned nVvcLastSize = 0, nVvcMinW = 0xFFFFFFFF, nVvcMinH = 0xFFFFFFFF;
+	std::string sVvcSizeError, sVvcSubpicError;
 
 	// distinct parameter sets for the output
 	struct PsOut { unsigned nType = 0; std::vector<BYTE> vData; CCodecOutput out; QWORD nCount = 0; };
@@ -2870,8 +3206,23 @@ struct CH26xStream::CImpl {
 		unsigned nFrameNum = 0, nPpsId = 0, nPocLsb = 0, nIdrPicId = 0, nRefIdc = 0;
 		int nDeltaBottom = 0, aDelta[2] = {};
 		unsigned nSlices = 0;
+		// picture order count: AVC from the SPS (pAvcSps), HEVC/VVC from the slice/picture header lsb (bPocLsb)
+		const AvcSps* pAvcSps = nullptr;
+		bool bPocLsb = false, bNonRef = false; // bNonRef: VVC ph_non_ref_pic_flag
+		unsigned nLog2MaxPocLsb = 4;
+		int nDeclReorder = -1;                 // max_num_reorder_frames / sps_max_num_reorder_pics of the SPS, -1 unknown
 	};
 	Pic cur;
+
+	// picture order count (base layer)
+	bool bPocStarted = false, bSkipRasl = false, bPocFields = false;
+	int nPrevPocMsb = 0, nPrevTid0Poc = 0;
+	unsigned nPrevPocLsb = 0, nPrevFrameNum = 0, nPocPeriod = 0;
+	long long nPrevFrameNumOffset = 0;
+	std::vector<int> vPeriodPocs;          // POCs of the current period in decoding order (last 128, frames only)
+	QWORD nPocPics = 0, nReorderOver = 0, nFirstReorderOver = 0;
+	unsigned nReorderMax = 0;
+	int nDeclReorder = -1;
 	bool bPendingRecovery = false;
 	int nPendingPicStruct = -1;
 
@@ -2886,6 +3237,7 @@ struct CH26xStream::CImpl {
 
 	// samples (Frame())
 	QWORD nSamples = 0, nSamplesNoPic = 0, nSamplesMultiPic = 0, nIncomplete = 0;
+	QWORD nSingleField = 0, nFirstSingleField = 0, nSameParity = 0, nFirstSameParity = 0; // AVC field pictures per sample
 	QWORD nCKey = 0, nCKeyNonKey = 0, nCKeyRecovery = 0, nCKeyIntra = 0, nCKeyCra = 0, nCKeyGdr = 0, nMissedKey = 0;
 	QWORD nFirstCKeyNonKey = 0, nFirstMissedKey = 0;
 	H26xFrame frame;
@@ -2992,6 +3344,7 @@ struct CH26xStream::CImpl {
 		}
 		if ( v.bTiming ) {
 			info.nUnitsInTick = v.nUnitsInTick;
+			info.bFixedFrameRate = v.bFixedFrameRate;
 			info.nTimeScale = v.nTimeScale;
 			QWORD n = 0, d = 0;
 			if ( TimingFps( e, v.nUnitsInTick, v.nTimeScale, n, d ) ) {
@@ -3246,6 +3599,127 @@ struct CH26xStream::CImpl {
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------------
+	// picture order count of a base layer picture (H.264 8.2.1, H.265 8.3.1, H.266 8.3.1); bReset: the POC starts anew
+	// (IDR, IRAP with NoRaslOutputFlag/NoOutputBeforeRecoveryFlag). memory_management_control_operation 5 (AVC) is not
+	// detected, the dec_ref_pic_marking is not parsed.
+
+	static int MsbFromPrev( unsigned nLsb, unsigned nPrevLsb, int nPrevMsb, unsigned nMaxLsb )
+	{
+		if ( nLsb < nPrevLsb && nPrevLsb - nLsb >= nMaxLsb / 2 )
+			return nPrevMsb + (int)nMaxLsb;
+		if ( nLsb > nPrevLsb && nLsb - nPrevLsb > nMaxLsb / 2 )
+			return nPrevMsb - (int)nMaxLsb;
+		return nPrevMsb;
+	}
+
+	bool AvcPoc( const Pic& p, int& nPoc, bool& bReset )
+	{
+		const AvcSps* s = p.pAvcSps;
+		if ( !s || s->nLog2MaxPocLsb > 16 || s->nLog2MaxFrameNum > 16 )
+			return false;
+		bReset = p.bIdr;
+		int nTop = 0, nBottom = 0;
+		if ( s->nPocType == 0 ) {
+			const unsigned nMaxLsb = 1u << s->nLog2MaxPocLsb;
+			const int nMsb = p.bIdr ? 0 : MsbFromPrev( p.nPocLsb, nPrevPocLsb, nPrevPocMsb, nMaxLsb );
+			nTop = nMsb + (int)p.nPocLsb;
+			nBottom = p.bField ? nTop : nTop + p.nDeltaBottom;
+			if ( p.bRef ) {
+				nPrevPocMsb = nMsb;
+				nPrevPocLsb = p.nPocLsb;
+			}
+		} else {
+			const long long nMaxFrameNum = 1ll << s->nLog2MaxFrameNum;
+			const long long nOffset = p.bIdr ? 0 : nPrevFrameNum > p.nFrameNum ? nPrevFrameNumOffset + nMaxFrameNum : nPrevFrameNumOffset;
+			nPrevFrameNumOffset = nOffset;
+			nPrevFrameNum = p.nFrameNum;
+			if ( s->nPocType == 2 ) {
+				nTop = nBottom = p.bIdr ? 0 : (int)(2 * (nOffset + p.nFrameNum) - (p.bRef ? 0 : 1));
+			} else if ( s->nPocType == 1 ) {
+				const long long nCycle = (long long)s->vOffsetRefFrame.size();
+				long long nAbs = nCycle ? nOffset + p.nFrameNum : 0;
+				if ( !p.bRef && nAbs > 0 )
+					--nAbs;
+				long long nExpected = 0;
+				if ( nAbs > 0 ) {
+					long long nDeltaCycle = 0;
+					for ( const int d : s->vOffsetRefFrame )
+						nDeltaCycle += d;
+					nExpected = (nAbs - 1) / nCycle * nDeltaCycle;
+					for ( long long i = 0; i <= (nAbs - 1) % nCycle; ++i )
+						nExpected += s->vOffsetRefFrame[(size_t)i];
+				}
+				if ( !p.bRef )
+					nExpected += s->nOffsetNonRef;
+				nTop = (int)nExpected + p.aDelta[0];
+				nBottom = p.bField ? (int)nExpected + s->nOffsetTopToBottom + p.aDelta[0] : nTop + s->nOffsetTopToBottom + p.aDelta[1];
+			} else
+				return false;
+		}
+		nPoc = p.bField ? (p.bBottom ? nBottom : nTop) : std::min( nTop, nBottom );
+		return true;
+	}
+
+	bool HevcVvcPoc( const Pic& p, int& nPoc, bool& bReset )
+	{
+		if ( !p.bPocLsb && !(p.bIdr && e == EH26x::Hevc) ) // HEVC IDR: slice_pic_order_cnt_lsb is not sent, 0
+			return false;
+		const unsigned nMaxLsb = 1u << std::min( p.nLog2MaxPocLsb, 16u );
+		const unsigned nLsb = p.bIdr && e == EH26x::Hevc ? 0 : p.nPocLsb;
+		// HEVC: IDR, BLA and the first CRA; VVC: IDR and the first CRA/GDR start a coded video sequence
+		const bool bStart = p.bIdr || p.bBla || ((p.bCra || p.bGdr) && !bPocStarted);
+		if ( p.bIrap || p.bGdr )
+			bSkipRasl = p.bCra && bStart; // RASL pictures of a CRA that starts the stream are not output
+		if ( p.bRasl && bSkipRasl )
+			return false;
+		int nMsb = 0;
+		if ( !bStart ) {
+			const unsigned nPrevLsb = (unsigned)nPrevTid0Poc & (nMaxLsb - 1);
+			nMsb = MsbFromPrev( nLsb, nPrevLsb, nPrevTid0Poc - (int)nPrevLsb, nMaxLsb );
+		}
+		nPoc = nMsb + (int)nLsb;
+		bReset = bStart;
+		// prevTid0Pic: TemporalId 0, not RASL/RADL, not a sub-layer non-reference picture (HEVC) / ph_non_ref_pic_flag 0 (VVC)
+		const bool bNonRef = e == EH26x::Hevc ? !p.bRef : p.bNonRef;
+		if ( p.nTid == 0 && !p.bRasl && !p.bRadl && !bNonRef )
+			nPrevTid0Poc = nPoc;
+		return true;
+	}
+
+	// POC of the finished base layer picture, display order statistics (reorder depth)
+	bool PicturePoc( const Pic& p, int& nPoc )
+	{
+		bool bReset = false;
+		if ( !(e == EH26x::Avc ? AvcPoc( p, nPoc, bReset ) : HevcVvcPoc( p, nPoc, bReset )) )
+			return false;
+		if ( bReset && bPocStarted ) {
+			++nPocPeriod;
+			vPeriodPocs.clear();
+		}
+		bPocStarted = true;
+		++nPocPics;
+		if ( p.bField ) {
+			bPocFields = true;
+			return true;
+		}
+		// reorder depth: pictures before this one in decoding order that follow it in output order
+		unsigned nReorder = 0;
+		for ( const int n : vPeriodPocs )
+			if ( n > nPoc )
+				++nReorder;
+		nReorderMax = std::max( nReorderMax, nReorder );
+		if ( p.nDeclReorder >= 0 ) {
+			nDeclReorder = p.nDeclReorder;
+			if ( nReorder > (unsigned)p.nDeclReorder && nReorderOver++ == 0 )
+				nFirstReorderOver = nPics;
+		}
+		vPeriodPocs.push_back( nPoc );
+		if ( vPeriodPocs.size() > 128 )
+			vPeriodPocs.erase( vPeriodPocs.begin() );
+		return true;
+	}
+
+	// ---------------------------------------------------------------------------------------------------------------------
 	// pictures
 
 	void FinishPicture()
@@ -3263,6 +3737,8 @@ struct CH26xStream::CImpl {
 			return;
 		}
 		++nPics;
+		int nPoc = 0;
+		const bool bPoc = PicturePoc( p, nPoc );
 		++(p.bField ? nFieldPics : nFramePics);
 		if ( p.nTid < 8 )
 			++aTidPics[p.nTid];
@@ -3324,8 +3800,19 @@ struct CH26xStream::CImpl {
 				frame.bIntra = bIntra;
 				frame.bLeading = p.bRasl || p.bRadl;
 				frame.cType = c;
+				frame.bPoc = bPoc;
+				frame.nPoc = nPoc;
+				frame.nPocPeriod = nPocPeriod;
+				frame.nNalType = p.nNalType;
+				frame.bRef = e == EH26x::Vvc ? !p.bNonRef : p.bRef;
+				frame.bRasl = p.bRasl;
+				frame.bRadl = p.bRadl;
 			}
 			frame.bPicture = true;
+			if ( p.bField ) {
+				++frame.nFields;
+				(p.bBottom ? frame.bBottomField : frame.bTopField) = true;
+			}
 		}
 		// access unit trace of the byte stream
 		++nAUs;
@@ -3376,6 +3863,8 @@ struct CH26xStream::CImpl {
 		}
 		bool bRedundant = false;
 		if ( ps ) {
+			s.pAvcSps = ps;
+			s.nDeclReorder = ps->vui.bRestriction ? (int)ps->vui.nMaxReorder : -1;
 			if ( ps->bSeparate )
 				br.Bits( 2 );
 			s.nFrameNum = Bitsc( br, ps->nLog2MaxFrameNum );
@@ -3472,7 +3961,8 @@ struct CH26xStream::CImpl {
 		else if ( nMissingPps++ == 0 )
 			nFirstMissingPps = nPpsId;
 		int nType = -1;
-		bool bDependent = false;
+		bool bDependent = false, bPocLsb = false;
+		unsigned nPocLsb = 0;
 		if ( pp != mHevcPps.end() && ps ) {
 			if ( !bFirst ) {
 				if ( pp->second.bDependentSlices )
@@ -3488,11 +3978,25 @@ struct CH26xStream::CImpl {
 				const unsigned v = UEc( br, 9 );
 				if ( !br.Overrun() && v <= 2 )
 					nType = (int)v;
+				if ( bFirst && nType >= 0 && t != 19 && t != 20 ) {
+					if ( pp->second.bOutputFlag )
+						br.Skip( 1 ); // pic_output_flag
+					if ( ps->bSeparate )
+						br.Skip( 2 ); // colour_plane_id
+					nPocLsb = br.Bits( (int)std::min( ps->nLog2MaxPocLsb, 16u ) );
+					bPocLsb = !br.Overrun();
+				}
 			}
 		}
 		if ( bFirst || !cur.bActive || cur.nLayer != nLayer ) {
 			Pic s;
 			s.nNalType = t;
+			s.nPocLsb = nPocLsb;
+			s.bPocLsb = bPocLsb;
+			if ( ps ) {
+				s.nLog2MaxPocLsb = ps->nLog2MaxPocLsb;
+				s.nDeclReorder = (int)ps->aNumReorder[std::min( ps->nMaxSubLayers, 8u ) - 1];
+			}
 			s.nLayer = nLayer;
 			s.nTid = nTid;
 			s.bIrap = t >= 16 && t <= 23;
@@ -3516,18 +4020,325 @@ struct CH26xStream::CImpl {
 	}
 
 	// VVC: picture header in a PH NAL unit or in the slice header (sh_picture_header_in_slice_header_flag)
-	static void VvcPictureHeader( CBitReader& br, Pic& s )
+	struct VvcPhInfo {
+		bool bValid = false;    // PPS/SPS known, picture order count read
+		bool bComplete = false; // picture_header_structure() read to its end: the slice headers can be read
+		unsigned nPpsId = 0;
+		bool bInter = false, bIntra = true;
+	};
+	VvcPhInfo vvcPh;           // picture header of the current picture
+
+	// APS referenced by a picture or slice header (0 ALF, 1 LMCS, 2 scaling list)
+	void UseVvcAps( unsigned nType, unsigned nId )
 	{
+		if ( !bVvcIrapSeen || sVvcAps.count( { nType, nId } ) )
+			return;
+		if ( nApsMissing++ == 0 )
+			sFirstApsMissing = std::string( nType == 0 ? "ALF" : nType == 1 ? "LMCS" : "scaling list" ) + " APS id " + Num( nId );
+	}
+	void VvcAlfAps( CBitReader& br, const VvcSps& sps ) // ALF part of the picture or slice header
+	{
+		if ( !br.Bit() ) // ph_alf_enabled_flag / sh_alf_enabled_flag
+			return;
+		const unsigned n = br.Bits( 3 );
+		for ( unsigned i = 0; i < n; ++i )
+			UseVvcAps( 0, br.Bits( 3 ) );
+		bool bCb = false, bCr = false;
+		if ( sps.nChroma != 0 ) {
+			bCb = br.Bit();
+			bCr = br.Bit();
+		}
+		if ( bCb || bCr )
+			UseVvcAps( 0, br.Bits( 3 ) );
+		if ( sps.bCcAlf ) {
+			if ( br.Bit() )
+				UseVvcAps( 0, br.Bits( 3 ) );
+			if ( br.Bit() )
+				UseVvcAps( 0, br.Bits( 3 ) );
+		}
+	}
+	// 7.3.9 ref_pic_lists()
+	static bool VvcRefPicLists( CBitReader& br, const VvcSps& sps, const VvcPps& pps, VvcRpl aRpl[2] )
+	{
+		bool bSps[2] = {};
+		unsigned aIdx[2] = {};
+		for ( unsigned i = 0; i < 2; ++i ) {
+			const bool bSignalled = i == 0 || pps.bRpl1IdxPresent;
+			if ( sps.aNumRpl[i] > 0 && bSignalled )
+				bSps[i] = br.Bit();
+			else if ( sps.aNumRpl[i] > 0 )
+				bSps[i] = bSps[0]; // inferred
+			if ( bSps[i] ) {
+				if ( sps.aNumRpl[i] > 1 && bSignalled )
+					aIdx[i] = br.Bits( (int)CeilLog2( sps.aNumRpl[i] ) );
+				else if ( i == 1 && sps.aNumRpl[1] > 1 )
+					aIdx[1] = aIdx[0];
+				if ( aIdx[i] >= sps.vRpl[i].size() )
+					return false;
+				aRpl[i] = sps.vRpl[i][aIdx[i]];
+			} else
+				aRpl[i] = ParseVvcRpl( br, sps.aNumRpl[i], sps.aNumRpl[i], sps.bLongTerm, sps.bInterLayer, sps.bWeighted || sps.bWeightedBi, sps.nLog2MaxPocLsb );
+			for ( unsigned j = 0; j < aRpl[i].nLtrp && !br.Overrun(); ++j ) {
+				if ( aRpl[i].bLtrpInHeader )
+					br.Skip( sps.nLog2MaxPocLsb ); // poc_lsb_lt
+				if ( br.Bit() ) // delta_poc_msb_cycle_present_flag
+					br.UE();
+			}
+		}
+		return !br.Overrun();
+	}
+	// 7.3.8 pred_weight_table() in the picture header (pps_wp_info_in_ph_flag)
+	static void VvcPredWeightTable( CBitReader& br, const VvcSps& sps, const VvcPps& pps, unsigned nEntriesL1 )
+	{
+		br.UE(); // luma_log2_weight_denom
+		if ( sps.nChroma != 0 )
+			br.SE();
+		for ( unsigned l = 0; l < 2 && !br.Overrun(); ++l ) {
+			unsigned n = 0;
+			if ( l == 0 || (pps.bWeightedBi && nEntriesL1 > 0) )
+				n = UEc( br, 15 ); // num_l0_weights / num_l1_weights
+			std::vector<bool> vLuma( n ), vChroma( n );
+			for ( unsigned i = 0; i < n; ++i )
+				vLuma[i] = br.Bit();
+			if ( sps.nChroma != 0 )
+				for ( unsigned i = 0; i < n; ++i )
+					vChroma[i] = br.Bit();
+			for ( unsigned i = 0; i < n && !br.Overrun(); ++i ) {
+				if ( vLuma[i] ) {
+					br.SE();
+					br.SE();
+				}
+				if ( vChroma[i] )
+					for ( int j = 0; j < 4; ++j )
+						br.SE();
+			}
+		}
+	}
+	// 7.3.2.8 picture_header_structure()
+	void VvcPictureHeader( CBitReader& br, Pic& s )
+	{
+		vvcPh = VvcPhInfo();
 		const bool bGdrOrIrap = br.Bit();
-		br.Bits( 1 ); // ph_non_ref_pic_flag
+		s.bNonRef = br.Bit(); // ph_non_ref_pic_flag
+		s.bRef = !s.bNonRef;
+		bool bGdr = false;
 		if ( bGdrOrIrap )
-			s.bGdr = br.Bit();
-		const bool bInter = br.Bit();
-		if ( bInter ) {
-			br.Bits( 1 ); // ph_intra_slice_allowed_flag
-			s.bP = true;
+			bGdr = s.bGdr = br.Bit();
+		vvcPh.bInter = br.Bit();
+		vvcPh.bIntra = vvcPh.bInter ? br.Bit() : true;
+		vvcPh.nPpsId = UEc( br, 63 );
+		const auto pp = mVvcPps.find( vvcPh.nPpsId );
+		if ( pp == mVvcPps.end() || br.Overrun() )
+			return;
+		const auto ps = mVvcSps.find( pp->second.nSpsId );
+		if ( ps == mVvcSps.end() )
+			return;
+		const VvcPps& pps = pp->second;
+		const VvcSps& sps = ps->second;
+		s.nLog2MaxPocLsb = sps.nLog2MaxPocLsb;
+		s.nPocLsb = br.Bits( (int)std::min( sps.nLog2MaxPocLsb, 16u ) );
+		s.bPocLsb = !br.Overrun();
+		if ( sps.bPtl )
+			s.nDeclReorder = (int)sps.nNumReorder;
+		vvcPh.bValid = s.bPocLsb;
+		VvcPictureChecks( sps, pps );
+		if ( !sps.bComplete || !pps.bComplete )
+			return;
+		if ( bGdr )
+			br.UE(); // ph_recovery_poc_cnt
+		br.Skip( sps.nExtraPhBits );
+		if ( sps.bPocMsbCycle && br.Bit() )
+			br.Skip( sps.nPocMsbCycleLen );
+		if ( sps.bAlf && pps.bAlfInPh )
+			VvcAlfAps( br, sps );
+		if ( sps.bLmcs && br.Bit() ) {
+			UseVvcAps( 1, br.Bits( 2 ) );
+			if ( sps.nChroma != 0 )
+				br.Bits( 1 ); // ph_chroma_residual_scale_flag
+		}
+		if ( sps.bScaling && br.Bit() )
+			UseVvcAps( 2, br.Bits( 3 ) );
+		if ( sps.bVirtualBoundaries && !sps.bVirtualBoundariesInSps && br.Bit() )
+			for ( int k = 0; k < 2; ++k )
+				for ( unsigned i = 0, n = UEc( br, 3 ); i < n; ++i )
+					br.UE();
+		if ( pps.bOutputFlag && !s.bNonRef )
+			br.Bits( 1 ); // ph_pic_output_flag
+		VvcRpl aRpl[2];
+		if ( pps.bRplInPh && !VvcRefPicLists( br, sps, pps, aRpl ) )
+			return;
+		bool bOverride = false;
+		if ( sps.bPartitionOverride )
+			bOverride = br.Bit();
+		auto Partition = [&br]() {
+			br.UE();
+			if ( br.UE() != 0 ) {
+				br.UE();
+				br.UE();
+			}
+		};
+		if ( vvcPh.bIntra ) {
+			if ( bOverride ) {
+				Partition();
+				if ( sps.bDualTree )
+					Partition();
+			}
+			if ( pps.bCuQpDelta )
+				br.UE();
+			if ( pps.bCuChromaQpOffsetList )
+				br.UE();
+		}
+		if ( vvcPh.bInter ) {
+			if ( bOverride )
+				Partition();
+			if ( pps.bCuQpDelta )
+				br.UE();
+			if ( pps.bCuChromaQpOffsetList )
+				br.UE();
+			if ( sps.bTmvp && br.Bit() && pps.bRplInPh ) { // ph_temporal_mvp_enabled_flag
+				bool bL0 = true;
+				if ( aRpl[1].nEntries > 0 )
+					bL0 = br.Bit(); // ph_collocated_from_l0_flag
+				if ( (bL0 && aRpl[0].nEntries > 1) || (!bL0 && aRpl[1].nEntries > 1) )
+					br.UE(); // ph_collocated_ref_idx
+			}
+			if ( sps.bMmvdFullpel )
+				br.Bits( 1 );
+			if ( !pps.bRplInPh || aRpl[1].nEntries > 0 ) {
+				br.Bits( 1 ); // ph_mvd_l1_zero_flag
+				if ( sps.bBdofInPh )
+					br.Bits( 1 );
+				if ( sps.bDmvrInPh )
+					br.Bits( 1 );
+			}
+			if ( sps.bProfInPh )
+				br.Bits( 1 );
+			if ( (pps.bWeighted || pps.bWeightedBi) && pps.bWpInPh )
+				VvcPredWeightTable( br, sps, pps, aRpl[1].nEntries );
+		}
+		if ( pps.bQpDeltaInPh )
+			br.SE();
+		if ( sps.bJointCbCr )
+			br.Bits( 1 ); // ph_joint_cbcr_sign_flag
+		if ( sps.bSao && pps.bSaoInPh ) {
+			br.Bits( 1 );
+			if ( sps.nChroma != 0 )
+				br.Bits( 1 );
+		}
+		if ( pps.bDbfInPh && br.Bit() ) { // ph_deblocking_params_present_flag
+			bool bDisabled = false;
+			if ( !pps.bDbfDisabled )
+				bDisabled = br.Bit();
+			if ( !bDisabled )
+				for ( int i = 0; i < (pps.bChromaToolOffsets ? 6 : 2); ++i )
+					br.SE();
+		}
+		if ( pps.bPhExtension )
+			br.Skip( 8 * (QWORD)UEc( br, 256 ) );
+		vvcPh.bComplete = !br.Overrun();
+	}
+	// per picture: size against the SPS (reference picture resampling), subpictures of SPS and PPS
+	void VvcPictureChecks( const VvcSps& sps, const VvcPps& pps )
+	{
+		const bool bSmaller = pps.nWidth != sps.nMaxW || pps.nHeight != sps.nMaxH;
+		if ( bSmaller ) {
+			++nVvcRprPics;
+			if ( !sps.bResChange || pps.nWidth > sps.nMaxW || pps.nHeight > sps.nMaxH ) {
+				if ( nVvcSizeErrors++ == 0 )
+					sVvcSizeError = Num( pps.nWidth ) + "x" + Num( pps.nHeight ) + " (PPS " + Num( pps.nId ) + "), SPS " + Num( sps.nMaxW ) + "x" + Num( sps.nMaxH )
+						+ (sps.bResChange ? "" : ", sps_res_change_in_clvs_allowed_flag 0");
+			}
+		}
+		const unsigned nSize = (pps.nWidth << 16) ^ pps.nHeight;
+		if ( nVvcPicSizes && nSize != nVvcLastSize )
+			++nVvcSizeChanges;
+		nVvcLastSize = nSize;
+		++nVvcPicSizes;
+		nVvcMinW = std::min( nVvcMinW, pps.nWidth );
+		nVvcMinH = std::min( nVvcMinH, pps.nHeight );
+		if ( sps.bSubpic && sps.nSubpics > 1 && (pps.bNoPicPartition || (pps.bSubpicIdMapping && pps.nSubpics != sps.nSubpics)) && nVvcSubpicErrors++ == 0 )
+			sVvcSubpicError = pps.bNoPicPartition ? "PPS " + Num( pps.nId ) + " has pps_no_pic_partition_flag 1 with " + Num( sps.nSubpics ) + " subpictures in the SPS"
+				: "PPS " + Num( pps.nId ) + " maps " + Num( pps.nSubpics ) + " subpicture ids, the SPS has " + Num( sps.nSubpics ) + " subpictures";
+	}
+	// number of rectangular slices in a subpicture (sh_slice_address length), -1 unknown
+	static int VvcSlicesInSubpic( const VvcSps& sps, const VvcPps& pps, unsigned nSubpic )
+	{
+		if ( pps.bNoPicPartition || pps.bSingleSlicePerSubpic )
+			return 1;
+		if ( !sps.bSubpic || sps.nSubpics <= 1 )
+			return (int)pps.nSlices;
+		if ( !pps.bPartitionComplete || pps.nLog2Ctu != sps.nLog2Ctb || nSubpic >= sps.vSubpics.size() )
+			return -1;
+		const VvcSubpic& sp = sps.vSubpics[nSubpic];
+		int n = 0;
+		for ( const auto& [x, y] : pps.vSliceCtu )
+			if ( x >= sp.nX && x < sp.nX + sp.nW && y >= sp.nY && y < sp.nY + sp.nH )
+				++n;
+		return n;
+	}
+	// 7.3.7 slice_header() after the picture header: sh_slice_type (0 B, 1 P, 2 I), -1 unknown; ALF APS of the slice
+	int VvcSliceType( CBitReader& br, unsigned t )
+	{
+		if ( !vvcPh.bComplete )
+			return -1;
+		const auto pp = mVvcPps.find( vvcPh.nPpsId );
+		if ( pp == mVvcPps.end() )
+			return -1;
+		const auto ps = mVvcSps.find( pp->second.nSpsId );
+		if ( ps == mVvcSps.end() )
+			return -1;
+		const VvcPps& pps = pp->second;
+		const VvcSps& sps = ps->second;
+		unsigned nSubpic = 0;
+		if ( sps.bSubpic ) {
+			const unsigned nId = br.Bits( (int)sps.nSubpicIdLen );
+			const std::vector<unsigned>& v = pps.bSubpicIdMapping ? pps.vSubpicIds : sps.vSubpicIds;
+			if ( sps.bSubpicIdExplicit ) {
+				const auto it = std::find( v.begin(), v.end(), nId );
+				nSubpic = it == v.end() ? sps.nSubpics : (unsigned)(it - v.begin());
+			} else
+				nSubpic = nId;
+			if ( nSubpic >= sps.nSubpics ) {
+				if ( nVvcBadSubpicId++ == 0 )
+					nVvcFirstBadSubpicId = nId;
+				return -1;
+			}
+		}
+		unsigned nAddress = 0;
+		const unsigned nTiles = pps.Tiles();
+		if ( pps.bRectSlice ) {
+			const int nSlices = VvcSlicesInSubpic( sps, pps, nSubpic );
+			if ( nSlices < 0 )
+				return -1;
+			if ( nSlices > 1 )
+				br.Skip( CeilLog2( (unsigned)nSlices ) );
+		} else if ( nTiles > 1 )
+			nAddress = br.Bits( (int)CeilLog2( nTiles ) );
+		br.Skip( sps.nExtraShBits );
+		if ( !pps.bRectSlice && nTiles > nAddress + 1 )
+			br.UE(); // sh_num_tiles_in_slice_minus1
+		const unsigned nType = vvcPh.bInter ? UEc( br, 3 ) : 2;
+		if ( (t >= 7 && t <= 10) )
+			br.Bits( 1 ); // sh_no_output_of_prior_pics_flag
+		if ( sps.bAlf && !pps.bAlfInPh )
+			VvcAlfAps( br, sps );
+		if ( br.Overrun() || nType > 2 )
+			return -1;
+		return (int)nType;
+	}
+	// 7.3.2.6 adaptation_parameter_set_rbsp(): type and id
+	void VvcAps( const BYTE* p, size_t n )
+	{
+		NalRbsp( p, n, 2, vRbsp, 4 );
+		CBitReader br( vRbsp.data(), vRbsp.size() );
+		const unsigned nType = br.Bits( 3 ), nId = br.Bits( 5 );
+		if ( br.Overrun() )
+			return;
+		if ( nType <= 2 ) {
+			sVvcAps.insert( { nType, nId } );
+			++aVvcApsCount[nType];
 		} else
-			s.bI = true;
+			++nVvcApsReserved;
 	}
 
 	static Pic VvcPic( unsigned t, unsigned nLayer, unsigned nTid )
@@ -3540,33 +4351,25 @@ struct CH26xStream::CImpl {
 	}
 	void VvcPh( unsigned nLayer, unsigned nTid, const BYTE* p, size_t n )
 	{
-		NalRbsp( p, n, 2, vRbsp, 32 );
+		NalRbsp( p, n, 2, vRbsp, 1024 );
 		CBitReader br( vRbsp.data(), vRbsp.size() );
 		Pic s = VvcPic( 19, nLayer, nTid );
 		VvcPictureHeader( br, s );
-		if ( br.Overrun() ) {
-			s.bI = s.bP = false;
-			s.bUnknownType = true;
-		}
-		StartPicture( s );
+		StartPicture( s ); // the slices set the picture type
 		cur.bGdr = false; // set by the slices (GDR NAL unit type)
 	}
 	void VvcSlice( unsigned t, unsigned nLayer, unsigned nTid, const BYTE* p, size_t n )
 	{
-		NalRbsp( p, n, 2, vRbsp, 32 );
+		NalRbsp( p, n, 2, vRbsp, 1024 );
 		CBitReader br( vRbsp.data(), vRbsp.size() );
 		if ( br.Bit() ) { // sh_picture_header_in_slice_header_flag
 			Pic s = VvcPic( t, nLayer, nTid );
 			VvcPictureHeader( br, s );
-			if ( br.Overrun() ) {
-				s.bI = s.bP = false;
-				s.bUnknownType = true;
-			}
 			s.bGdr = false;
 			StartPicture( s );
 		} else if ( !cur.bActive || cur.nLayer != nLayer ) {
 			Pic s = VvcPic( t, nLayer, nTid );
-			s.bUnknownType = true;
+			vvcPh = VvcPhInfo(); // no picture header for this picture
 			StartPicture( s );
 		}
 		cur.nNalType = t;
@@ -3576,6 +4379,14 @@ struct CH26xStream::CImpl {
 		cur.bIrap |= t >= 7 && t <= 9;
 		cur.bRasl |= t == 3;
 		cur.bRadl |= t == 2;
+		if ( t >= 7 && t <= 10 )
+			bVvcIrapSeen = true;
+		switch ( VvcSliceType( br, t ) ) {
+		case 0: cur.bB = true; break;
+		case 1: cur.bP = true; break;
+		case 2: cur.bI = true; break;
+		default: cur.bUnknownType = true; ++nVvcSliceUnknown; break;
+		}
 		++cur.nSlices;
 	}
 
@@ -3651,6 +4462,8 @@ struct CH26xStream::CImpl {
 					VvcSlice( t, nLayer, nTid, p, n );
 			} else if ( t == 19 )
 				VvcPh( nLayer, nTid, p, n );
+			else if ( t == 17 || t == 18 )
+				VvcAps( p, n );
 			else if ( t == 23 || t == 24 )
 				Sei( p, n, t == 24, pDirect );
 			break;
@@ -3732,6 +4545,11 @@ struct CH26xStream::CImpl {
 			++nSamplesNoPic;
 		else if ( frame.nPictures > 1 )
 			++nSamplesMultiPic;
+		// field pictures: the two fields of a frame are expected in one sample
+		if ( bComplete && frame.nFields == 1 && nSingleField++ == 0 )
+			nFirstSingleField = nSamples;
+		else if ( frame.nFields == 2 && !(frame.bTopField && frame.bBottomField) && nSameParity++ == 0 )
+			nFirstSameParity = nSamples;
 		// container key frame flag
 		if ( nContainerKey >= 0 && frame.bPicture ) {
 			const QWORD nSample = nSamples - 1;
@@ -3876,6 +4694,10 @@ struct CH26xStream::CImpl {
 		const unsigned nLayer = e == EH26x::Hevc ? (((p[0] & 1u) << 5) | (p[1] >> 3)) : e == EH26x::Vvc ? (p[0] & 0x3Fu) : 0u;
 		if ( IsParamSet( t ) )
 			ParamSet( t, nLayer, p, n, &o );
+		else if ( e == EH26x::Vvc && (t == 17 || t == 18) ) {
+			VvcAps( p, n );
+			o.Value( 2, NalName( t ) + ", " + Num( n ) + " bytes" );
+		}
 		else if ( (e == EH26x::Avc && t == 6) || (e == EH26x::Hevc && (t == 39 || t == 40)) || (e == EH26x::Vvc && (t == 23 || t == 24)) ) {
 			o.Begin( 2, NalName( t ) + ", " + Num( n ) + " bytes" );
 			Sei( p, n, false, &o );
@@ -4239,6 +5061,40 @@ struct CH26xStream::CImpl {
 		}
 	}
 
+	// VVC: adaptation parameter sets, picture size changes, subpictures, slice headers
+	void VvcSummary( CCodecOutput& out ) const
+	{
+		if ( aVvcApsCount[0] || aVvcApsCount[1] || aVvcApsCount[2] ) {
+			std::string s;
+			const char* aName[3] = { "ALF", "LMCS", "scaling list" };
+			for ( unsigned k = 0; k < 3; ++k ) {
+				if ( !aVvcApsCount[k] )
+					continue;
+				std::string sIds;
+				for ( const VvcApsKey& a : sVvcAps )
+					if ( a.nType == k )
+						Append( sIds, Num( a.nId ), " " );
+				Append( s, std::string( aName[k] ) + " " + Num( aVvcApsCount[k] ) + " (ids " + sIds + ")" );
+			}
+			out.Value( 2, "Adaptation parameter sets: " + s );
+		}
+		if ( nVvcApsReserved )
+			out.Alert( ESeverity::Warning, Num( nVvcApsReserved ) + " APS with a reserved aps_params_type!" );
+		if ( nApsMissing )
+			out.Alert( ESeverity::Error, Num( nApsMissing ) + " references of picture or slice headers to adaptation parameter sets that were not received (first: " + sFirstApsMissing + ")!" );
+		if ( nVvcRprPics )
+			out.Value( 2, "Reference picture resampling: " + Num( nVvcRprPics ) + " of " + Num( nVvcPicSizes ) + " pictures smaller than the SPS maximum (down to " + Num( nVvcMinW ) + "x" + Num( nVvcMinH )
+				+ "), picture size changes " + Num( nVvcSizeChanges ) + " times" );
+		if ( nVvcSizeErrors )
+			out.Alert( ESeverity::Error, Num( nVvcSizeErrors ) + " pictures have a size that the SPS does not allow (first: " + sVvcSizeError + ")!" );
+		if ( nVvcSubpicErrors )
+			out.Alert( ESeverity::Error, Num( nVvcSubpicErrors ) + " pictures with subpictures that do not match the PPS (first: " + sVvcSubpicError + ")!" );
+		if ( nVvcBadSubpicId )
+			out.Alert( ESeverity::Error, Num( nVvcBadSubpicId ) + " slices with an unknown sh_subpic_id (first: " + Num( nVvcFirstBadSubpicId ) + ")!" );
+		if ( nVvcSliceUnknown )
+			out.Value( 2, Num( nVvcSliceUnknown ) + " slice headers not decoded (no picture header or parameter set, or not supported syntax): slice type unknown" );
+	}
+
 	void Summary( CCodecOutput& out ) const
 	{
 		// parameter sets
@@ -4294,6 +5150,8 @@ struct CH26xStream::CImpl {
 			out.Alert( ESeverity::Warning, Num( nMissingPps ) + " slices refer to a missing PPS (first: id " + Num( nFirstMissingPps ) + ")!" );
 		if ( nRedundant )
 			out.Value( 2, Num( nRedundant ) + " redundant coded slices (redundant_pic_cnt > 0)" );
+		if ( e == EH26x::Vvc )
+			VvcSummary( out );
 		// pictures
 		if ( nPics ) {
 			out.Value( 2, "Pictures: " + PicturesText() );
@@ -4311,7 +5169,14 @@ struct CH26xStream::CImpl {
 				sGop += ", closed GOPs";
 			if ( nIntraOnlyPics == nPics && nPics > 1 )
 				sGop += ", intra only";
+			if ( nPocPics > 1 && !bPocFields && (nReorderMax || nB) )
+				sGop += ", reorder depth " + Num( nReorderMax ) + " (picture order count)";
 			out.Value( 2, "GOP: " + sGop );
+			if ( nReorderOver ) {
+				const char* sName = e == EH26x::Avc ? "max_num_reorder_frames" : "max_num_reorder_pics";
+				out.Alert( ESeverity::Error, Num( nReorderOver ) + " pictures are reordered further than the SPS allows (" + sName + " " + Num( (unsigned)nDeclReorder )
+					+ "; up to " + Num( nReorderMax ) + " pictures precede a picture in decoding order and follow it in output order, first: picture " + Num( nFirstReorderOver ) + ")!" );
+			}
 			if ( nIdr == 0 && nIrapCra == 0 && nBla == 0 && nGdr == 0 && nSamples )
 				out.Alert( ESeverity::Info, nRecoveryI ? std::string( "No IDR/IRAP picture, random access via recovery point SEI." ) : std::string( "No IDR/IRAP picture found." ) );
 		}
@@ -4382,6 +5247,11 @@ struct CH26xStream::CImpl {
 				out.Alert( ESeverity::Info, Num( nSamplesNoPic ) + " of " + Num( nSamples ) + " samples contain no slice." );
 			if ( nSamplesMultiPic )
 				out.Value( 2, Num( nSamplesMultiPic ) + " samples contain more than one picture (field pairs/layers/views)" );
+			if ( nSingleField )
+				out.Alert( ESeverity::Info, Num( nSingleField ) + " samples contain a single field picture (first: sample " + Num( nFirstSingleField )
+					+ "): the fields of a frame are stored in separate samples, the sample count and the sample durations refer to fields." );
+			if ( nSameParity )
+				out.Alert( ESeverity::Warning, Num( nSameParity ) + " samples contain two fields of the same parity (first: sample " + Num( nFirstSameParity ) + ")!" );
 			if ( nIncomplete )
 				out.Value( nFieldPics ? 2 : 3, Num( nIncomplete ) + " samples were analysed partially (beginning of the sample)"
 					+ (nFieldPics ? ", the second field of a field pair that starts later in a sample is not counted" : "") );

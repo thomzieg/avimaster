@@ -143,7 +143,6 @@ protected:
 	static std::string ElementName(const BYTE* key);
 	static std::string AVCProfileName(DWORD n);
 	static std::string RsizName(DWORD n);
-	static std::string DNxCIDName(DWORD n);
 	static std::string SetTypeName(const UL& key, ESET& e);
 	std::string FormatItem(const SET& s, const PROP& p) const;
 	std::string FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) const;

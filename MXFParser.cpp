@@ -1,6 +1,7 @@
 #include "Helper.h"
 #include "MXFParser.h"
 #include "CodecMpegVideo.h"
+#include "CodecProVideo.h"
 #include "FLACParser.h"
 
 // MXF, SMPTE ST 377-1 (2004/2009/2011/2019), with the essence mappings ST 379 (generic container), 381 (MPEG/AVC), 382 (AES3/BWF),
@@ -608,33 +609,6 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	if ((n & 0xff00) == 0x0500)
 		return "IMF profile";
 	return "Rsiz 0x" + ToHexString((WORD)n);
-}
-
-/*static*/ std::string CMXFParser::DNxCIDName(DWORD n)
-{
-	switch (n) {
-	case 1235: return "DNxHD 1080p 10 bit 220x/175x/185x/365x";
-	case 1237: return "DNxHD 1080p 8 bit 115/120/145";
-	case 1238: return "DNxHD 1080p 8 bit 175/185/220";
-	case 1241: return "DNxHD 1080i 10 bit 185x/220x";
-	case 1242: return "DNxHD 1080i 8 bit 120/145";
-	case 1243: return "DNxHD 1080i 8 bit 185/220";
-	case 1244: return "DNxHD 1080i 1440 8 bit 120/145";
-	case 1250: return "DNxHD 720p 10 bit 90x/180x/220x";
-	case 1251: return "DNxHD 720p 8 bit 90/180/220";
-	case 1252: return "DNxHD 720p 8 bit 60/75/110";
-	case 1253: return "DNxHD 1080p 8 bit 36/45";
-	case 1256: return "DNxHD 1080p 4:4:4 10 bit 350x/440x";
-	case 1258: return "DNxHD 720p 8 bit 45/60";
-	case 1259: return "DNxHD 1080p 1440 8 bit 63/85";
-	case 1260: return "DNxHD 1080i 1440 8 bit 80/100";
-	case 1270: return "DNxHR 444";
-	case 1271: return "DNxHR HQX";
-	case 1272: return "DNxHR HQ";
-	case 1273: return "DNxHR SQ";
-	case 1274: return "DNxHR LB";
-	default: return "CID " + ToString(n);
-	}
 }
 
 /*static*/ std::string CMXFParser::ElementName(const BYTE* k)
@@ -2027,14 +2001,11 @@ void CMXFParser::DecodeDNx(int hti, ESSTRACK& t, const BYTE* p, DWORD n) const
 		return;
 	}
 	const DWORD nHeight = MXFBE16(p + 0x18), nWidth = MXFBE16(p + 0x1a), nCID = MXFBE32(p + 0x28);
-	const DWORD nBits = (p[0x21] >> 5) & 3;
-	const bool bInterlaced = (p[5] & 0x02) != 0;
 	t.nWidth = nWidth;
 	t.nHeight = nHeight;
-	t.sCodec = DNxCIDName(nCID);
+	t.sCodec = codec::Vc3CidName(nCID);
 	t.bIntraOnly = true;
-	t.sCodecDetail = "VC-3 frame: header prefix " + Hex(p, 5, 5) + ", " + DNxCIDName(nCID) + " (CID " + ToString(nCID) + "), " + ToString(nWidth) + "x" + ToString(nHeight)
-		+ (bInterlaced ? " per field, interlaced" : ", progressive") + ", " + (nBits == 1 ? "8 bit" : nBits == 2 ? "10 bit" : nBits == 3 ? "12 bit" : "bit depth ?");
+	t.sCodecDetail = codec::DescribeVc3Frame(std::span<const BYTE>(p, n));
 	OSNodeCreateValue(hti, 1, t.sCodecDetail);
 }
 
@@ -2046,18 +2017,12 @@ void CMXFParser::DecodeProRes(int hti, ESSTRACK& t, const BYTE* p, DWORD n) cons
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_WARNING, "ProRes frame header truncated!");
 		return;
 	}
-	const DWORD nFrameSize = MXFBE32(p), nHeaderSize = MXFBE16(p + 8), nWidth = MXFBE16(p + 16), nHeight = MXFBE16(p + 18);
-	const DWORD nChroma = p[20] >> 6, nInterlace = (p[20] >> 2) & 3, nAlpha = p[25] & 15;
-	std::string sCreator;
-	for (int i = 12; i < 16; ++i)
-		sCreator += (p[i] >= 0x20 && p[i] < 0x7f) ? (char)p[i] : '.';
+	const DWORD nWidth = MXFBE16(p + 16), nHeight = MXFBE16(p + 18);
+	const DWORD nChroma = p[20] >> 6;
 	t.nWidth = nWidth;
 	t.nHeight = nHeight;
 	t.nChroma = (nChroma == 2 ? 2u : nChroma == 3 ? 3u : 0u);
-	t.sCodecDetail = "ProRes frame: size " + ToString(nFrameSize) + ", header " + ToString(nHeaderSize) + ", version " + ToString(MXFBE16(p + 10)) + ", creator '" + sCreator + "', "
-		+ ToString(nWidth) + "x" + ToString(nHeight) + ", " + (nChroma == 2 ? "4:2:2" : nChroma == 3 ? "4:4:4" : "chroma ?")
-		+ (nInterlace == 0 ? ", progressive" : nInterlace == 1 ? ", interlaced, top field first" : nInterlace == 2 ? ", interlaced, bottom field first" : ", interlace mode 3")
-		+ ", primaries " + ToString((unsigned)p[22]) + ", transfer " + ToString((unsigned)p[23]) + ", matrix " + ToString((unsigned)p[24]) + (nAlpha ? ", alpha" : "");
+	t.sCodecDetail = codec::DescribeProResFrame(std::span<const BYTE>(p, n));
 	OSNodeCreateValue(hti, 1, t.sCodecDetail);
 }
 

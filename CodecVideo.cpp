@@ -5,6 +5,7 @@
 #include "CodecVPx.h"
 #include "CodecMpegVideo.h"
 #include "CodecVC1.h"
+#include "CodecProVideo.h"
 #include <algorithm>
 #include <cstring>
 
@@ -22,7 +23,7 @@ const char* VideoName( EVideo e )
 {
 	static constexpr const char* s_a[] = { "unknown video", "H.264/AVC", "H.265/HEVC", "H.266/VVC", "AV1", "VP8", "VP9",
 		"MPEG-1 Video", "MPEG-2 Video", "MPEG-4 Visual", "H.263", "Sorenson Spark (H.263)", "MS-MPEG-4 v1", "MS-MPEG-4 v2",
-		"MS-MPEG-4 v3", "Windows Media Video 7", "Windows Media Video 8", "VC-1 Simple/Main (WMV9)", "VC-1 Advanced" };
+		"MS-MPEG-4 v3", "Windows Media Video 7", "Windows Media Video 8", "VC-1 Simple/Main (WMV9)", "VC-1 Advanced", "Apple ProRes", "VC-3 (DNxHD/DNxHR)" };
 	return (size_t)e < std::size( s_a ) ? s_a[(size_t)e] : s_a[0];
 }
 
@@ -50,6 +51,8 @@ EVideo VideoFromVfwFourCC( FOURCC fcc )
 		{ FourCC( "H264" ), EVideo::Avc }, { FourCC( "X264" ), EVideo::Avc }, { FourCC( "AVC1" ), EVideo::Avc }, { FourCC( "DAVC" ), EVideo::Avc }, { FourCC( "VSSH" ), EVideo::Avc },
 		{ FourCC( "HEVC" ), EVideo::Hevc }, { FourCC( "H265" ), EVideo::Hevc }, { FourCC( "X265" ), EVideo::Hevc }, { FourCC( "HVC1" ), EVideo::Hevc }, { FourCC( "HEV1" ), EVideo::Hevc },
 		{ FourCC( "VVC1" ), EVideo::Vvc }, { FourCC( "H266" ), EVideo::Vvc }, { FourCC( "VVI1" ), EVideo::Vvc },
+		{ FourCC( "APCH" ), EVideo::ProRes }, { FourCC( "APCN" ), EVideo::ProRes }, { FourCC( "APCS" ), EVideo::ProRes }, { FourCC( "APCO" ), EVideo::ProRes },
+		{ FourCC( "AP4H" ), EVideo::ProRes }, { FourCC( "AP4X" ), EVideo::ProRes }, { FourCC( "AVDN" ), EVideo::Vc3 }, { FourCC( "AVDH" ), EVideo::Vc3 },
 		{ FourCC( "AV01" ), EVideo::Av1 }, { FourCC( "VP80" ), EVideo::Vp8 }, { FourCC( "VP90" ), EVideo::Vp9 },
 		{ FourCC( "MPG1" ), EVideo::Mpeg1 }, { FourCC( "PIM1" ), EVideo::Mpeg1 }, { FourCC( "VCR2" ), EVideo::Mpeg1 },
 		{ FourCC( "MPG2" ), EVideo::Mpeg2 }, { FourCC( "MPEG" ), EVideo::Mpeg2 }, { FourCC( "PIM2" ), EVideo::Mpeg2 }, { FourCC( "MMES" ), EVideo::Mpeg2 },
@@ -103,6 +106,8 @@ EVideo VideoFromIsoEntry( FOURCC fcc )
 		{ FourCC( "mp2v" ), EVideo::Mpeg2 }, { FourCC( "m2v1" ), EVideo::Mpeg2 }, { FourCC( "mx3p" ), EVideo::Mpeg2 }, { FourCC( "mx4p" ), EVideo::Mpeg2 },
 		{ FourCC( "mx5p" ), EVideo::Mpeg2 }, { FourCC( "mx3n" ), EVideo::Mpeg2 }, { FourCC( "mx4n" ), EVideo::Mpeg2 }, { FourCC( "mx5n" ), EVideo::Mpeg2 },
 		{ FourCC( "s263" ), EVideo::H263 }, { FourCC( "h263" ), EVideo::H263 }, { FourCC( "H263" ), EVideo::H263 },
+		{ FourCC( "apch" ), EVideo::ProRes }, { FourCC( "apcn" ), EVideo::ProRes }, { FourCC( "apcs" ), EVideo::ProRes }, { FourCC( "apco" ), EVideo::ProRes },
+		{ FourCC( "ap4h" ), EVideo::ProRes }, { FourCC( "ap4x" ), EVideo::ProRes }, { FourCC( "AVdn" ), EVideo::Vc3 }, { FourCC( "AVdh" ), EVideo::Vc3 },
 		{ FourCC( "vc-1" ), EVideo::Vc1Adv }, { FourCC( "WVC1" ), EVideo::Vc1Adv }, { FourCC( "WMV3" ), EVideo::Vc1 },
 		{ FourCC( "WMV2" ), EVideo::Wmv2 }, { FourCC( "WMV1" ), EVideo::Wmv1 },
 		{ FourCC( "DIVX" ), EVideo::Mpeg4 }, { FourCC( "XVID" ), EVideo::Mpeg4 }, { FourCC( "DX50" ), EVideo::Mpeg4 }, { FourCC( "3IV2" ), EVideo::Mpeg4 },
@@ -128,6 +133,8 @@ EVideo VideoFromMatroska( std::string_view s )
 		return EVideo::Hevc;
 	if ( s == "V_MPEGI/ISO/VVC" )
 		return EVideo::Vvc;
+	if ( s == "V_PRORES" )
+		return EVideo::ProRes;
 	if ( s == "V_AV1" )
 		return EVideo::Av1;
 	if ( s == "V_VP8" )
@@ -455,6 +462,18 @@ public:
 		f.nCoded = h.nPictures;
 		f.eType = h.cType == 'I' ? EFrameType::I : h.cType == 'P' ? EFrameType::P : h.cType == 'B' ? EFrameType::B : EFrameType::Unknown;
 		f.bIncomplete = !bComplete;
+		f.bPoc = h.bPoc;
+		f.nPoc = h.nPoc;
+		f.nPocPeriod = h.nPocPeriod;
+		f.nNalType = h.nNalType;
+		f.bRef = h.bRef;
+		f.bRasl = h.bRasl;
+		f.bRadl = h.bRadl;
+		f.bIntra = h.bIntra;
+		f.nFields = h.nFields;
+		f.bCra = h.bCra;
+		f.bGdr = h.bGdr;
+		f.bRecovery = h.bRecovery;
 		Sync();
 		return f;
 	}
@@ -477,6 +496,7 @@ private:
 		m_info.nSarH = i.nSarH;
 		m_info.nFpsNum = i.nFpsNum;
 		m_info.nFpsDen = i.nFpsDen;
+		m_info.bFixedFrameRate = i.bFixedFrameRate;
 		m_info.nBitDepth = i.nBitDepthLuma;
 		m_info.nChroma = i.nChromaFormat;
 		m_info.bInterlaced = i.bInterlaced;
@@ -512,6 +532,8 @@ std::unique_ptr<CVideoStream> CreateVideoStream( EVideo e )
 	case EVideo::MsMpeg4v1: case EVideo::MsMpeg4v2: case EVideo::MsMpeg4v3: case EVideo::Wmv1: case EVideo::Wmv2: return CreateMsVideoStream( e );
 	case EVideo::Vc1: return CreateVc1Stream( false );
 	case EVideo::Vc1Adv: return CreateVc1Stream( true );
+	case EVideo::ProRes: return CreateProResStream();
+	case EVideo::Vc3: return CreateVc3Stream();
 	case EVideo::Unknown: break;
 	}
 	return nullptr;

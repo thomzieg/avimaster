@@ -57,6 +57,9 @@
     <ClCompile Include="CodecVC1.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CodecProVideo.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CodecVideo.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -153,6 +156,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CodecVC1.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CodecProVideo.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CodecVideo.h">

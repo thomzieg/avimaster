@@ -617,6 +617,7 @@ struct CMOVIsoBoxDesc {
 		{ FCC('APRG'), "Avid Progressive", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		{ FCC('ARES'), "Avid Resolution (CID)", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		{ FCC('AVdh'), "Avid DNxHD Header", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		{ FCC('ADHR'), "Avid DNxHR Header", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		// HEIF / AVIF image items (in 'meta')
 		{ FCC('pitm'), "Primary Item", EBoxKind::BK_LEAF, &P::Box_pitm, true },
 		{ FCC('iinf'), "Item Information", EBoxKind::BK_LEAF, &P::Box_iinf, true },
@@ -957,6 +958,10 @@ void CMOVParser::Box_tfdt( int hti, CBoxReader& r )
 		m_vTrafs[m_nCurTraf].bTfdt = true;
 		m_vTrafs[m_nCurTraf].nTfdt = nTime;
 	}
+	if ( !r.Overrun() )
+		for ( MOVTrack& t : m_vTracks )
+			if ( t.nTrackID == m_Tfhd.nTrackID )
+				t.nFragDts = nTime; // decoding time of the first sample of the following 'trun'
 }
 
 void CMOVParser::Box_trun( int hti, CBoxReader& r )
@@ -991,22 +996,27 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 			pVideo = &t;
 	const size_t nMaxFrag = Settings.nVerbosity >= 4 ? MAX_CHECK_SAMPLES : MAX_VIDEO_SAMPLES;
 	QWORD nSamplePos = (f & 0x000001) ? m_Tfhd.nBase + (QWORD)(long long)nDataOffset : m_Tfhd.nNext;
-	auto AddSample = [&]( DWORD i, DWORD nSize, DWORD nFlags ) {
+	auto AddSample = [&]( DWORD i, DWORD nSize, DWORD nFlags, DWORD nDuration, long long nCto ) {
 		if ( !pVideo )
 			return;
 		++pVideo->nFragSamples;
 		const DWORD nSampleFlags = (f & 0x000400) ? nFlags : (i == 0 && (f & 0x000004)) ? nFirstFlags : nDefFlags;
 		if ( pVideo->vFragSamples.size() < nMaxFrag )
-			pVideo->vFragSamples.push_back( { nSamplePos, nSize, (nSampleFlags & 0x10000) == 0 } );
+			pVideo->vFragSamples.push_back( { nSamplePos, nSize, (nSampleFlags & 0x10000) == 0, pVideo->nFragDts, nCto, (BYTE)((nSampleFlags >> 20) & 0xFF) } );
+		pVideo->nFragDts += nDuration;
 	};
+	if ( pVideo && (f & 0x000800) )
+		pVideo->bFragCto = true;
 	if ( (f & 0x000f00) == 0 ) { // all samples use the defaults
 		DWORD nAdded = 0;
 		for ( ; nAdded < nCount && pVideo && pVideo->vFragSamples.size() < nMaxFrag; ++nAdded ) {
-			AddSample( nAdded, nDefSize, 0 );
+			AddSample( nAdded, nDefSize, 0, nDefDuration, 0 );
 			nSamplePos += nDefSize;
 		}
-		if ( pVideo )
+		if ( pVideo ) {
 			pVideo->nFragSamples += nCount - nAdded;
+			pVideo->nFragDts += (QWORD)(nCount - nAdded) * nDefDuration;
+		}
 		m_Tfhd.nNext = ((f & 0x000001) ? m_Tfhd.nBase + (QWORD)(long long)nDataOffset : m_Tfhd.nNext) + (QWORD)nCount * nDefSize;
 	}
 
@@ -1025,7 +1035,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 		if ( bPerSample ) {
 			nTotalDuration += nDuration;
 			nTotalSize += nSize;
-			AddSample( i, nSize, nFlags );
+			AddSample( i, nSize, nFlags, nDuration, (long long)(long)nOffset ); // signed: version 1, version 0 is often written signed
 			nSamplePos += nSize;
 		}
 		if ( ShowEntry( i ) ) {
@@ -1248,6 +1258,8 @@ void CMOVParser::Box_ctts( int hti, CBoxReader& r )
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
+	if ( MOVTrack* pT = CurTrack() )
+		pT->vCtts.clear();
 	const DWORD nCount = r.U32();
 	Value( hti, 2, "EntryCount", Num( nCount ) );
 	QWORD nCttsSamples = 0;
@@ -1261,6 +1273,8 @@ void CMOVParser::Box_ctts( int hti, CBoxReader& r )
 		const long nSigned = static_cast<long>( nRaw ); // version 0: unsigned, but often written signed
 		if ( nSampleCount && nSigned > nMaxOffset )
 			nMaxOffset = nSigned;
+		if ( MOVTrack* pT = CurTrack(); pT && pT->vCtts.size() < MAX_TRACK_TABLE )
+			pT->vCtts.emplace_back( nSampleCount, (long long)nSigned );
 		const std::string sOffset = v != 0 ? Num( nSigned ) : nSigned < 0 ? Num( nRaw ) + " (" + Num( nSigned ) + " signed)" : Num( nRaw );
 		if ( ShowEntry( i ) )
 			OSNodeCreateValue( hti, "Entry #" + Num( i + 1 ) + ": " + Num( nSampleCount ) + " samples, offset " + sOffset );
@@ -1278,8 +1292,15 @@ void CMOVParser::Box_cslg( int hti, CBoxReader& r )
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	static constexpr const char* sNames[] = { "CompositionToDTSShift", "LeastDecodeToDisplayDelta", "GreatestDecodeToDisplayDelta", "CompositionStartTime", "CompositionEndTime" };
-	for ( const auto sName : sNames )
-		Value( hti, 3, sName, v == 0 ? Num( r.S32() ) : Num( r.S64() ) );
+	MOVTrack* pTrack = CurTrack();
+	for ( size_t i = 0; i < 5; ++i ) {
+		const long long n = v == 0 ? (long long)r.S32() : r.S64();
+		Value( hti, 3, sNames[i], Num( n ) );
+		if ( pTrack )
+			pTrack->aCslg[i] = n;
+	}
+	if ( pTrack && !r.Overrun() )
+		pTrack->bCslg = true;
 }
 
 void CMOVParser::Box_stss( int hti, CBoxReader& r )
@@ -1486,9 +1507,14 @@ void CMOVParser::Box_sdtp( int hti, CBoxReader& r )
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	const DWORD nCount = r.Remaining(); // one byte per sample, count from stsz
+	MOVTrack* pSdtp = m_nCurTraf == (size_t)-1 ? CurTrack() : nullptr; // not the 'sdtp' of a track fragment
+	if ( pSdtp )
+		pSdtp->vSdtp.clear();
 	DWORD nIndependent = 0, nDisposable = 0;
 	for ( DWORD i = 0; i < nCount; ++i ) {
 		const BYTE b = r.U8();
+		if ( pSdtp && pSdtp->vSdtp.size() < MAX_TRACK_TABLE )
+			pSdtp->vSdtp.push_back( b );
 		if ( (b >> 4 & 3) == 2 )
 			++nIndependent;
 		if ( (b >> 2 & 3) == 2 )
@@ -1531,13 +1557,30 @@ void CMOVParser::Box_sbgp( int hti, CBoxReader& r )
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
-	Value( hti, 2, "GroupingType", FCCToString( r.Fcc() ) );
+	const FOURCC fccType = r.Fcc();
+	Value( hti, 2, "GroupingType", FCCToString( fccType ) );
+	// sample table (not a track fragment): mapping of the grouping types checked against the bitstream (FinishVideoSamples)
+	MOVTrack* pTrack = m_nCurTraf == (size_t)-1 && (fccType == FCC('roll') || fccType == FCC('rap ') || fccType == FCC('sync')) ? CurTrack() : nullptr;
+	MOVTrack::SampleGroup* pGroup = nullptr;
+	if ( pTrack ) {
+		for ( MOVTrack::SampleGroup& g : pTrack->vGroups )
+			if ( g.fcc == fccType )
+				pGroup = &g;
+		if ( !pGroup ) {
+			pTrack->vGroups.emplace_back();
+			pGroup = &pTrack->vGroups.back();
+			pGroup->fcc = fccType;
+		}
+		pGroup->vMap.clear();
+	}
 	if ( v == 1 )
 		Value( hti, 3, "GroupingTypeParameter", Num( r.U32() ) );
 	const DWORD nCount = r.U32();
 	Value( hti, 2, "EntryCount", Num( nCount ) );
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
 		const DWORD nSamples = r.U32(), nIndex = r.U32();
+		if ( pGroup && !r.Overrun() && pGroup->vMap.size() < MAX_TRACK_TABLE )
+			pGroup->vMap.emplace_back( nSamples, nIndex );
 		if ( ShowEntry( i ) )
 			OSNodeCreateValue( hti, "Entry #" + Num( i + 1 ) + ": " + Num( nSamples ) + " samples, group description index "
 				+ (nIndex == 0 ? "0 (none)" : (nIndex > 0x10000 ? Num( nIndex - 0x10000 ) + " (fragment local)" : Num( nIndex ))) );
@@ -1552,6 +1595,19 @@ void CMOVParser::Box_sgpd( int hti, CBoxReader& r )
 	const FOURCC fccType = r.Fcc();
 	Value( hti, 2, "GroupingType", FCCToString( fccType ) );
 	DWORD nDefaultLength = 0;
+	MOVTrack* pTrack = m_nCurTraf == (size_t)-1 && (fccType == FCC('roll') || fccType == FCC('rap ') || fccType == FCC('sync')) ? CurTrack() : nullptr;
+	MOVTrack::SampleGroup* pGroup = nullptr;
+	if ( pTrack ) {
+		for ( MOVTrack::SampleGroup& g : pTrack->vGroups )
+			if ( g.fcc == fccType )
+				pGroup = &g;
+		if ( !pGroup ) {
+			pTrack->vGroups.emplace_back();
+			pGroup = &pTrack->vGroups.back();
+			pGroup->fcc = fccType;
+		}
+		pGroup->vValues.clear();
+	}
 	if ( v == 1 )
 		Value( hti, 3, "DefaultLength", Num( nDefaultLength = r.U32() ) );
 	else if ( v >= 2 )
@@ -1575,6 +1631,8 @@ void CMOVParser::Box_sgpd( int hti, CBoxReader& r )
 		if ( nLength == 0 && v != 1 )
 			break; // unknown grouping type and more entries than bytes left: no progress possible
 		CBoxReader e = r.Sub( nLength );
+		if ( pGroup && pGroup->vValues.size() < 65536 ) // value of the entry: 'roll' distance, 'rap ' byte, 'sync' NAL unit type
+			pGroup->vValues.push_back( e.Remaining() < (fccType == FCC('roll') ? 2u : 1u) ? 0 : fccType == FCC('roll') ? (int)(short)((e.Data()[0] << 8) | e.Data()[1]) : fccType == FCC('sync') ? e.Data()[0] & 0x3f : (int)e.Data()[0] );
 		if ( fccType == FCC('seig') && e.Remaining() >= 20 && e.Data()[2] == 1 ) { // protected: per sample IV size for 'senc' in this 'traf'
 			m_Tfhd.bIVSize = true;
 			m_Tfhd.nIVSize = e.Data()[3];
@@ -4575,17 +4633,35 @@ void CMOVParser::FinishVideoSamples( int hti ) const
 			e = codec::EVideo::Vc1; // dvc1 of the Simple/Main profile: STRUCT_C
 		if ( e == codec::EVideo::Unknown )
 			continue;
-		struct Sample { QWORD nOffset; DWORD nSize; bool bKey; };
+		struct Sample { QWORD nOffset; DWORD nSize; bool bKey; QWORD nDts; long long nCto; bool bDep; BYTE nDep; };
 		std::vector<Sample> v;
 		std::vector<SampleLoc> vLoc;
 		const bool bStbl = ResolveSamples( t, nMax, vLoc ) && !vLoc.empty();
 		if ( bStbl ) {
 			v.reserve( vLoc.size() );
-			for ( size_t i = 0; i < vLoc.size(); ++i )
-				v.push_back( { vLoc[i].nOffset, vLoc[i].nSize, !t.bStss || std::binary_search( t.vStss.begin(), t.vStss.end(), (DWORD)(i + 1) ) } );
+			// decoding time ('stts') and composition offset ('ctts') of every sample
+			size_t nStts = 0, nCtts = 0;
+			DWORD nSttsLeft = t.vStts.empty() ? 0 : t.vStts[0].first, nCttsLeft = t.vCtts.empty() ? 0 : t.vCtts[0].first;
+			QWORD nDts = 0;
+			for ( size_t i = 0; i < vLoc.size(); ++i ) {
+				while ( nCtts < t.vCtts.size() && nCttsLeft == 0 && ++nCtts < t.vCtts.size() )
+					nCttsLeft = t.vCtts[nCtts].first;
+				long long nCto = 0;
+				if ( nCtts < t.vCtts.size() && nCttsLeft ) {
+					nCto = t.vCtts[nCtts].second;
+					--nCttsLeft;
+				}
+				v.push_back( { vLoc[i].nOffset, vLoc[i].nSize, !t.bStss || std::binary_search( t.vStss.begin(), t.vStss.end(), (DWORD)(i + 1) ), nDts, nCto, i < t.vSdtp.size(), i < t.vSdtp.size() ? t.vSdtp[i] : (BYTE)0 } );
+				while ( nStts < t.vStts.size() && nSttsLeft == 0 && ++nStts < t.vStts.size() )
+					nSttsLeft = t.vStts[nStts].first;
+				if ( nStts < t.vStts.size() && nSttsLeft ) {
+					nDts += t.vStts[nStts].second;
+					--nSttsLeft;
+				}
+			}
 		} else
 			for ( const MOVTrack::FragSample& s : t.vFragSamples )
-				v.push_back( { s.nOffset, s.nSize, s.bKey } );
+				v.push_back( { s.nOffset, s.nSize, s.bKey, s.nDts, s.nCto, true, s.nDep } );
 		if ( v.empty() )
 			continue;
 		std::unique_ptr<codec::CVideoStream> s = codec::CreateVideoStream( e );
@@ -4593,10 +4669,13 @@ void CMOVParser::FinishVideoSamples( int hti ) const
 			continue;
 		if ( !t.vVideoConfig.empty() )
 			s->Config( t.vVideoConfig, nullptr );
+		s->SetFourCC( t.fccFormat );
 		s->SetContainerKeyName( bStbl ? (t.bStss ? "'stss' sync sample" : "sync sample (no 'stss', all samples)") : "'trun' sample flags" );
 		const int h = OSNodeCreate( hti, std::string( codec::VideoName( e ) ) + " samples, track " + Num( t.nTrackID ) );
 		const size_t nTrace = Settings.nVerbosity >= 4 ? (size_t)Settings.nTraceIdx1Entries : 0;
 		std::vector<BYTE> head, tail;
+		std::vector<SampleTime> vTimes;
+		vTimes.reserve( v.size() );
 		QWORD nBytes = 0, nUnreadable = 0;
 		for ( size_t i = 0; i < v.size(); ++i ) {
 			const QWORD nFrame = v[i].nSize;
@@ -4610,7 +4689,9 @@ void CMOVParser::FinishVideoSamples( int hti ) const
 			}
 			nBytes += nHead + nTail;
 			codec::CCodecOutput trace;
-			s->Frame( head, v[i].bKey ? 1 : 0, i < nTrace ? &trace : nullptr, nHead < nFrame ? nFrame : 0, tail );
+			const codec::VideoFrame f = s->Frame( head, v[i].bKey ? 1 : 0, i < nTrace ? &trace : nullptr, nHead < nFrame ? nFrame : 0, tail );
+			vTimes.push_back( { (DWORD)(i + 1), v[i].nDts, v[i].nCto, f.bPoc, f.nPoc, f.nPocPeriod, f.bPicture, f.bKey, f.bCra, f.bIntra, f.bRef, f.bRasl, f.bRadl, f.bRecovery, f.bGdr,
+				f.nNalType, v[i].bKey, v[i].bDep, v[i].nDep } );
 			if ( !trace.Empty() )
 				OSNodeCreateValue( h, "Sample #" + Num( (QWORD)i + 1 ) + ": " + trace.Lines().front().sText );
 		}
@@ -4622,6 +4703,252 @@ void CMOVParser::FinishVideoSamples( int hti ) const
 		s->Summary( out );
 		const int h2 = OSNodeCreateValue( h, s->SummaryLine() );
 		EmitCodecOutput( h2, out );
+		CheckCompositionTimes( h, t, vTimes, bStbl );
+		if ( codec::IsH26x( e ) )
+			CheckSampleFlags( h, t, vTimes, bStbl, e );
+		CheckFrameRate( h, t, vTimes, bStbl, s->Info() );
+	}
+}
+
+void CMOVParser::CheckCompositionTimes( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl ) const
+{
+	if ( v.empty() || t.nTimescale == 0 )
+		return;
+	const bool bCto = bStbl ? t.bCtts : t.bFragCto;
+	const std::string sTable = bStbl ? "'ctts'" : "'trun'";
+	auto Ms = [&t]( long long n ) { return Num( (long long)std::llround( (double)n * 1000.0 / t.nTimescale ) ) + " ms"; };
+	auto Ct = []( const SampleTime& s ) { return (long long)s.nDts + s.nCto; };
+
+	// display order: the composition times must be in the order of the picture order count of the bitstream (H.26x)
+	std::vector<const SampleTime*> vPoc;
+	for ( const SampleTime& s : v )
+		if ( s.bPoc )
+			vPoc.push_back( &s );
+	auto Before = []( const SampleTime* a, const SampleTime* b ) { return a->nPocPeriod != b->nPocPeriod ? a->nPocPeriod < b->nPocPeriod : a->nPoc < b->nPoc; };
+	bool bReordered = false;
+	for ( size_t i = 1; i < vPoc.size() && !bReordered; ++i )
+		bReordered = Before( vPoc[i], vPoc[i - 1] );
+	if ( bReordered && !bCto )
+		OSNodeCreateAlert( hti, MOV_ERROR, "The pictures are reordered (picture order count of the bitstream), but the track has no composition offsets (" + sTable
+			+ "): they are shown in decoding order!" );
+	else if ( vPoc.size() > 1 ) {
+		std::vector<const SampleTime*> vSorted = vPoc;
+		std::stable_sort( vSorted.begin(), vSorted.end(), Before );
+		QWORD nWrong = 0, nSame = 0;
+		DWORD nFirstWrong = 0, nFirstWrongPrev = 0, nFirstSame = 0;
+		for ( size_t i = 1; i < vSorted.size(); ++i ) {
+			const long long a = Ct( *vSorted[i - 1] ), b = Ct( *vSorted[i] );
+			if ( b == a && nSame++ == 0 )
+				nFirstSame = vSorted[i]->nSample;
+			if ( b < a && nWrong++ == 0 ) {
+				nFirstWrongPrev = vSorted[i - 1]->nSample;
+				nFirstWrong = vSorted[i]->nSample;
+			}
+		}
+		if ( nWrong )
+			OSNodeCreateAlert( hti, MOV_ERROR, Num( nWrong ) + " samples are composed in a different order (" + sTable + ") than the picture order count of the bitstream (first: sample #"
+				+ Num( nFirstWrong ) + " is composed before sample #" + Num( nFirstWrongPrev ) + ")!" );
+		if ( nSame )
+			OSNodeCreateAlert( hti, MOV_ERROR, Num( nSame ) + " samples have the same composition time as the preceding picture in output order (first: sample #" + Num( nFirstSame ) + ")!" );
+		if ( !nWrong && !nSame )
+			Value( hti, 3, "Composition order", "matches the picture order count (" + Num( (QWORD)vPoc.size() ) + " samples" + (bReordered ? ", reordered" : "") + ")" );
+	}
+
+	// presentation start: the edit list should start at the composition time of the first picture (B-frame reorder delay)
+	long long nMinCt = Ct( v.front() );
+	for ( const SampleTime& s : v )
+		nMinCt = std::min( nMinCt, Ct( s ) );
+	const long long nDelay = nMinCt - (long long)v.front().nDts;
+	if ( bCto && nDelay > 0 ) {
+		const auto it = std::find_if( t.vElstMediaTime.begin(), t.vElstMediaTime.end(), []( long long n ) { return n >= 0; } );
+		if ( !t.bElst || it == t.vElstMediaTime.end() )
+			OSNodeCreateAlert( hti, MOV_INFO, "No edit list: the first picture is composed at " + Num( nMinCt ) + ", " + Ms( nDelay ) + " after the first decoding time; players that follow the"
+				" composition times show the video " + Ms( nDelay ) + " later than the audio." );
+		else if ( *it != nMinCt )
+			OSNodeCreateAlert( hti, MOV_WARNING, "The edit list starts at media time " + Num( (long long)*it ) + ", the first picture is composed at " + Num( nMinCt ) + ": the video is "
+				+ (*it < nMinCt ? "delayed by " + Ms( nMinCt - *it ) : "cut by " + Ms( *it - nMinCt )) + "!" );
+		else
+			Value( hti, 3, "Edit list", "starts at the composition time of the first picture (" + Num( nMinCt ) + ", " + Ms( nDelay ) + " after the first decoding time)" );
+	}
+
+	// 'cslg' against the 'ctts' offsets
+	if ( bStbl && t.bCslg && !t.vCtts.empty() && !t.bCapped ) {
+		long long nLeast = 0, nGreatest = 0;
+		bool bFirst = true;
+		for ( const auto& [n, o] : t.vCtts )
+			if ( n ) {
+				nLeast = bFirst ? o : std::min( nLeast, o );
+				nGreatest = bFirst ? o : std::max( nGreatest, o );
+				bFirst = false;
+			}
+		if ( !bFirst && (t.aCslg[1] != nLeast || t.aCslg[2] != nGreatest) )
+			OSNodeCreateAlert( hti, MOV_WARNING, "'cslg' LeastDecodeToDisplayDelta " + Num( t.aCslg[1] ) + " / GreatestDecodeToDisplayDelta " + Num( t.aCslg[2] )
+				+ " differ from the 'ctts' offsets (" + Num( nLeast ) + " to " + Num( nGreatest ) + ")!" );
+		if ( !bFirst && t.aCslg[0] + nLeast < 0 )
+			OSNodeCreateAlert( hti, MOV_WARNING, "'cslg' CompositionToDTSShift " + Num( t.aCslg[0] ) + " does not shift the smallest 'ctts' offset " + Num( nLeast )
+				+ " to a composition time at or after the decoding time!" );
+	}
+}
+
+// H.26x video track: 'sdtp'/'trun' sample flags and the 'sync', 'rap ' and 'roll' sample groups against the pictures
+void CMOVParser::CheckSampleFlags( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl, codec::EVideo e ) const
+{
+	struct Count {
+		QWORD n = 0; DWORD nFirst = 0;
+		void Add( DWORD nSample ) { if ( n++ == 0 ) nFirst = nSample; }
+		std::string First() const { return " (first: sample #" + Num( nFirst ) + ")"; }
+	};
+	const std::string sFlags = bStbl ? "'sdtp'" : "'trun' sample flags";
+	Count independent, keyDepends, disposable, leading;
+	for ( const SampleTime& s : v ) {
+		if ( !s.bPicture || !s.bDep )
+			continue;
+		const unsigned nLeading = s.nDep >> 6, nDepends = (s.nDep >> 4) & 3u, nDependedOn = (s.nDep >> 2) & 3u;
+		if ( nDepends == 2 && !s.bIntra )
+			independent.Add( s.nSample );
+		if ( nDepends == 1 && s.bKey && s.bIntra )
+			keyDepends.Add( s.nSample );
+		if ( nDependedOn == 2 && s.bRef )
+			disposable.Add( s.nSample );
+		// is_leading (HEVC/VVC): 1 leading with a dependency before the IRAP (RASL), 2 not leading, 3 leading without (RADL)
+		if ( e != codec::EVideo::Avc && ((nLeading == 2 && (s.bRasl || s.bRadl)) || (nLeading == 1 && !s.bRasl) || (nLeading == 3 && !s.bRadl)) )
+			leading.Add( s.nSample );
+	}
+	if ( independent.n )
+		OSNodeCreateAlert( hti, MOV_ERROR, Num( independent.n ) + " samples are marked as independent in the " + sFlags + " (sample_depends_on 2), but contain P/B slices"
+			+ independent.First() + "!" );
+	if ( keyDepends.n )
+		OSNodeCreateAlert( hti, MOV_INFO, Num( keyDepends.n ) + " intra coded random access pictures are marked as depending on other samples in the " + sFlags
+			+ " (sample_depends_on 1)" + keyDepends.First() + "." );
+	if ( disposable.n )
+		OSNodeCreateAlert( hti, e == codec::EVideo::Hevc ? MOV_WARNING : MOV_ERROR, Num( disposable.n ) + (e == codec::EVideo::Hevc ? " pictures with a reference NAL unit type" : " reference pictures")
+			+ " are marked as disposable in the " + sFlags + " (sample_is_depended_on 2): players that drop them break the following pictures" + disposable.First() + "!" );
+	if ( leading.n )
+		OSNodeCreateAlert( hti, MOV_WARNING, Num( leading.n ) + " samples have an is_leading value in the " + sFlags + " that does not match the RASL/RADL NAL unit type"
+			+ leading.First() + "!" );
+
+	// sample groups of the sample table
+	if ( !bStbl )
+		return;
+	std::vector<bool> vRap( v.size(), false );
+	for ( const MOVTrack::SampleGroup& g : t.vGroups ) {
+		if ( g.vMap.empty() )
+			continue;
+		const std::string sGroup = FCCToString( g.fcc ); // with quotes
+		Count wrong, missing;
+		QWORD nMapped = 0;
+		size_t nEntry = 0;
+		QWORD nStart = 1; // first sample of map entry nEntry
+		unsigned nType = 0, nExpected = 0;
+		for ( size_t i = 0; i < v.size(); ++i ) {
+			const SampleTime& s = v[i];
+			while ( nEntry < g.vMap.size() && s.nSample >= nStart + g.vMap[nEntry].first ) {
+				nStart += g.vMap[nEntry].first;
+				++nEntry;
+			}
+			const DWORD nIndex = nEntry < g.vMap.size() ? g.vMap[nEntry].second : 0;
+			if ( nIndex == 0 || nIndex > 0x10000 )
+				continue;
+			if ( nIndex > g.vValues.size() ) {
+				missing.Add( s.nSample );
+				continue;
+			}
+			++nMapped;
+			const int nValue = g.vValues[nIndex - 1];
+			if ( g.fcc == FCC('rap ') )
+				vRap[i] = true;
+			if ( !s.bPicture )
+				continue;
+			bool bWrong = false;
+			if ( g.fcc == FCC('sync') )
+				bWrong = s.nNalType != (unsigned)nValue;
+			else if ( g.fcc == FCC('rap ') )
+				bWrong = !s.bKey;
+			else if ( g.fcc == FCC('roll') )
+				bWrong = !s.bKey && !s.bRecovery && !s.bGdr;
+			if ( bWrong && wrong.n == 0 ) {
+				nType = s.nNalType;
+				nExpected = (unsigned)nValue;
+			}
+			if ( bWrong )
+				wrong.Add( s.nSample );
+		}
+		if ( missing.n )
+			OSNodeCreateAlert( hti, MOV_WARNING, "'sbgp' " + sGroup + ": " + Num( missing.n ) + " samples refer to a group description that is not in the 'sgpd'" + missing.First() + "!" );
+		if ( wrong.n && g.fcc == FCC('sync') )
+			OSNodeCreateAlert( hti, MOV_ERROR, Num( wrong.n ) + " samples of the 'sync' sample group have another NAL unit type than their group entry (first: sample #" + Num( wrong.nFirst )
+				+ " has type " + Num( (DWORD)nType ) + ", the entry says " + Num( (DWORD)nExpected ) + ")!" );
+		else if ( wrong.n && g.fcc == FCC('rap ') )
+			OSNodeCreateAlert( hti, MOV_ERROR, Num( wrong.n ) + " samples of the 'rap ' sample group are no random access points (IDR/CRA/BLA/GDR)" + wrong.First() + "!" );
+		else if ( wrong.n )
+			OSNodeCreateAlert( hti, MOV_WARNING, Num( wrong.n ) + " samples of the 'roll' sample group are no random access point and have no recovery point SEI" + wrong.First() + "!" );
+		if ( nMapped && !wrong.n && !missing.n )
+			Value( hti, 3, "Sample group " + sGroup, Num( nMapped ) + " samples, they match the bitstream" );
+	}
+	// CRA pictures (open GOP) that players cannot find as random access points
+	if ( t.bStss && e != codec::EVideo::Avc ) {
+		Count hidden;
+		for ( size_t i = 0; i < v.size(); ++i )
+			if ( v[i].bPicture && v[i].bCra && v[i].bKey && !v[i].bSync && !vRap[i] )
+				hidden.Add( v[i].nSample );
+		if ( hidden.n )
+			OSNodeCreateAlert( hti, MOV_INFO, Num( hidden.n ) + " CRA pictures are neither sync samples ('stss') nor in a 'rap ' sample group" + hidden.First()
+				+ ": players cannot start playback there." );
+	}
+}
+
+// video track: constant or variable frame rate from the sample durations, against the timing of the bitstream
+void CMOVParser::CheckFrameRate( int hti, const MOVTrack& t, const std::vector<SampleTime>& v, bool bStbl, const codec::VideoInfo& info ) const
+{
+	if ( t.nTimescale == 0 )
+		return;
+	std::map<DWORD, QWORD> mDur; // sample duration -> number of samples
+	if ( bStbl ) {
+		for ( size_t i = 0; i < t.vStts.size(); ++i ) {
+			if ( i + 1 == t.vStts.size() && i > 0 && t.vStts[i].first == 1 )
+				break; // the last sample may have its own duration
+			if ( t.vStts[i].first )
+				mDur[t.vStts[i].second] += t.vStts[i].first;
+		}
+	} else
+		for ( size_t i = 1; i < v.size(); ++i )
+			if ( v[i].nSample == v[i - 1].nSample + 1 && v[i].nDts >= v[i - 1].nDts )
+				++mDur[(DWORD)std::min<QWORD>( v[i].nDts - v[i - 1].nDts, 0xFFFFFFFF )];
+	if ( mDur.empty() )
+		return;
+	const std::string sSource = bStbl ? "'stts'" : "'trun', first " + Num( (QWORD)v.size() ) + " samples";
+	double fContainer = 0.0;
+	if ( mDur.size() == 1 ) {
+		const DWORD d = mDur.begin()->first;
+		if ( d == 0 )
+			return;
+		fContainer = (double)t.nTimescale / d;
+		Value( hti, 3, "Frame rate", "constant " + codec::FormatFrameRate( t.nTimescale, d ) + " fps (" + sSource + ")" );
+	} else {
+		QWORD nSamples = 0, nTicks = 0;
+		for ( const auto& [d, n] : mDur ) {
+			nSamples += n;
+			nTicks += (QWORD)d * n;
+		}
+		const DWORD nMin = mDur.begin()->first, nMax = mDur.rbegin()->first;
+		std::string s = "variable: " + Num( (QWORD)mDur.size() ) + " different sample durations (" + Num( nMin ) + " to " + Num( nMax ) + " ticks";
+		if ( nMin )
+			s += ", " + codec::FormatFrameRate( t.nTimescale, nMax ) + " to " + codec::FormatFrameRate( t.nTimescale, nMin ) + " fps";
+		if ( nTicks )
+			s += "), average " + codec::FormatFrameRate( (double)nSamples * t.nTimescale / (double)nTicks ) + " fps (" + sSource + ")";
+		else
+			s += ")";
+		Value( hti, 2, "Frame rate", s );
+		if ( info.bFixedFrameRate )
+			OSNodeCreateAlert( hti, MOV_WARNING, "The bitstream signals a fixed frame rate (fixed_frame_rate_flag), but the sample durations vary!" );
+	}
+	// timing of the bitstream against the constant sample duration (fields in separate samples: twice the frame rate)
+	if ( fContainer > 0.0 && info.nFpsNum && info.nFpsDen ) {
+		const double fBitstream = (double)info.nFpsNum / (double)info.nFpsDen;
+		auto Near = []( double a, double b ) { return std::fabs( a - b ) <= b * 0.002; };
+		if ( !Near( fContainer, fBitstream ) && !(info.bInterlaced && Near( fContainer, 2 * fBitstream )) )
+			OSNodeCreateAlert( hti, info.bFixedFrameRate ? MOV_WARNING : MOV_INFO, "The frame rate of the bitstream timing (" + codec::FormatFrameRate( info.nFpsNum, info.nFpsDen )
+				+ " fps) differs from the sample durations (" + codec::FormatFrameRate( fContainer ) + " fps)" + (info.bFixedFrameRate ? "!" : ".") );
 	}
 }
 
