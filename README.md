@@ -33,6 +33,24 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.3.0
+
+**Rewriting AVI files** (`avimaster [options] in.avi out.avi`)
+- The chunks of the `movi` list are copied in their order; all headers and indexes are generated anew from the parsed data. Every changed header field is listed with its old and new value.
+- Indexes: `idx1` and the OpenDML index (`indx` super index, one `ix##` standard index per stream and RIFF segment), `AVIX` segments for files above 1 GiB. Old index chunks are dropped.
+- Key frame flags from the bitstream (H.264/HEVC IDR, MPEG-4 I-VOP, ...); where the bitstream says nothing the flag of the old index is kept. Changed flags are reported.
+- `avih`: frame time, `dwMaxBytesPerSec` (largest amount of data in one second), flags, total frames (OpenDML: first RIFF segment), buffer size, picture size; `dmlh` total frames.
+- `strh`/`strf`: length, rate/scale (reduced, from the bitstream if missing, `-fv` applies), `rcFrame`, buffer size, handler; PCM block align and data rate; MP3 VBR (scale = samples per frame) and CBR (rate from the nominal bit rate); `vprp` with frame aspect ratio and field layout.
+- New options: `-o` overwrite, `-wo` no OpenDML index, `-wx` no `idx1`, `-ws####` RIFF segment size, `-wa` align `movi` to 2048, `-wc`/`-wu` cached/unbuffered, `-wl` old I/O.
+
+**Faster writing**
+- New `CFileWriter`: the file is planned completely and then written strictly sequentially by a background thread (4 x 4 MiB buffers, chunk data is read directly into them), unbuffered from 64 MiB on and preallocated; write errors are reported and the incomplete file is deleted.
+- The old overlapped I/O waited for every write before the next read, so reading and writing never overlapped, and lost write errors in release builds. On a 4.4 GB file: about 1,900 MiB/s before, about 3,860 MiB/s now.
+
+**AVI parser**
+- A first RIFF segment larger than 1 GiB is no longer cut to the file size (correct OpenDML files were shown as garbage).
+- The length check against `avih` runs at the end of the file and uses `dmlh` GrandFrames for OpenDML files; no more false "AVIMainHeader Length" warnings for files above 1 GiB.
+
 ## What's new in 2.2.0
 
 **MP4/MOV timing**
@@ -165,6 +183,7 @@ Some other file types (ZIP, EXE, JPEG, PDF, ...) are only recognised and named, 
 ```
 avimaster [options] <file>
 avimaster [options] <path\pattern>
+avimaster [options] <in.avi> <out.avi>
 ```
 
 A pattern with `*` / `?` processes all matching files in that directory **and all its subdirectories**
@@ -181,12 +200,41 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 | `-mt` | Force parsing as MPEG-2 program or transport stream |
 | `-n` | On chunk size errors let the subchunk size win over the parent size |
 | `-h` | Show the help |
+| `-o` | Rewriting: overwrite an existing output file |
+| `-wo` / `-wx` | Rewriting: no OpenDML index (`indx`/`ix##`, only up to one RIFF segment) / no `idx1` |
+| `-ws####` | Rewriting: maximum RIFF segment size in MiB (`1024`) |
+| `-wa` | Rewriting: `JUNK` so that the first `movi` chunk starts at a multiple of 2048 |
+| `-wc` / `-wu` | Rewriting: write through the file cache / always unbuffered (unbuffered from 64 MiB on) |
+| `-wl` | Rewriting: the old overlapped I/O (for comparison) |
 
 Output goes to stdout. When stdout is a console, AVIMaster waits for ENTER at the end; for long dumps
 redirect the output to a file (it is written as UTF-8):
 
 ```
 avimaster -v3 movie.mp4 > movie.txt
+```
+
+### Rewriting AVI files
+
+With a second file name AVIMaster writes the AVI file anew: the chunks of the `movi` list are copied in their
+order, all headers and indexes are generated from the parsed data:
+
+- `idx1` and the OpenDML index (`indx` super index, one `ix##` standard index per stream and RIFF segment),
+  RIFF `AVIX` segments for files above 1 GiB; old index chunks are dropped.
+- Key frame flags from the bitstream (H.264/HEVC IDR, MPEG-4 I-VOP, ...); where the bitstream says nothing the
+  flag of the old index is kept. Changed flags are reported.
+- `avih`: frame time, `dwMaxBytesPerSec` (largest amount of data in one second), flags, total frames,
+  buffer size, picture size; `dmlh` total frames.
+- `strh`: length, rate/scale (reduced, from the bitstream if missing, `-fv` applies), `rcFrame`, buffer
+  size, handler; PCM and MP3 VBR/CBR rate, scale, block align and bytes per second; `vprp` with frame aspect
+  ratio and field layout.
+
+Every changed header field is listed with its old and new value. The output is planned completely before
+writing and then written strictly sequentially through a background writer thread (4 x 4 MiB buffers,
+unbuffered for large files, preallocated). Rewriting needs the complete parse (no `-p`, no `-c`).
+
+```
+avimaster -o broken.avi fixed.avi
 ```
 
 ## Building
@@ -253,7 +301,8 @@ powershell -ExecutionPolicy Bypass -File tests\compare-ffprobe.ps1 -Exe Release6
 | `Main.cpp` | command line, file pattern expansion, format detection (`Probe()` of every parser), console/UTF-8 output |
 | `Parser.*` | base class with the table-driven field dumper (`DDEF`/`DDEFV` descriptions) |
 | `IOBase.*`, `IOService.*` | file reading, tree/console output, settings |
-| `AVIParser.*`, `AVIWriter.*` | AVI / OpenDML (the writer is not used by the console version) |
+| `AVIParser.*`, `AVIWriter.*` | AVI / OpenDML parser, rewriting of AVI files with new headers and indexes |
+| `FileWriter.*` | sequential file writer with a background thread (used by the AVI writer) |
 | `MOVParser.*`, `MOVParserBoxes.cpp` | QuickTime/MP4/HEIF atom tree and ISO BMFF box decoders |
 | `MPGParser.*`, `Bitstream.*`, `ID3Parser.*` | MPEG program/transport streams, bit reader, ID3 tags |
 | `MKVParser.*`, `ASFParser.*`, `RMFParser.*` | Matroska, ASF, RealMedia |

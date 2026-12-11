@@ -25,6 +25,15 @@ public:
 	bool bFixAudio;
 	double fSetVideoFPS;
 	std::set<WORD> vStripStreams;
+	std::string sWriteFile;   // output file (second file argument), CAVIWriter
+	bool bOverwrite;          // -o
+	bool bWriteLegacyIO;      // -wl old overlapped I/O of iow (for comparison)
+	bool bWriteCached;        // -wc through the file cache (default: unbuffered from 64 MiB on)
+	bool bWriteUnbuffered;    // -wu unbuffered also for small files
+	bool bWriteOdml;          // -wo off: no OpenDML index (only possible up to one RIFF segment)
+	bool bWriteIdx1;          // -wx off: no 'idx1'
+	bool bWriteAlign;         // -wa JUNK so that the first 'movi' chunk starts at a multiple of 2048
+	DWORD nWriteRiffMB;       // -ws#### maximum size of a RIFF segment in MiB
 
 //private:
 	DWORD nDumpJunkCount;
@@ -157,6 +166,7 @@ protected:
 	QWORD GetReadTotalBytes() const { return io.ior.GetTotalBytes(); }
 	void ReadAddTotalBytes( QWORD n ) const { io.ior.AddTotalBytes( n ); }
 	bool ReadN( void* p, DWORD n ) const { return io.ior.ReadN( p, n ); }
+	const std::string& GetReadFileName() const { return io.ior.GetFileName(); }
 
 	bool WriteOpenExisting( const std::string& sFilename ) const { return io.iow.OpenExisting( sFilename ); }
 	bool WriteOpenCreate( const std::string& sFilename ) const { return io.iow.OpenCreate( sFilename ); }

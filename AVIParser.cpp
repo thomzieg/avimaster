@@ -67,8 +67,13 @@ void CAVIParser::Parse( const std::string& sIFilename )
 		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
 																															// TODO filetime ausgeben...
 		hti = OSNodeCreate(hti, s.str());
-		if (ReadFile(hti)) {
-			;
+		const bool bRead = ReadFile(hti);
+		if (!Settings.sWriteFile.empty()) { // rewrite with new headers and indexes
+			if (bRead) {
+				CAVIWriter w(io, m_pAVIDesc);
+				w.WriteAVIFile(hti, Settings.sWriteFile);
+			} else
+				OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "File not completely read, '" + Settings.sWriteFile + "' not written!");
 		}
 		ReadClose();
 	}
@@ -100,7 +105,6 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 			}
 			if ( nSize >= 1024 * 1024 * 1024 && nSegmentCount == 0 ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Size of first RIFF-chunk should be less than 1GB!" );
-				nSize = (DWORD)(GetReadFileSize() - GetReadTotalBytes());
 			}
 			bFlagRiff = true;
 			if ( RIFFReadRiffChunk( hti, nSize, fcc, nSegmentCount ) == CRIFFParser::ERET::ER_EOF )
@@ -330,13 +334,6 @@ static int AVIStreamCodecKind( const AVIStreamHeader* pash )
 // Does the video chunk payload have to be read for the analysis?
 static bool AVIAudioNeedsPayload( AVIStreamHeader* pash ); // defined further below
 
-// Frame types from the bitstream, AVIFrameEntry::m_nFrameType, index into Analysis::nFrameTypes[]
-static const BYTE AVI_FT_UNKNOWN = 0;
-static const BYTE AVI_FT_KEY = 1; // I-VOP, IDR, intra-only codec
-static const BYTE AVI_FT_RECOVERY = 2; // H.264 recovery point SEI
-static const BYTE AVI_FT_INONIDR = 3; // H.264 I slice without IDR
-static const BYTE AVI_FT_INTER = 4; // P/B/S-VOP, H.264 P/B slice
-static const BYTE AVI_FT_NOTCODED = 5; // N-VOP or empty chunk
 static const DWORD AVI_MAX_FRAMETYPES = 4u * 1024u * 1024u; // video chunks classified per stream
 static const DWORD AVI_H264_SCAN = 4096; // bytes of a H.264 chunk scanned for the frame type
 static const DWORD AVI_ODML_FULLCHECK = 100000; // OpenDML index entries checked at the chunk header, then sampled
@@ -2231,9 +2228,7 @@ int htitmp;
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( pash->IsVideoStream() && m_pAVIDesc->m_AVIMainHeader.dwMicroSecPerFrame && (int)(1000000.0 / m_pAVIDesc->m_AVIMainHeader.dwMicroSecPerFrame + .5) != (int)(pash->GetFPS() + .5) )
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "AVIMainHeader microsecs/Frame: " + ToString( m_pAVIDesc->m_AVIMainHeader.dwMicroSecPerFrame ) + "!" );
-	if ( std::abs( (int)(m_pAVIDesc->m_AVIMainHeader.GetLengthMSec() - pash->GetLengthMSec()) ) > 500 ) { // weniger als eine halbe Sekunde Differenz
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "AVIMainHeader Length " + m_pAVIDesc->m_AVIMainHeader.GetLengthString() + "!" );
-	}
+	// the length against AVIMainHeader is checked in CheckFileLimits(): with OpenDML dwTotalFrames only counts the first RIFF segment, 'dmlh' follows the 'strl' lists
 }
 
 void CAVIParser::RIFFDumpAvi_StrfHeader( int hti, const AVISTREAMHEADER* pash, const AVIStreamElement *sf ) const
@@ -4860,6 +4855,18 @@ void CAVIParser::CheckFileLimits( int hti ) const
 			OSNodeCreateValue( hti, "Measured average data rate: " + ToString( nRate ) + " Bytes/sec (AVIMainHeader MaxBytesPerSec " + ToString( d->m_AVIMainHeader.dwMaxBytesPerSec ) + ")" );
 		if ( d->m_AVIMainHeader.dwMaxBytesPerSec != 0 && d->m_AVIMainHeader.dwMaxBytesPerSec < nRate )
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "AVIMainHeader MaxBytesPerSec " + ToString( d->m_AVIMainHeader.dwMaxBytesPerSec ) + " is less than the measured average data rate " + ToString( nRate ) + "!" );
+	}
+
+	// length of every stream against AVIMainHeader (OpenDML: 'dmlh' GrandFrames, dwTotalFrames is checked below)
+	{
+		const DWORD nFrames = d->m_bExtHeader ? d->m_AVIExtHeader.dwGrandFrames : d->m_AVIMainHeader.dwTotalFrames;
+		const DWORD nMainMSec = (DWORD)((double)d->m_AVIMainHeader.dwMicroSecPerFrame / 1000 * nFrames + .5);
+		for ( size_t i = 0; i < d->m_vpAVIStreamHeader.size(); ++i ) {
+			const AVIStreamHeader* pash = d->m_vpAVIStreamHeader[i];
+			if ( std::abs( (long long)nMainMSec - (long long)pash->GetLengthMSec() ) > 500 ) { // less than half a second difference is ok
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, std::string( d->m_bExtHeader ? "AVIExtHeader GrandFrames" : "AVIMainHeader TotalFrames" ) + " length " + FramesToLengthString( nFrames, d->m_AVIMainHeader.GetFPS() ) + " differs from the length of stream #" + ToString( (DWORD)i ) + " " + pash->m_AVIStrhChunk.GetLengthString() + "!" );
+			}
+		}
 	}
 
 	// stream count

@@ -38,11 +38,9 @@ __declspec(noreturn)
 void Usage( std::ostream& o, bool bAll )
 {
 #if defined(_WIN32) || defined(_WIN64)
-//	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]\n"; // writing (CAVIWriter) is not wired up in the console version
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi\n";
+	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]\n";
 #else
-//	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]\n";
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi\n";
+	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]\n";
 #endif
 	o << " -t####  Parsing Trace: #### Number of 'movi','indx','idx1' and MP4 table entries shown (15)\n";
 	if ( bAll ) {
@@ -58,6 +56,13 @@ void Usage( std::ostream& o, bool bAll )
 	o << " -mt     Force parsing as MPEG2 file (Program or Transport Stream)\n";
 #endif
 	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
+	o << " out.avi Rewrite the AVI file with new headers and indexes (idx1 and OpenDML), -o overwrites out.avi\n";
+	if ( bAll ) {
+	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
+	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
+	o << " -wc     Writing: through the file cache (default: unbuffered from 64 MiB on), -wu always unbuffered\n";
+	o << " -wl     Writing: old overlapped I/O (comparison)\n";
+	}
 	o << " -h      Show extended help\n";
 	o << std::flush;
 	exit( 1 );
@@ -71,7 +76,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.2.0";
+std::string sProgramTitle = "AVIMaster 2.3.0";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.
@@ -327,6 +332,9 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 			if ( nFilecount == 0 ) {
 				sReadFileSpec = argv[i];
 				nFilecount = 1;
+			} else if ( nFilecount == 1 ) { // output file: rewrite the AVI file (CAVIWriter)
+				Settings.sWriteFile = argv[i];
+				nFilecount = 2;
 			} else
 				m_eCLError = CLError::CL_USAGE;
 		} else {
@@ -366,6 +374,7 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 				break;
 			case 'o': // -o Overwrite
 				bOverwrite = true;
+				Settings.bOverwrite = true;
 				break;
 			case 'h': // -h Extended Help
 				m_eCLError = CLError::CL_USAGE;
@@ -418,6 +427,23 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 					break;
 				}
 				break;
+			case 'w': // -wl -wu -wo -wx -wa -ws#### writing options
+				switch ( tolower( static_cast<unsigned char>( argv[i][2] ) ) ) {
+				case 'l': Settings.bWriteLegacyIO = true; break;
+				case 'u': Settings.bWriteUnbuffered = true; break;
+				case 'c': Settings.bWriteCached = true; break;
+				case 'o': Settings.bWriteOdml = false; break;
+				case 'x': Settings.bWriteIdx1 = false; break;
+				case 'a': Settings.bWriteAlign = true; break;
+				case 's':
+					if ( !isdigit( static_cast<unsigned char>( argv[i][3] ) ) || atoi( argv[i] + 3 ) < 1 || atoi( argv[i] + 3 ) > 2047 )
+						m_eCLError = CLError::CL_USAGE;
+					else
+						Settings.nWriteRiffMB = (DWORD)atoi( argv[i] + 3 );
+					break;
+				default: m_eCLError = CLError::CL_USAGE; break;
+				}
+				break;
 			case 'c': // -c Check Index
 				Settings.bCheckIndex = false;
 				break;
@@ -429,6 +455,8 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 	}
 	if ( m_eCLError == CLError::CL_OK && nFilecount == 0 )
 		m_eCLError = CLError::CL_USAGE; // no file given
+	if ( m_eCLError == CLError::CL_OK && !Settings.sWriteFile.empty() && (sReadFileSpec.find_first_of( "*?" ) != std::string::npos || Settings.nFastmodeCount > 0 || !Settings.bCheckIndex) )
+		m_eCLError = CLError::CL_USAGE; // writing: one file, complete parsing with index check
 	if ( m_eCLError != CLError::CL_OK )
 		return;
 
@@ -550,6 +578,8 @@ static QWORD DoWork( Settings Settings, const std::string& sIFilename, QWORD& nC
 	if ( !bOk )
 		return 0;
 
+	if ( !Settings.sWriteFile.empty() && !CAVIParser::Probe( buffer ) )
+		std::cout << "*** Error: Writing is only possible for AVI files, '" << Settings.sWriteFile << "' not written!\n";
 	if ( CAVIParser::Probe( buffer ) ) {
 		CIOService io(Settings);
 		CAVIParser p( io );

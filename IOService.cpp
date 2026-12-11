@@ -341,5 +341,13 @@ Settings::Settings()
 	bForceChunkSize = false;
 	bIgnoreIndexOrder = false;
 	bTight = true;
+	bOverwrite = false;
+	bWriteLegacyIO = false;
+	bWriteUnbuffered = false;
+	bWriteCached = false;
+	bWriteOdml = true;
+	bWriteIdx1 = true;
+	bWriteAlign = false;
+	nWriteRiffMB = 1024;
 }
 

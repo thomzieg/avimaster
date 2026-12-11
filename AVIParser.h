@@ -12,6 +12,14 @@
 #define AVI_HEADERSIZE  2048                    // size of AVI header list
 #define AVI_MAX_LEN (UINT_MAX-(1<<20)*16-AVI_HEADERSIZE)
 
+// Frame types from the bitstream, CAVIParser::AVIFrameEntry::m_nFrameType, index into Analysis::nFrameTypes[]
+static const BYTE AVI_FT_UNKNOWN = 0;
+static const BYTE AVI_FT_KEY = 1; // I-VOP, IDR, intra-only codec
+static const BYTE AVI_FT_RECOVERY = 2; // H.264 recovery point SEI
+static const BYTE AVI_FT_INONIDR = 3; // H.264 I slice without IDR
+static const BYTE AVI_FT_INTER = 4; // P/B/S-VOP, H.264 P/B slice
+static const BYTE AVI_FT_NOTCODED = 5; // N-VOP or empty chunk
+
 struct  AVIMAINHEADER {
 	DWORD  dwMicroSecPerFrame;     // frame display rate (or 0L)
 	DWORD  dwMaxBytesPerSec;       // max. transfer rate

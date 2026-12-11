@@ -1,899 +1,826 @@
 #include "Helper.h"
-#include "Main.h" // nur für sProgramTitle
+#include "Main.h" // sProgramTitle
 #include "Parser.h"
 #include "AVIParser.h"
 #include "AVIWriter.h"
-#pragma warning(push, 3)
-#include "stddef.h"
-#pragma warning(pop)
+#include "FileWriter.h"
+#include "CodecVideo.h"
+#include "CodecH26x.h"
+#include "CodecAudio.h"
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <map>
 
-#if 0
+// see AVIWriter.h
 
-CAVIWriter::CAVIWriter( CIOService& ioservice, CAVIParser::AVIFileHeader* pAVIDesc )  : CIOServiceHelper( ioservice )
+// -------------------------------------------------------------------------------------------------------------------------
+// output: the buffered writer (FileWriter.h) or the old overlapped I/O of iow
+
+class CAVIWriter::CSink
 {
-	m_nWriteWriteTotalFrames = 0;
-	m_nWriteReadTotalFrames = 0;
-	m_nSegment1Size = 0;
-	m_pAVIDesc = pAVIDesc;
+public:
+	virtual ~CSink() = default;
+	virtual bool Create( const std::string& sFilename, bool bOverwrite ) = 0;
+	virtual bool Write( const void* p, DWORD n ) = 0;
+	virtual bool Copy( QWORD nSrcPos, DWORD n ) = 0; // n bytes of the source file
+	virtual bool Close() = 0;
+	virtual void Abort() = 0;
+	virtual QWORD Pos() const = 0;
+	virtual std::string ErrorText() const = 0;
+	virtual double WaitSeconds() const { return 0.0; }
+};
+
+class CAVIWriter::CBufferedSink final : public CSink
+{
+public:
+	CBufferedSink( const CAVIWriter& w, const CFileWriter::Options& opt ) : m_w( w ), m_fw( opt ) {}
+	bool Create( const std::string& sFilename, bool bOverwrite ) override { return m_fw.Create( sFilename, bOverwrite ); }
+	bool Write( const void* p, DWORD n ) override { return m_fw.Write( p, n ); }
+	bool Copy( QWORD nSrcPos, DWORD n ) override
+	{
+		if ( !m_w.SetReadPos( nSrcPos ) )
+			return false;
+		return m_fw.Fill( n, [this]( BYTE* p, size_t k ) { return m_w.ReadN( p, (DWORD)k ); } ); // read directly into the write buffer
+	}
+	bool Close() override { return m_fw.Close(); }
+	void Abort() override { m_fw.Abort(); }
+	QWORD Pos() const override { return m_fw.Pos(); }
+	std::string ErrorText() const override { return m_fw.ErrorText(); }
+	double WaitSeconds() const override { return m_fw.WaitSeconds(); }
+private:
+	const CAVIWriter& m_w;
+	CFileWriter m_fw;
+};
+
+class CAVIWriter::CLegacySink final : public CSink
+{
+public:
+	explicit CLegacySink( const CAVIWriter& w ) : m_w( w ) {}
+	bool Create( const std::string& sFilename, bool ) override { m_sFilename = sFilename; return m_w.WriteOpenCreate( sFilename ); }
+	bool Write( const void* p, DWORD n ) override { return m_w.WriteBytes( p, n ); }
+	bool Copy( QWORD nSrcPos, DWORD n ) override { return m_w.WriteSeekRead( nSrcPos, n ); }
+	bool Close() override { return m_w.WriteClose(); }
+	void Abort() override { m_w.WriteClose(); std::error_code ec; std::filesystem::remove( std::filesystem::path( Utf8ToWide( m_sFilename ) ), ec ); }
+	QWORD Pos() const override { return m_w.GetWritePos(); }
+	std::string ErrorText() const override { return "write error (old overlapped I/O)"; }
+private:
+	const CAVIWriter& m_w;
+	std::string m_sFilename;
+};
+
+// -------------------------------------------------------------------------------------------------------------------------
+// helpers
+
+static void PutBytes( std::vector<BYTE>& v, const void* p, size_t n ) { v.insert( v.end(), (const BYTE*)p, (const BYTE*)p + n ); }
+static void Put32( std::vector<BYTE>& v, DWORD n ) { PutBytes( v, &n, 4 ); }
+static void Put16( std::vector<BYTE>& v, WORD n ) { PutBytes( v, &n, 2 ); }
+static void Put64( std::vector<BYTE>& v, QWORD n ) { PutBytes( v, &n, 8 ); }
+static void Set32( std::vector<BYTE>& v, size_t nPos, DWORD n ) { memcpy( v.data() + nPos, &n, 4 ); }
+static size_t ChunkBegin( std::vector<BYTE>& v, FOURCC fcc ) { Put32( v, fcc ); Put32( v, 0 ); return v.size() - 4; } // returns the position of the size
+static void ChunkEnd( std::vector<BYTE>& v, size_t nSizePos ) { Set32( v, nSizePos, (DWORD)(v.size() - nSizePos - 4) ); if ( v.size() & 1 ) v.push_back( 0 ); }
+static size_t ListBegin( std::vector<BYTE>& v, FOURCC fcc, FOURCC fccType ) { const size_t n = ChunkBegin( v, fcc ); Put32( v, fccType ); return n; }
+static void Chunk( std::vector<BYTE>& v, FOURCC fcc, const void* p, size_t n ) { const size_t s = ChunkBegin( v, fcc ); PutBytes( v, p, n ); ChunkEnd( v, s ); }
+
+static WORD StreamOf( FOURCC fcc ) { return CRIFFParser::ISLOFCC_NUM( fcc ) ? CRIFFParser::LOFCC_NUM( fcc ) : CRIFFParser::HIFCC_NUM( fcc ); } // as CAVIParser
+static FOURCC IndexFcc( WORD nStream ) { return (DWORD)'i' | ((DWORD)'x' << 8) | ((DWORD)('0' + nStream / 10 % 10) << 16) | ((DWORD)('0' + nStream % 10) << 24); }
+static DWORD ChunkBytes( DWORD nSize ) { return 8 + nSize + (nSize & 1); }
+static constexpr DWORD STDINDEX_HEADER = 32; // 'ix##' size and the AVISTDINDEX header
+static constexpr DWORD SUPERINDEX_HEADER = 32;
+
+static bool IsPcm( const std::vector<BYTE>& strf )
+{
+	if ( strf.size() < 16 )
+		return false;
+	const WAVEFORMATEX* pwf = (const WAVEFORMATEX*)strf.data();
+	if ( pwf->wFormatTag == WAVE_FORMAT_PCM )
+		return true;
+	return pwf->wFormatTag == WAVE_FORMAT_EXTENSIBLE && strf.size() >= 40 && strf[24] == 1 && strf[25] == 0; // KSDATAFORMAT_SUBTYPE_PCM
 }
 
-CAVIWriter::~CAVIWriter()
-{
-}
-
+static std::string FpsText( DWORD nRate, DWORD nScale ) { return nScale ? ToString( (QWORD)nRate ) + "/" + ToString( (QWORD)nScale ) : "0"; }
 
 // -------------------------------------------------------------------------------------------------------------------------
 
+CAVIWriter::CAVIWriter( CIOService& ioservice, CAVIParser::AVIFileHeader* pAVIDesc ) : CIOServiceHelper( ioservice ), m_pAVIDesc( pAVIDesc )
+{
+}
+
+CAVIWriter::~CAVIWriter() = default;
+
+bool CAVIWriter::IsKey( const CAVIParser::AVIFrameEntry& fe, const AVIStreamHeader&, StreamStat& st ) const
+{
+	const bool bKnown = (fe.m_nIndexKey & 5) != 0;      // the old 'idx1'/'ix##' had an entry for the chunk
+	const bool bOldKey = (fe.m_nIndexKey & 10) != 0;
+	if ( bKnown )
+		++st.nOldIndexKnown;
+	bool bKey;
+	switch ( fe.m_nFrameType ) {
+	case AVI_FT_KEY:
+		bKey = true;
+		++st.nKeyBitstream;
+		break;
+	case AVI_FT_INTER: case AVI_FT_NOTCODED:
+		bKey = false;
+		++st.nKeyBitstream;
+		break;
+	default: // unknown, I slice without IDR, recovery point: the old index decides
+		if ( bKnown ) {
+			bKey = bOldKey;
+			++st.nKeyIndex;
+		} else {
+			bKey = st.nFrames == 0; // no information: only the first frame
+			++st.nKeyGuess;
+		}
+		break;
+	}
+	if ( bKnown && bKey != bOldKey )
+		++st.nKeyChanged;
+	return bKey;
+}
+
+bool CAVIWriter::Prepare( int hti )
+{
+	const WORD nStreams = m_pAVIDesc->GetStreamCount();
+	m_vStat.assign( nStreams, StreamStat() );
+	m_vItems.clear();
+	m_vItems.reserve( m_pAVIDesc->m_vpFrameEntries.size() );
+	std::vector<std::map<FOURCC, DWORD>> vFcc( nStreams );
+	DWORD nSkipped = 0;
+	for ( const CAVIParser::AVIFrameEntry* pfe : m_pAVIDesc->m_vpFrameEntries ) {
+		const FOURCC fcc = pfe->m_fcc;
+		if ( HIFCC(fcc) == HIFCC(FCC('ix##')) || LOFCC(fcc) == LOFCC(FCC('##ix')) ) { // old OpenDML index/timecode chunks are generated anew
+			++nSkipped;
+			continue;
+		}
+		const WORD nStream = StreamOf( fcc );
+		if ( nStream >= nStreams ) {
+			++nSkipped;
+			continue;
+		}
+		const AVIStreamHeader& sh = *m_pAVIDesc->m_vpAVIStreamHeader[nStream];
+		StreamStat& st = m_vStat[nStream];
+		Item it = { pfe, nStream, false, LOFCC(fcc) != LOFCC(FCC('##pc')), 0, 0 };
+		if ( !it.bFrame )
+			++st.nPalChanges;
+		else if ( sh.IsVideoStream() )
+			it.bKey = IsKey( *pfe, sh, st );
+		else
+			it.bKey = true;
+		if ( it.bFrame ) {
+			++st.nFrames;
+			++vFcc[nStream][fcc];
+			st.nMax = std::max( st.nMax, pfe->m_nSize );
+			st.nBytes += pfe->m_nSize;
+		}
+		if ( it.bKey )
+			++st.nKeys;
+		++st.nChunks;
+		if ( st.nFirst == (size_t)-1 )
+			st.nFirst = m_vItems.size();
+		st.nLast = m_vItems.size();
+		m_vItems.push_back( it );
+	}
+	if ( m_vItems.empty() ) {
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "No chunks to write!" );
+		return false;
+	}
+	if ( nSkipped )
+		OSNodeCreateValue( hti, ToString( (QWORD)nSkipped ) + " old index chunks and chunks of undefined streams are not copied" );
+	m_nMainVideo = -1;
+	for ( WORD i = 0; i < nStreams; ++i ) {
+		DWORD nMax = 0;
+		for ( const auto& [fcc, n] : vFcc[i] )
+			if ( n > nMax ) {
+				nMax = n;
+				m_vStat[i].fccChunk = fcc;
+			}
+		if ( !m_vStat[i].fccChunk ) // stream without chunks
+			m_vStat[i].fccChunk = (DWORD)('0' + i / 10 % 10) | ((DWORD)('0' + i % 10) << 8) | (m_pAVIDesc->m_vpAVIStreamHeader[i]->IsVideoStream() ? (DWORD)'d' << 16 | (DWORD)'c' << 24 : (DWORD)'w' << 16 | (DWORD)'b' << 24);
+		if ( m_nMainVideo < 0 && m_pAVIDesc->m_vpAVIStreamHeader[i]->IsVideoStream() && m_vStat[i].nFrames > 0 )
+			m_nMainVideo = i;
+	}
+	return true;
+}
+
+void CAVIWriter::ComputeHeaders( int hti )
+{
+	const WORD nStreams = m_pAVIDesc->GetStreamCount();
+	const AVIMAINHEADER& old = m_pAVIDesc->m_AVIMainHeader;
+	std::vector<std::string> vChanges;
+	auto Change = [&vChanges]( const std::string& sName, QWORD nOld, QWORD nNew ) {
+		if ( nOld != nNew )
+			vChanges.push_back( sName + ": " + ToString( nOld ) + " -> " + ToString( nNew ) );
+	};
+	m_vStrh.assign( nStreams, AVISTREAMHEADER() );
+	m_vStrf.assign( nStreams, std::vector<BYTE>() );
+	m_vVprp.assign( nStreams, std::vector<BYTE>() );
+	DWORD nWidth = 0, nHeight = 0;
+	for ( WORD i = 0; i < nStreams; ++i ) {
+		const AVIStreamHeader& sh = *m_pAVIDesc->m_vpAVIStreamHeader[i];
+		const StreamStat& st = m_vStat[i];
+		AVISTREAMHEADER h = sh.m_AVIStrhChunk;
+		std::vector<BYTE> f( sh.m_AVIStrfChunk.data.pb, sh.m_AVIStrfChunk.data.pb + sh.m_AVIStrfChunk.m_size );
+		const std::string sS = "Stream " + ToString( (QWORD)i ) + " ";
+		h.dwSuggestedBufferSize = st.nMax;
+		h.dwInitialFrames = 0;
+		if ( sh.IsVideoStream() ) {
+			DWORD w = (DWORD)std::max( 0, (int)h.rcFrame.right - h.rcFrame.left ), hgt = (DWORD)std::max( 0, (int)h.rcFrame.bottom - h.rcFrame.top );
+			if ( f.size() >= sizeof( my::BITMAPINFOHEADER ) ) {
+				my::BITMAPINFOHEADER* pbh = (my::BITMAPINFOHEADER*)f.data();
+				w = (DWORD)std::abs( pbh->biWidth );
+				hgt = (DWORD)std::abs( pbh->biHeight );
+				const DWORD nOldSize = pbh->biSize;
+				if ( pbh->biSize > f.size() || pbh->biSize < sizeof( my::BITMAPINFOHEADER ) )
+					pbh->biSize = sizeof( my::BITMAPINFOHEADER );
+				Change( sS + "strf biSize", nOldSize, pbh->biSize );
+				if ( pbh->biCompression == my::BITMAPINFOHEADER::BiCompression::BI_RGB || pbh->biCompression == my::BITMAPINFOHEADER::BiCompression::BI_BITFIELDS ) {
+					const DWORD nImage = ((w * pbh->biBitCount + 31) / 32 * 4) * hgt;
+					Change( sS + "strf biSizeImage", pbh->biSizeImage, nImage );
+					pbh->biSizeImage = nImage;
+				}
+				if ( h.fccHandler == 0 && (DWORD)pbh->biCompression > FCC('    ') )
+					h.fccHandler = (DWORD)pbh->biCompression;
+			}
+			if ( Settings.fSetVideoFPS > 0.0 ) {
+				h.dwRate = (DWORD)(Settings.fSetVideoFPS * 1000.0 + 0.5);
+				h.dwScale = 1000;
+			} else if ( h.dwRate == 0 || h.dwScale == 0 ) { // frame rate from the bitstream
+				QWORD nNum = 0, nDen = 0;
+				if ( sh.m_Analysis.pH26x ) {
+					nNum = sh.m_Analysis.pH26x->Info().nFpsNum;
+					nDen = sh.m_Analysis.pH26x->Info().nFpsDen;
+				} else if ( sh.m_Analysis.pVideo ) {
+					nNum = sh.m_Analysis.pVideo->Info().nFpsNum;
+					nDen = sh.m_Analysis.pVideo->Info().nFpsDen;
+				}
+				if ( nNum && nDen && nNum < 0xFFFFFFFF && nDen < 0xFFFFFFFF ) {
+					h.dwRate = (DWORD)nNum;
+					h.dwScale = (DWORD)nDen;
+				}
+			}
+			if ( h.dwRate && h.dwScale ) {
+				const DWORD g = GCD( h.dwRate, h.dwScale );
+				h.dwRate /= g;
+				h.dwScale /= g;
+			}
+			h.dwLength = st.nFrames;
+			h.rcFrame.left = h.rcFrame.top = 0;
+			h.rcFrame.right = (short)w;
+			h.rcFrame.bottom = (short)hgt;
+			h.dwFlags = st.nPalChanges ? (h.dwFlags | AVISTREAMHEADER::AVISF_VIDEO_PALCHANGES) : (h.dwFlags & ~(DWORD)AVISTREAMHEADER::AVISF_VIDEO_PALCHANGES);
+			if ( h.dwSampleSize && st.nMax != h.dwSampleSize )
+				h.dwSampleSize = 0;
+			if ( i == m_nMainVideo || (m_nMainVideo < 0 && nWidth == 0) ) {
+				nWidth = w;
+				nHeight = hgt;
+			}
+			// 'vprp': video properties
+			bool bInterlaced = false;
+			unsigned nArW = 0, nArH = 0;
+			if ( sh.m_Analysis.pH26x ) {
+				const auto& inf = sh.m_Analysis.pH26x->Info();
+				bInterlaced = inf.bInterlaced;
+				if ( inf.nSarW && inf.nSarH ) {
+					nArW = w * inf.nSarW;
+					nArH = hgt * inf.nSarH;
+				}
+			} else if ( sh.m_Analysis.pVideo ) {
+				const codec::VideoInfo& inf = sh.m_Analysis.pVideo->Info();
+				bInterlaced = inf.bInterlaced;
+				if ( inf.nDarW && inf.nDarH ) {
+					nArW = inf.nDarW;
+					nArH = inf.nDarH;
+				} else if ( inf.nSarW && inf.nSarH ) {
+					nArW = w * inf.nSarW;
+					nArH = hgt * inf.nSarH;
+				}
+			}
+			if ( !nArW || !nArH ) {
+				nArW = w;
+				nArH = hgt;
+			}
+			if ( nArW && nArH ) {
+				const DWORD g = GCD( nArW, nArH );
+				nArW /= g;
+				nArH /= g;
+				while ( nArW > 0xFFFF || nArH > 0xFFFF ) {
+					nArW >>= 1;
+					nArH >>= 1;
+				}
+			}
+			const double dFps = h.dwScale ? (double)h.dwRate / h.dwScale : 0.0;
+			const DWORD nFields = bInterlaced ? 2 : 1;
+			std::vector<BYTE>& v = m_vVprp[i];
+			Put32( v, VideoPropHeader::FORMAT_UNKNOWN );
+			Put32( v, std::fabs( dFps - 25.0 ) < 0.01 ? VideoPropHeader::STANDARD_PAL : std::fabs( dFps - 30000.0 / 1001 ) < 0.01 ? VideoPropHeader::STANDARD_NTSC : VideoPropHeader::STANDARD_UNKNOWN );
+			Put32( v, (DWORD)(dFps * nFields + 0.5) ); // dwVerticalRefreshRate: field rate
+			Put32( v, w );                              // dwHTotalInT
+			Put32( v, hgt );                            // dwVTotalInLines
+			Put32( v, (nArW << 16) | nArH );           // dwFrameAspectRatio
+			Put32( v, w );
+			Put32( v, hgt );
+			Put32( v, nFields );
+			for ( DWORD k = 0; k < nFields; ++k ) {
+				Put32( v, hgt / nFields ); // CompressedBMHeight
+				Put32( v, w );
+				Put32( v, hgt / nFields ); // ValidBMHeight
+				Put32( v, w );
+				Put32( v, 0 );
+				Put32( v, 0 );
+				Put32( v, 0 );
+				Put32( v, k ); // VideoYValidStartLine
+			}
+		} else if ( h.fccType == FCC('auds') && f.size() >= 16 ) {
+			WAVEFORMATEX* pwf = (WAVEFORMATEX*)f.data();
+			if ( f.size() >= sizeof( WAVEFORMATEX ) && pwf->cbSize > f.size() - sizeof( WAVEFORMATEX ) ) {
+				Change( sS + "strf cbSize", pwf->cbSize, f.size() - sizeof( WAVEFORMATEX ) );
+				pwf->cbSize = (WORD)(f.size() - sizeof( WAVEFORMATEX ));
+			}
+			if ( IsPcm( f ) && pwf->nChannels && pwf->wBitsPerSample ) {
+				const WORD nAlign = (WORD)(pwf->nChannels * ((pwf->wBitsPerSample + 7) / 8));
+				Change( sS + "strf nBlockAlign", pwf->nBlockAlign, nAlign );
+				pwf->nBlockAlign = nAlign;
+				Change( sS + "strf nAvgBytesPerSec", pwf->nAvgBytesPerSec, (QWORD)pwf->nSamplesPerSec * nAlign );
+				pwf->nAvgBytesPerSec = pwf->nSamplesPerSec * nAlign;
+				h.dwScale = nAlign;
+				h.dwRate = pwf->nSamplesPerSec * nAlign;
+				h.dwSampleSize = nAlign;
+				h.dwLength = (DWORD)(st.nBytes / nAlign);
+			} else {
+				const codec::CAudioStream* pa = sh.m_Analysis.pAudio.get();
+				const bool bConstRate = pa && pa->Info().nBitrate && pa->Stats().mBitrate.size() <= 1; // one bit rate in all frame headers
+				if ( !h.dwSampleSize && pa && pa->Info().eCodec == codec::EAudio::Mpa && pa->Info().nFrameSamples && pwf->nSamplesPerSec ) {
+					// VBR MPEG audio: one frame per chunk, dwScale = nBlockAlign = samples per frame, dwRate = sample rate
+					const DWORD nFrameSamples = pa->Info().nFrameSamples;
+					Change( sS + "strf nBlockAlign", pwf->nBlockAlign, nFrameSamples );
+					pwf->nBlockAlign = (WORD)nFrameSamples;
+					h.dwScale = nFrameSamples;
+					h.dwRate = pwf->nSamplesPerSec;
+				}
+				h.dwLength = h.dwSampleSize ? (DWORD)(st.nBytes / h.dwSampleSize) : st.nFrames;
+				if ( !h.dwSampleSize && pa && pa->Info().eCodec == codec::EAudio::Mpa && pa->Frames() > st.nFrames && pa->Frames() < 0xFFFFFFFF )
+					h.dwLength = (DWORD)pa->Frames(); // chunks with several frames (wrong VBR muxing): the duration counts the frames
+				if ( h.dwSampleSize && bConstRate ) { // CBR: the duration follows from the bytes and the nominal bit rate
+					const DWORD nAvg = (pa->Info().nBitrate + 4) / 8;
+					h.dwScale = h.dwSampleSize;
+					h.dwRate = nAvg;
+					Change( sS + "strf nAvgBytesPerSec", pwf->nAvgBytesPerSec, nAvg );
+					pwf->nAvgBytesPerSec = nAvg;
+				} else {
+					const double dDur = h.dwRate ? (double)h.dwLength * h.dwScale / h.dwRate : 0.0;
+					if ( dDur > 0.0 && st.nBytes ) {
+						double dAvg = (double)st.nBytes / dDur;
+						if ( bConstRate ) {
+							const double dNominal = pa->Info().nBitrate / 8.0;
+							if ( std::fabs( dAvg - dNominal ) <= dNominal * 0.02 ) // the nominal rate of the bitstream
+								dAvg = dNominal;
+						}
+						Change( sS + "strf nAvgBytesPerSec", pwf->nAvgBytesPerSec, (DWORD)(dAvg + 0.5) );
+						pwf->nAvgBytesPerSec = (DWORD)(dAvg + 0.5);
+					}
+				}
+			}
+		} else
+			h.dwLength = h.dwSampleSize ? (DWORD)(st.nBytes / h.dwSampleSize) : st.nFrames;
+		const AVISTREAMHEADER& o = sh.m_AVIStrhChunk;
+		Change( sS + "strh fccHandler", o.fccHandler, h.fccHandler );
+		Change( sS + "strh dwFlags", o.dwFlags, h.dwFlags );
+		Change( sS + "strh dwInitialFrames", o.dwInitialFrames, h.dwInitialFrames );
+		if ( o.dwRate != h.dwRate || o.dwScale != h.dwScale )
+			vChanges.push_back( sS + "strh dwRate/dwScale: " + FpsText( o.dwRate, o.dwScale ) + " -> " + FpsText( h.dwRate, h.dwScale ) );
+		Change( sS + "strh dwLength", o.dwLength, h.dwLength );
+		Change( sS + "strh dwSuggestedBufferSize", o.dwSuggestedBufferSize, h.dwSuggestedBufferSize );
+		Change( sS + "strh dwSampleSize", o.dwSampleSize, h.dwSampleSize );
+		if ( memcmp( &o.rcFrame, &h.rcFrame, sizeof( h.rcFrame ) ) != 0 )
+			vChanges.push_back( sS + "strh rcFrame: " + ToString( (QWORD)(DWORD)o.rcFrame.right ) + "x" + ToString( (QWORD)(DWORD)o.rcFrame.bottom ) + " -> " + ToString( (QWORD)(DWORD)h.rcFrame.right ) + "x" + ToString( (QWORD)(DWORD)h.rcFrame.bottom ) );
+		m_vStrh[i] = h;
+		m_vStrf[i] = std::move( f );
+	}
+
+	// avih
+	AVIMAINHEADER a = old;
+	a.dwStreams = nStreams;
+	a.dwInitialFrames = 0;
+	a.dwPaddingGranularity = 0;
+	a.dwWidth = nWidth ? nWidth : old.dwWidth;
+	a.dwHeight = nHeight ? nHeight : old.dwHeight;
+	a.dwSuggestedBufferSize = 0;
+	QWORD nTotal = 0;
+	for ( WORD i = 0; i < nStreams; ++i )
+		a.dwSuggestedBufferSize = std::max( a.dwSuggestedBufferSize, m_vStat[i].nMax );
+	for ( const Item& it : m_vItems )
+		nTotal += ChunkBytes( it.pfe->m_nSize );
+	memset( a.dwReserved, 0, sizeof( a.dwReserved ) );
+	// largest amount of data in one second (sliding over the frames of the main video stream)
+	if ( m_nMainVideo >= 0 ) {
+		const AVISTREAMHEADER& v = m_vStrh[m_nMainVideo];
+		const double dFps = v.dwScale ? (double)v.dwRate / v.dwScale : 0.0;
+		if ( dFps > 0.0 )
+			a.dwMicroSecPerFrame = (DWORD)(1000000.0 / dFps + 0.5);
+		const DWORD nWin = std::max<DWORD>( 1, (DWORD)std::ceil( dFps - 0.001 ) );
+		std::vector<QWORD> vCum;
+		vCum.reserve( m_vStat[m_nMainVideo].nFrames + 1 );
+		vCum.push_back( 0 );
+		QWORD nBytes = 0;
+		for ( const Item& it : m_vItems ) {
+			nBytes += ChunkBytes( it.pfe->m_nSize );
+			if ( it.nStream == m_nMainVideo && it.bFrame )
+				vCum.push_back( nBytes );
+		}
+		QWORD nMax = 0;
+		if ( vCum.size() <= nWin + 1 )
+			nMax = nTotal;
+		else
+			for ( size_t k = 0; k + nWin < vCum.size(); ++k )
+				nMax = std::max( nMax, vCum[k + nWin] - vCum[k] );
+		a.dwMaxBytesPerSec = (DWORD)std::min<QWORD>( nMax, 0xFFFFFFFF );
+	} else {
+		double dDur = 0.0;
+		for ( WORD i = 0; i < nStreams; ++i )
+			if ( m_vStrh[i].dwRate )
+				dDur = std::max( dDur, (double)m_vStrh[i].dwLength * m_vStrh[i].dwScale / m_vStrh[i].dwRate );
+		a.dwMaxBytesPerSec = (DWORD)std::min<double>( dDur > 1.0 ? (double)nTotal / dDur : (double)nTotal, 0xFFFFFFFF );
+	}
+	// interleaved: every stream has chunks near the start and near the end
+	bool bInterleaved = nStreams > 1;
+	const size_t nTol = std::max<size_t>( 10, m_vItems.size() / 50 );
+	for ( WORD i = 0; i < nStreams && bInterleaved; ++i )
+		if ( m_vStat[i].nChunks && (m_vStat[i].nFirst > nTol || m_vStat[i].nLast + nTol < m_vItems.size()) )
+			bInterleaved = false;
+	a.dwFlags = (old.dwFlags & (AVIMAINHEADER::AVIF_WASCAPTUREFILE | AVIMAINHEADER::AVIF_COPYRIGHTED | AVIMAINHEADER::AVIF_TRUSTCKTYPE))
+		| (Settings.bWriteIdx1 ? AVIMAINHEADER::AVIF_HASINDEX : 0) | (bInterleaved ? AVIMAINHEADER::AVIF_ISINTERLEAVED : 0);
+	m_avih = a; // dwTotalFrames after the planning
+	m_dmlh = {};
+	m_dmlh.dwGrandFrames = m_nMainVideo >= 0 ? m_vStat[m_nMainVideo].nFrames : 0;
+	Change( "avih dwMicroSecPerFrame", old.dwMicroSecPerFrame, a.dwMicroSecPerFrame );
+	Change( "avih dwMaxBytesPerSec", old.dwMaxBytesPerSec, a.dwMaxBytesPerSec );
+	Change( "avih dwPaddingGranularity", old.dwPaddingGranularity, a.dwPaddingGranularity );
+	Change( "avih dwFlags", old.dwFlags, a.dwFlags );
+	Change( "avih dwInitialFrames", old.dwInitialFrames, a.dwInitialFrames );
+	Change( "avih dwStreams", old.dwStreams, a.dwStreams );
+	Change( "avih dwSuggestedBufferSize", old.dwSuggestedBufferSize, a.dwSuggestedBufferSize );
+	Change( "avih dwWidth", old.dwWidth, a.dwWidth );
+	Change( "avih dwHeight", old.dwHeight, a.dwHeight );
+	if ( m_pAVIDesc->m_bExtHeader )
+		Change( "dmlh dwGrandFrames", m_pAVIDesc->m_AVIExtHeader.dwGrandFrames, m_dmlh.dwGrandFrames );
+	const int htiChanges = OSNodeCreate( hti, "Header fields changed: " + ToString( (QWORD)vChanges.size() ) );
+	for ( const std::string& s : vChanges )
+		OSNodeCreateValue( htiChanges, s );
+}
+
+DWORD CAVIWriter::SegmentDuration( WORD nStream, const Segment& seg ) const
+{
+	const AVISTREAMHEADER& h = m_vStrh[nStream];
+	if ( !h.dwSampleSize )
+		return seg.vIndex[nStream].nEntries;
+	QWORD nBytes = 0;
+	for ( size_t k = seg.nFirst; k < seg.nFirst + seg.nCount; ++k )
+		if ( m_vItems[k].nStream == nStream && m_vItems[k].bFrame )
+			nBytes += m_vItems[k].pfe->m_nSize;
+	return (DWORD)(nBytes / h.dwSampleSize);
+}
+
+size_t CAVIWriter::PlanSegments( QWORD nHeaderSize )
+{
+	const WORD nStreams = m_pAVIDesc->GetStreamCount();
+	const QWORD nLimit = (QWORD)Settings.nWriteRiffMB << 20;
+	m_vSeg.clear();
+	Segment seg;
+	seg.nRiffPos = 0;
+	seg.nMoviPos = nHeaderSize;
+	seg.vIndex.assign( nStreams, SegIndex() );
+	QWORD nPos = nHeaderSize + 12, nIxBytes = 0;
+	auto Close = [&]() {
+		if ( Settings.bWriteOdml )
+			for ( SegIndex& x : seg.vIndex )
+				if ( x.nEntries ) {
+					x.nPos = nPos;
+					nPos += STDINDEX_HEADER + 8ull * x.nEntries;
+				}
+		if ( m_vSeg.empty() && Settings.bWriteIdx1 ) {
+			seg.nIdx1Pos = nPos;
+			nPos += 8 + 16ull * seg.nCount;
+		}
+		seg.nEnd = nPos;
+		m_vSeg.push_back( seg );
+	};
+	for ( size_t i = 0; i < m_vItems.size(); ++i ) {
+		Item& it = m_vItems[i];
+		const QWORD nChunk = ChunkBytes( it.pfe->m_nSize );
+		QWORD nIx = nIxBytes;
+		if ( Settings.bWriteOdml && it.bFrame )
+			nIx += seg.vIndex[it.nStream].nEntries ? 8 : STDINDEX_HEADER + 8;
+		const QWORD nIdx1 = m_vSeg.empty() && Settings.bWriteIdx1 ? 8 + 16ull * (seg.nCount + 1) : 0;
+		if ( seg.nCount > 0 && nPos + nChunk + nIx + nIdx1 - seg.nRiffPos - 8 > nLimit ) {
+			Close();
+			seg = Segment();
+			seg.vIndex.assign( nStreams, SegIndex() );
+			seg.nRiffPos = nPos;
+			seg.nMoviPos = nPos + 12;
+			seg.nFirst = i;
+			nPos += 24;
+			nIxBytes = 0;
+			nIx = Settings.bWriteOdml && it.bFrame ? STDINDEX_HEADER + 8 : 0;
+		}
+		it.nSeg = (DWORD)m_vSeg.size();
+		it.nPos = nPos;
+		nPos += nChunk;
+		nIxBytes = nIx;
+		++seg.nCount;
+		if ( it.bFrame )
+			++seg.vIndex[it.nStream].nEntries;
+	}
+	Close();
+	for ( Segment& s : m_vSeg )
+		for ( WORD k = 0; k < nStreams; ++k )
+			s.vIndex[k].nDuration = SegmentDuration( k, s );
+	return m_vSeg.size();
+}
+
+std::vector<BYTE> CAVIWriter::BuildHeader( unsigned nSuperEntries ) const
+{
+	const WORD nStreams = m_pAVIDesc->GetStreamCount();
+	std::vector<BYTE> v;
+	v.reserve( 4096 + nStreams * (SUPERINDEX_HEADER + 16 * nSuperEntries + 512) );
+	const size_t nRiff = ListBegin( v, FCC('RIFF'), FCC('AVI ') );
+	const size_t nHdrl = ListBegin( v, FCC('LIST'), FCC('hdrl') );
+	AVIMAINHEADER a = m_avih;
+	if ( !m_vSeg.empty() && m_nMainVideo >= 0 ) {
+		DWORD n = 0;
+		for ( size_t k = m_vSeg[0].nFirst; k < m_vSeg[0].nFirst + m_vSeg[0].nCount; ++k )
+			if ( m_vItems[k].nStream == m_nMainVideo && m_vItems[k].bFrame )
+				++n;
+		a.dwTotalFrames = n; // OpenDML: frames in the first RIFF, dmlh: all
+	}
+	Chunk( v, FCC('avih'), &a, sizeof( a ) );
+	for ( WORD i = 0; i < nStreams; ++i ) {
+		const AVIStreamHeader& sh = *m_pAVIDesc->m_vpAVIStreamHeader[i];
+		const size_t nStrl = ListBegin( v, FCC('LIST'), FCC('strl') );
+		Chunk( v, FCC('strh'), &m_vStrh[i], sizeof( AVISTREAMHEADER ) );
+		Chunk( v, FCC('strf'), m_vStrf[i].data(), m_vStrf[i].size() );
+		if ( sh.m_AVIStrdChunk.m_size )
+			Chunk( v, FCC('strd'), sh.m_AVIStrdChunk.data.pb, sh.m_AVIStrdChunk.m_size );
+		if ( !sh.m_sName.empty() )
+			Chunk( v, FCC('strn'), sh.m_sName.c_str(), sh.m_sName.size() + 1 );
+		if ( !m_vVprp[i].empty() )
+			Chunk( v, FCC('vprp'), m_vVprp[i].data(), m_vVprp[i].size() );
+		if ( Settings.bWriteOdml ) { // super index, AVI_INDEX_OF_INDEXES
+			const size_t nIndx = ChunkBegin( v, FCC('indx') );
+			DWORD nUsed = 0;
+			for ( const Segment& s : m_vSeg )
+				if ( s.vIndex[i].nEntries )
+					++nUsed;
+			Put16( v, 4 );                              // wLongsPerEntry
+			v.push_back( AVIMetaIndex::AVI_INDEX_SUB_DEFAULT );
+			v.push_back( AVIMetaIndex::AVI_INDEX_OF_INDEXES );
+			Put32( v, nUsed );
+			Put32( v, m_vStat[i].fccChunk );
+			Put32( v, 0 );
+			Put32( v, 0 );
+			Put32( v, 0 );
+			unsigned n = 0;
+			for ( const Segment& s : m_vSeg )
+				if ( s.vIndex[i].nEntries && n < nSuperEntries ) {
+					Put64( v, s.vIndex[i].nPos );
+					Put32( v, STDINDEX_HEADER + 8 * s.vIndex[i].nEntries );
+					Put32( v, s.vIndex[i].nDuration );
+					++n;
+				}
+			for ( ; n < nSuperEntries; ++n ) {
+				Put64( v, 0 );
+				Put32( v, 0 );
+				Put32( v, 0 );
+			}
+			ChunkEnd( v, nIndx );
+		}
+		ChunkEnd( v, nStrl );
+	}
+	if ( Settings.bWriteOdml ) {
+		const size_t nOdml = ListBegin( v, FCC('LIST'), FCC('odml') );
+		Chunk( v, FCC('dmlh'), &m_dmlh, sizeof( m_dmlh ) );
+		ChunkEnd( v, nOdml );
+	}
+	ChunkEnd( v, nHdrl );
+	const size_t nInfo = ListBegin( v, FCC('LIST'), FCC('INFO') );
+	Chunk( v, FCC('ISFT'), sProgramTitle.c_str(), sProgramTitle.size() + 1 );
+	ChunkEnd( v, nInfo );
+	if ( Settings.bWriteAlign ) { // the first chunk of 'movi' at a multiple of 2048
+		const size_t nJunk = (2048 - (v.size() + 12 + 8) % 2048) % 2048;
+		const size_t n = ChunkBegin( v, FCC('JUNK') );
+		v.resize( v.size() + nJunk, 0 );
+		ChunkEnd( v, n );
+	}
+	Set32( v, nRiff, m_vSeg.empty() ? 0 : (DWORD)(m_vSeg[0].nEnd - 8) );
+	return v;
+}
+
+bool CAVIWriter::Plan( int hti )
+{
+	m_nSuperEntries = 1;
+	for ( int nTry = 0; nTry < 10; ++nTry ) {
+		m_vSeg.clear();
+		m_nHeaderSize = BuildHeader( m_nSuperEntries ).size();
+		const size_t nSegs = PlanSegments( m_nHeaderSize );
+		if ( nSegs > 1 && !Settings.bWriteOdml ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "The file needs " + ToString( (QWORD)nSegs ) + " RIFF segments, that is only possible with OpenDML (don't use -wo)!" );
+			return false;
+		}
+		if ( !Settings.bWriteOdml || nSegs <= m_nSuperEntries )
+			return true;
+		m_nSuperEntries = (unsigned)nSegs;
+	}
+	OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Segment planning does not converge!" );
+	return false;
+}
+
+std::vector<BYTE> CAVIWriter::BuildStdIndex( const Segment& seg, WORD nStream ) const
+{
+	std::vector<BYTE> v;
+	const SegIndex& x = seg.vIndex[nStream];
+	v.reserve( STDINDEX_HEADER + 8ull * x.nEntries );
+	const size_t n = ChunkBegin( v, IndexFcc( nStream ) );
+	Put16( v, 2 ); // wLongsPerEntry
+	v.push_back( AVIMetaIndex::AVI_INDEX_SUB_DEFAULT );
+	v.push_back( AVIMetaIndex::AVI_INDEX_OF_CHUNKS );
+	Put32( v, x.nEntries );
+	Put32( v, m_vStat[nStream].fccChunk );
+	Put64( v, seg.nMoviPos ); // qwBaseOffset
+	Put32( v, 0 );
+	for ( size_t k = seg.nFirst; k < seg.nFirst + seg.nCount; ++k ) {
+		const Item& it = m_vItems[k];
+		if ( it.nStream != nStream || !it.bFrame )
+			continue;
+		Put32( v, (DWORD)(it.nPos + 8 - seg.nMoviPos) );
+		Put32( v, it.pfe->m_nSize | (it.bKey ? 0 : (DWORD)AVIMetaIndex::AVISTDINDEX_DELTAFRAME) );
+	}
+	ChunkEnd( v, n );
+	return v;
+}
+
+std::vector<BYTE> CAVIWriter::BuildIdx1( const Segment& seg ) const
+{
+	std::vector<BYTE> v;
+	v.reserve( 8 + 16 * seg.nCount );
+	const size_t n = ChunkBegin( v, FCC('idx1') );
+	const QWORD nBase = seg.nMoviPos + 8; // offsets relative to 'movi'
+	for ( size_t k = seg.nFirst; k < seg.nFirst + seg.nCount; ++k ) {
+		const Item& it = m_vItems[k];
+		AVIINDEXENTRY ie;
+		ie.ckid = it.pfe->m_fcc;
+		ie.dwFlags = (it.bKey ? AVIINDEXENTRY::AVIIF_KEYFRAME : 0) | (it.bFrame ? 0 : AVIINDEXENTRY::AVIIF_NO_TIME);
+		ie.dwChunkOffset = (DWORD)(it.nPos - nBase);
+		ie.dwChunkLength = it.pfe->m_nSize;
+		PutBytes( v, &ie, sizeof( ie ) );
+	}
+	ChunkEnd( v, n );
+	return v;
+}
+
+bool CAVIWriter::WriteData( int hti, CSink& sink )
+{
+	const std::vector<BYTE> vHeader = BuildHeader( m_nSuperEntries );
+	if ( vHeader.size() != m_nHeaderSize ) {
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "Header size differs from the plan!" );
+		return false;
+	}
+	if ( !sink.Write( vHeader.data(), (DWORD)vHeader.size() ) )
+		return false;
+	const WORD nStreams = m_pAVIDesc->GetStreamCount();
+	static const BYTE nPad = 0;
+	for ( size_t nSeg = 0; nSeg < m_vSeg.size(); ++nSeg ) {
+		const Segment& seg = m_vSeg[nSeg];
+		BYTE h[24];
+		const QWORD nMoviEnd = seg.nIdx1Pos ? seg.nIdx1Pos : seg.nEnd;
+		DWORD n = 0;
+		if ( nSeg > 0 ) {
+			const DWORD r[3] = { FCC('RIFF'), (DWORD)(seg.nEnd - seg.nRiffPos - 8), FCC('AVIX') };
+			memcpy( h, r, 12 );
+			n = 12;
+		}
+		const DWORD l[3] = { FCC('LIST'), (DWORD)(nMoviEnd - seg.nMoviPos - 8), FCC('movi') };
+		memcpy( h + n, l, 12 );
+		if ( sink.Pos() != seg.nRiffPos + (nSeg > 0 ? 0 : seg.nMoviPos) || !sink.Write( h, n + 12 ) )
+			return false;
+		for ( size_t k = seg.nFirst; k < seg.nFirst + seg.nCount; ++k ) {
+			const Item& it = m_vItems[k];
+			const DWORD c[2] = { it.pfe->m_fcc, it.pfe->m_nSize };
+			if ( sink.Pos() != it.nPos ) {
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "Write position differs from the plan at chunk " + ToString( (QWORD)k ) + "!" );
+				return false;
+			}
+			if ( !sink.Write( c, 8 ) )
+				return false;
+			if ( it.pfe->m_pData ? !sink.Write( it.pfe->m_pData, it.pfe->m_nSize ) : (it.pfe->m_nSize && !sink.Copy( it.pfe->m_nFilePos, it.pfe->m_nSize )) )
+				return false;
+			if ( (it.pfe->m_nSize & 1) && !sink.Write( &nPad, 1 ) )
+				return false;
+			if ( (k & 255) == 0 )
+				OSStatsSet( sink.Pos() );
+		}
+		if ( Settings.bWriteOdml )
+			for ( WORD s = 0; s < nStreams; ++s )
+				if ( seg.vIndex[s].nEntries ) {
+					const std::vector<BYTE> v = BuildStdIndex( seg, s );
+					if ( sink.Pos() != seg.vIndex[s].nPos || !sink.Write( v.data(), (DWORD)v.size() ) )
+						return false;
+				}
+		if ( seg.nIdx1Pos ) {
+			const std::vector<BYTE> v = BuildIdx1( seg );
+			if ( sink.Pos() != seg.nIdx1Pos || !sink.Write( v.data(), (DWORD)v.size() ) )
+				return false;
+		}
+		if ( sink.Pos() != seg.nEnd )
+			return false;
+	}
+	return true;
+}
+
 bool CAVIWriter::WriteAVIFile( int hti, const std::string& sOFilename )
 {
-	m_sOFilename = sOFilename;
-	if ( Settings.bConvertType2to1 || Settings.bWriteUseIndex ) {
-		Settings.vStripStreams.insert( 1 ); // TODO nur bestehende auds-Streams löschen, Problem, wenn dann noch ein anderer Stream kommt...
-		Settings.vStripStreams.insert( 2 );
-		Settings.vStripStreams.insert( 3 );
-		Settings.vStripStreams.insert( 4 );
+	namespace fs = std::filesystem;
+	const int htiW = OSNodeCreate( hti, "Writing '" + sOFilename + "'" );
+	if ( Settings.nFastmodeCount > 0 || !Settings.bCheckIndex ) {
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Writing needs the complete 'movi' list (no -p, no -c)!" );
+		return false;
 	}
-
-	// Streams ohne Inhalt löschen
-	// TODO auch Streams, die im -xs -xe nicht drin sind...
-	for ( WORD j = 0; j < m_pAVIDesc->GetStreamCount(); ++j ) {
-		if ( m_pAVIDesc->m_vpAVIStreamHeader[j]->GetCounterFrames() == 0 )
-			Settings.vStripStreams.insert( j );
-	}
-
-	m_pAVIDesc->m_Streams.Erase( hti );
-	m_pAVIDesc->m_Streams.Renumber();
-	return Save( hti );
-}
-
-bool CAVIWriter::Save( int hti )
-{
-WORD nFileCount = 0;
-std::string sFileNameBuffer;
-std::string s;
-
-r:	if ( Settings.nWriteFileSize > 0 ) {
-		if ( !MakeSplitFilename( m_sOFilename, nFileCount++, sFileNameBuffer ) )
+	std::error_code ec;
+	const fs::path pathOut( Utf8ToWide( sOFilename ) );
+	if ( fs::exists( pathOut, ec ) ) {
+		if ( fs::equivalent( pathOut, fs::path( Utf8ToWide( GetReadFileName() ) ), ec ) ) {
+			OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "The output file is the input file!" );
 			return false;
-	} else
-		sFileNameBuffer = m_sOFilename;
-
-	s = "Writing '" + sFileNameBuffer + "'";
-	int htitmp = OSNodeCreate( hti, 0, s );
-	OSStatsInit( m_pAVIDesc->m_vpFrameEntries.size() );
-
-	if ( !Settings.bCheckIndex ) {
-		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Index not checked (-c), can't write Keyframe information!" );
-	}
-	if ( m_pAVIDesc->GetStreamCount() == 0 ) {
-		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Nothing to do, no stream left!" );
-		return false;
-	}
-	if ( m_pAVIDesc->m_bMustUseIndex && !Settings.bIgnoreIndexOrder ) {
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_FATAL, "Index defines out-of-sequence/duplicate frames which is not supported for writing files; use Option -ri to ignore ordering and write file!" );
-		return false;
-	}
-
-	if ( !WriteOpenCreate( sFileNameBuffer ) )
-		return false;
-
-	if ( Settings.bPreallocate ) {
-		QWORD n = GetReadFileSize();
-		n += n / 50; // + 2%
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "Pre-allocate file, please wait..." );
-		if ( !WritePreallocate( n ) ) // ACHTUNG schreibt nTotalCount...
-			return false;
-		//	CreateEmptyFile( 0, GetReadFileSize() );
-	}
-
-
-	m_nvFrameEntryPos = 0;
-	m_nWriteExtHeaderPos = 0;
-	WORD nSegmentCount = 1;
-
-	m_pAVIDesc->m_vWriteIndexEntry.reserve( m_pAVIDesc->GetStreamCount() );
-	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) { // reset
-		AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[i];
-		AVIStreamHeader::MCOUNTER::const_iterator it = pash->mFOURCCCounter.begin();
-		while ( it != pash->mFOURCCCounter.end() && (LOFCC(it->first) == LOFCC(FCC('ix00')) || !CRIFFParser::ISHIFCC_NUM(it->first)) ) // TODO auch 'pc00', '00ix' usw. ausblenden...
-			++it;
-		if ( it != pash->mFOURCCCounter.end() ) {
-//		for ( ; it != pash->mFOURCCCounter.end(); ++it ) { // TODO bisher nur für das erste FOURCC einen Index anlegen, später für alle und von vector auf map umstellen...
-			CAVIParser::AVIWriteIndexEntry ie;
-			ie.fcc = FCC('00wb') + ((i % 10) << 8) + (i / 10);
-			((WORD*)&ie.fcc)[1] = ((WORD*)&it->first)[1];
-			ie.vMetaIndex.reserve( it->second.frames / NUMINDEX(2) + 1 );
-
-			m_pAVIDesc->m_vWriteIndexEntry.push_back( ie );
 		}
-		pash->nMaxElementSize = 0;
-		pash->mFOURCCCounter.clear();
-		pash->nStreamSize = 0;
-		pash->nInitialFrames = 0;
-		m_nSizePayload = 0;
+		if ( !Settings.bOverwrite ) {
+			OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "The output file exists (overwrite with -o)!" );
+			return false;
+		}
 	}
-
+	if ( !Prepare( htiW ) )
+		return false;
+	ComputeHeaders( htiW );
+	if ( !Plan( htiW ) )
+		return false;
+	{
+		DWORD n = 0;
+		for ( size_t k = m_vSeg[0].nFirst; k < m_vSeg[0].nFirst + m_vSeg[0].nCount; ++k )
+			if ( (int)m_vItems[k].nStream == m_nMainVideo && m_vItems[k].bFrame )
+				++n;
+		if ( m_pAVIDesc->m_AVIMainHeader.dwTotalFrames != n )
+			OSNodeCreateValue( htiW, "avih dwTotalFrames (first RIFF): " + ToString( (QWORD)m_pAVIDesc->m_AVIMainHeader.dwTotalFrames ) + " -> " + ToString( (QWORD)n ) );
+	}
 	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) {
-		AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[i];
-
-		switch ( pash->m_AVIStrhChunk.fccType ) {
-		case FCC('auds'):
-			if ( pash->m_AVIStrfChunk.m_size >= sizeof( WAVEFORMATEX ) 
-					&& pash->m_AVIStrfChunk.m_size < pash->m_AVIStrfChunk.data.pwf->cbSize + sizeof( WAVEFORMATEX ) )
-				pash->m_AVIStrfChunk.data.pwf->cbSize = (WORD)(pash->m_AVIStrfChunk.m_size - sizeof( WAVEFORMATEX ));
-			if ( Settings.bFixAudio ) {
-				if ( pash->m_AVIStrfChunk.data.pwf->wFormatTag == WAVE_FORMAT_MPEGLAYER3 ) {
-	// TODO ???
-				} else if ( pash->m_AVIStrfChunk.data.pwf->wFormatTag == WAVE_FORMAT_PCM ) {
-					pash->m_AVIStrhChunk.dwScale = pash->m_AVIStrfChunk.data.pwf->nBlockAlign;
-					pash->m_AVIStrhChunk.dwRate = pash->m_AVIStrfChunk.data.pwf->nSamplesPerSec * pash->m_AVIStrhChunk.dwScale;
-					pash->m_AVIStrhChunk.dwSampleSize = pash->m_AVIStrfChunk.data.pwf->nBlockAlign;
-				}
-			}
-			break;
-		case FCC('vids'):
-			if ( Settings.bConvertType2to1 ) {
-				m_pAVIDesc->m_bIsInterleaved = false;
-				if ( pash->m_AVIStrhChunk.fccType == FCC('vids') && (pash->m_AVIStrhChunk.fccHandler == 0 || pash->m_AVIStrhChunk.fccHandler == FCC('dvsd') || pash->m_AVIStrhChunk.fccHandler == FCC('dv25') || pash->m_AVIStrhChunk.fccHandler == FCC('dv50')) ) { 
-					pash->m_AVIStrhChunk.fccType = FCC('iavs');
-					if ( pash->m_AVIStrhChunk.fccHandler == 0 && (DWORD)pash->m_AVIStrfChunk.data.pbh->biCompression > FCC('    ') )
-						pash->m_AVIStrhChunk.fccHandler = (DWORD)pash->m_AVIStrfChunk.data.pbh->biCompression;
-					if ( pash->m_AVIStrfChunk.m_size > sizeof( my::BITMAPINFOHEADER ) + sizeof( DVINFO ) - 8 ) {
-						memcpy( pash->m_AVIStrfChunk.data.pb, pash->m_AVIStrfChunk.data.pb + sizeof( my::BITMAPINFOHEADER ), pash->m_AVIStrfChunk.m_size - sizeof( my::BITMAPINFOHEADER ) );
-						pash->m_AVIStrfChunk.m_size -= sizeof( my::BITMAPINFOHEADER );
-						m_nWriteHeaderSize -= sizeof( my::BITMAPINFOHEADER );
-					} else if ( m_pAVIDesc->m_pDVFrameSample ) {
-						delete pash->m_AVIStrfChunk.data.pb;
-						pash->m_AVIStrfChunk.data.pdi = new DVINFO;
-						pash->m_AVIStrfChunk.m_size = sizeof( DVINFO );
-						memset( pash->m_AVIStrfChunk.data.pb, '\0', sizeof( DVINFO ) );
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc.smp = m_pAVIDesc->m_pDVFrameSample->aaux_as_pc4.smp;
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc.pal_ntsc = m_pAVIDesc->m_pDVFrameSample->bPAL ? 0x01 : 0x00u;
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc1.pal_ntsc = m_pAVIDesc->m_pDVFrameSample->bPAL ? 0x01 : 0x00u;
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxSrc.pal_ntsc = m_pAVIDesc->m_pDVFrameSample->bPAL ? 0x01 : 0x00u;
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxCtl.disp = m_pAVIDesc->m_pDVFrameSample->b16to9 ? 0x02 : 0x00u; // (16:9 = 2)
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxCtl.bcsys = m_pAVIDesc->m_pDVFrameSample->bPAL ? 0x01 : 0x00u;
-					} else {
-						delete pash->m_AVIStrfChunk.data.pb;
-						pash->m_AVIStrfChunk.data.pdi = new DVINFO;
-						pash->m_AVIStrfChunk.m_size = sizeof( DVINFO );
-						memset( pash->m_AVIStrfChunk.data.pb, '\0', sizeof( DVINFO ) );
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc.smp = 0; // 48, 2 = 32 KHz
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc.pal_ntsc = 1;
-						pash->m_AVIStrfChunk.data.pdi->bfDVAAuxSrc1.pal_ntsc = 1;
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxSrc.pal_ntsc = 1;
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxCtl.disp = 0; // (16:9 = 2)
-						pash->m_AVIStrfChunk.data.pdi->bfDVVAuxCtl.bcsys = 1;
-					}
-				}
-			}
-			// fall thru...
-		case FCC('iavs'): {
-			DWORD nHeight, nWidth;
-			if ( pash->m_AVIStrfChunk.m_size >= sizeof( my::BITMAPINFOHEADER ) ) { // DV Type 1 hat eigentlich nur DV Strukt...
-				nHeight = (DWORD)pash->m_AVIStrfChunk.data.pbh->biHeight;
-				nWidth = (DWORD)pash->m_AVIStrfChunk.data.pbh->biWidth;
-				if ( pash->m_AVIStrfChunk.data.pbh->biSize > pash->m_AVIStrfChunk.m_size )
-					pash->m_AVIStrfChunk.data.pbh->biSize = pash->m_AVIStrfChunk.m_size;
-				if ( pash->m_AVIStrhChunk.fccHandler == 0 && (DWORD)pash->m_AVIStrfChunk.data.pbh->biCompression > FCC('    ') )
-					pash->m_AVIStrhChunk.fccHandler = (DWORD)pash->m_AVIStrfChunk.data.pbh->biCompression;
-			} else if ( m_pAVIDesc->m_AVIMainHeader.dwHeight > 0 ) {
-				nHeight = m_pAVIDesc->m_AVIMainHeader.dwHeight;
-				nWidth = m_pAVIDesc->m_AVIMainHeader.dwWidth;
-			} else {
-				nHeight = (DWORD)pash->m_AVIStrhChunk.rcFrame.bottom;
-				nWidth = (DWORD)pash->m_AVIStrhChunk.rcFrame.right;
-			}
-			m_pAVIDesc->m_AVIMainHeader.dwHeight = nHeight;
-			m_pAVIDesc->m_AVIMainHeader.dwWidth = nWidth;
-			pash->m_AVIStrhChunk.rcFrame.bottom = (short)nHeight;
-			pash->m_AVIStrhChunk.rcFrame.top = 0;
-			pash->m_AVIStrhChunk.rcFrame.left = 0;
-			pash->m_AVIStrhChunk.rcFrame.right = (short)nWidth;
-
-			if ( Settings.bConvertType1to2 ) {
-				if ( pash->m_AVIStrhChunk.fccType == FCC('iavs') ) { 
-					pash->m_AVIStrhChunk.fccType = FCC('vids');
-				}
-			}
-			break; }
-		}
-	}
-
-	if ( Settings.nFrameStart > 0 && (m_pAVIDesc->GetStreamCount() > 1 || !m_pAVIDesc->m_vpAVIStreamHeader[0]->IsVideoStream()) )
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Cutting audio streams is not supported!" );
-#if 0 // funktioniert nicht...
-	if ( Settings.nFrameStart > m_pAVIDesc->m_vpAVIStreamHeader[0]->GetCounterFrames() ) {
-		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Nothing to do, no frames within cutting range!" );
-	}
-#endif
-
-	WriteHeader_Phase1( htitmp );
-	int nRet = WriteChunkMovi( htitmp, nSegmentCount ); // ASSERT only one segment then idx1, muss WriteChunkMovi machen
-	ASSERT( GetWriteTotalBytes() < (DWORD)-1 );
-	m_nSegment1Size = (DWORD)(GetWriteTotalBytes() - 8 /*RIFF size*/);
-
-	if ( nRet > 0 ) {
-		if ( nRet == 1 ) {
-			if ( !Settings.bWithODML ) {
-				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_FATAL, "Write Segment #2 - Without ODML 1.02 only one Segment possible - don't use -ro switch!" );
-				return false;
-			}
-			if ( Settings.bWithIdx1 ) {
-				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Write Segment #2 - Idx1 Index superfluous with ODML 1.02 compliant multisegment AVI!" );
-			}
-		}
-		do {
-			if ( nRet == 2 ) {
-				WriteHeader_Phase2( htitmp );
-				WriteClose();
-				goto r;
-			}
-		} while ( (nRet = WriteChunkMovi( htitmp, ++nSegmentCount )) != 0 );
-	}
-	ASSERT( m_nWriteReadTotalFrames >= m_nWriteWriteTotalFrames );
-	WriteHeader_Phase2( htitmp );
-	WriteClose(); 
-	return true;
-}
-
-static constexpr bool m_bIndexStrict = false; // TRUE sollte nur '00db' chunks in den Index schreiben, funktioniert aber nicht (also genau die FCCs, für die der Index ist)
-
-int CAVIWriter::WriteChunkMovi( int hti, WORD nSegmentCount )
-{
-DWORD nSize = 0;
-DWORD nCount1 = 0, nCount3 = 0;
-DWORD nChunkHeaderSize = 0;
-
-	if ( !SetWritePosEnd() )
-		return -1;  
-	if ( nSegmentCount > 1 ) {
-		if ( !WriteType( FCC('RIFF') ) )
-			return -1;
-		if ( !WriteSize( 0 ) )
-			return -1;
-		if ( !WriteType( FCC('AVIX') ) )
-			return -1;
-		OSNodeCreate( hti, GetWritePos(), "(Segment #" + ToString( nSegmentCount ) + ")", FCC('RIFF'), 0, FCC('AVIX') );
-		nChunkHeaderSize = 12; // this is not exactly true
-	}
-	if ( !WriteType( FCC('LIST') ) )
-		return -1;
-	const QWORD nPos1 = GetWritePos();
-	if ( !WriteSize( 0 ) )
-		return -1;
-	const QWORD nPosMovi = GetWritePos();
-	if ( !WriteType( FCC('movi') ) )
-		return -1;
-	nChunkHeaderSize += 12; // this is not exactly true
-	OSNodeCreate( hti, GetWritePos() - 12, "(Segment #" + ToString( nSegmentCount ) + ")", FCC('LIST'), 0, FCC('movi') );
-
-	int bRet = 0;
-	bool bFlag = false;
-	DWORD nWriteEntryStartIdx1 = m_nvFrameEntryPos; // First frame for next indx-chunk
-	CAVIParser::vAVIFRAMEENTRIES::const_iterator feit; 
-	for ( feit = m_pAVIDesc->m_vpFrameEntries.begin() + m_nvFrameEntryPos; feit != m_pAVIDesc->m_vpFrameEntries.end(); ++feit, ++m_nvFrameEntryPos ) {
-		OSStatsSet( m_nvFrameEntryPos );
-		WORD nStream = CRIFFParser::HIFCC_NUM((*feit)->m_fcc);
-		if ( nStream >= m_pAVIDesc->GetStreamCount() )
+		const StreamStat& st = m_vStat[i];
+		if ( !m_pAVIDesc->m_vpAVIStreamHeader[i]->IsVideoStream() || !st.nFrames )
 			continue;
-		AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[nStream];
-		if ( pash->IsVideoStream() )
-			++m_nWriteReadTotalFrames;
-		if ( m_nWriteReadTotalFrames < Settings.nFrameStart ) {
-			++nWriteEntryStartIdx1;
-			continue;
-		} else if ( m_nWriteReadTotalFrames > Settings.nFrameEnd )
-			continue;
-
-		if ( !bFlag && nSegmentCount == 1 ) {
-			if ( Settings.bCheckIndex && ((*feit)->m_nFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) == 0 )
-				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "First frame is not a Keyframe (will get forced to it)!" );
-			(*feit)->m_nFlags |= AVIINDEXENTRY::AVIIF_KEYFRAME; // der erste Frame ist immer Keyframe
-			for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) {
-                for ( DWORD j = m_nvFrameEntryPos; j < m_pAVIDesc->m_vpFrameEntries.size() && j < Settings.nFrameEnd; ++j ) {
-					if ( CRIFFParser::HIFCC_NUM(m_pAVIDesc->m_vpFrameEntries[j]->m_fcc) == i )
-						break;
-					m_pAVIDesc->m_vpAVIStreamHeader[i]->nInitialFrames++;
-				}
-			}
-			bFlag = true;
-		}
-
-		if ( /*!Settings.bCheckIndex &&*/ pash->IsVideoStream() && (pash->m_AVIStrhChunk.fccHandler == FCC('dvds') || pash->m_AVIStrhChunk.fccHandler == FCC('MJPG')) )
-			(*feit)->m_nFlags |= AVIINDEXENTRY::AVIIF_KEYFRAME; // every frame is a key frame
-
-//		if ( Settings.bConvertType2to1 ) {
-//			((WORD*)&(*feit)->m_fcc)[1] = HIFCC('##__');
-//		}
-
-		QWORD nTotalSize = nChunkHeaderSize + nSize + (*feit)->m_nSize + 8 /*fcc size*/;
-		if ( nSegmentCount == 1 ) {
-			nTotalSize += m_nWriteHeaderSize;
-			if ( Settings.bWithIdx1 )
-				nTotalSize += nCount1 * sizeof( AVIINDEXENTRY ) + 8 /*idx1 size*/;
-		}
-		if ( nTotalSize > Settings.nWriteMoviSize ) {
-			bRet = 1;
-			goto w;
-		}
-		if ( (Settings.nWriteFileSize > 0 && nTotalSize > Settings.nWriteFileSize) ) {
-			bRet = 2;
-			goto w;
-		}
-		if ( Settings.bWithODML ) {
-			for ( WORD i = 0; i < m_pAVIDesc->m_vWriteIndexEntry.size(); ++i ) {
-				if ( m_pAVIDesc->m_vWriteIndexEntry[i].bInit ) {
-					nTotalSize += STDINDEXSIZE;
-					if ( nTotalSize > Settings.nWriteMoviSize ) {
-						bRet = 1;
-						goto w;
-					}
-					if ( (Settings.nWriteFileSize > 0 && nTotalSize > Settings.nWriteFileSize) ) {
-						bRet = 2;
-						goto w;
-					}
-//					if ( nCount2++ < Settings.nTraceIndxEntries ) {
-//						DWORD f = (((m_pAVIDesc->m_vWriteIndexEntry[i].fcc & 0x000000FF) << 16) | ((m_pAVIDesc->m_vWriteIndexEntry[i].fcc & 0x0000FF00) <<  16) | ('x' << 8) | 'i');
-//						OSNodeCreate( hti, GetWritePos(), "'movi' Entry #" + ToString( ++nCount1 ), f, STDINDEXSIZE - 8 /*fcc size*/, m_pAVIDesc->m_vWriteIndexEntry[i].fcc );
-//					}
-					m_pAVIDesc->m_vWriteIndexEntry[i].nFilePos = GetWritePos();
-					m_pAVIDesc->m_vWriteIndexEntry[i].nEntryStartIndx = m_nvFrameEntryPos;
-					m_pAVIDesc->m_vWriteIndexEntry[i].bInit = false;
-					m_pAVIDesc->m_vWriteIndexEntry[i].nCount = 0;
-					CAVIParser::AVIWriteIndexEntry::MetaIndex mie;
-					mie.nFilePos = GetWritePos();
-					mie.nCount = 0;
-					m_pAVIDesc->m_vWriteIndexEntry[i].vMetaIndex.push_back( mie );
-					if ( !WriteExtendNull( STDINDEXSIZE ) )
-						return -1;
-					ASSERT( nSize + STDINDEXSIZE < Settings.nWriteMoviSize );
-					nSize += STDINDEXSIZE; 
-				}
-			}
-		}
-		if ( nCount1++ < Settings.nTraceMoviEntries ) 
-			OSNodeCreate( hti, GetWritePos(), "'movi' Entry #" + ToString( nCount1 ), (*feit)->m_fcc, (*feit)->m_nSize );
-
-#ifndef IO_ASYNC_WRITE
-		ASSERT( (GetWritePos() & 0x1) == 0 ); 
-#endif
-		if ( !WriteType( (*feit)->m_fcc, false ) )
-			return -1;
-		nSize += 4;
-
-#ifdef _DEBUG 
-		{ 
-			if ( (*feit)->m_pData == nullptr ) {
-				VERIFY( SetReadPos( (*feit)->m_nFilePos - 8 ) );
-
-				DWORD fcc;
-				VERIFY( ReadBytes( &fcc, 4, hti, false ) );
-				VERIFY( /*!Settings.bConvertType2to1 &&*/ /*(Settings.vStripStreams.size() == 0 && fcc != (*feit)->m_fcc) // Diese Bedingung ist nicht mehr unbedingt wahr (Renumbering!)
-					 ||*/ (Settings.vStripStreams.size() == 0 || LOFCC(fcc) == LOFCC((*feit)->m_fcc) ) );
-			}
-		}
-#endif
-		if ( !WriteSize( (*feit)->m_nSize, false ) )
-			return -1;
-		nSize += 4;
-
-		if ( (*feit)->m_pData ) {
-			if ( !WriteBytes( (*feit)->m_pData, (*feit)->m_nSize ) )
-				return -1; 
-			delete[] (*feit)->m_pData;
-			(*feit)->m_pData = nullptr;
-		} else
-			if ( !WriteSeekRead( (*feit)->m_nFilePos, (*feit)->m_nSize ) )
-				return -1;
-		ASSERT( nSize >=8 );
-		(*feit)->m_nOffset = nSize - 8;
-		(*feit)->m_nSegment = nSegmentCount;
-
-		if ( (*feit)->m_nSize > pash->nMaxElementSize )
-			pash->nMaxElementSize = (*feit)->m_nSize;
-		m_nSizePayload += (*feit)->m_nSize;
-
-		pash->mFOURCCCounter[(*feit)->m_fcc].frames++;
-
-		pash->nStreamSize += (*feit)->m_nSize;
-		if ( m_pAVIDesc->m_vpAVIStreamHeader[nStream]->IsVideoStream() ) 
-			++m_nWriteWriteTotalFrames;
-
-#ifdef _DEBUG
-		// AVIFrameEntry *a = (*feit);
-		if ( nCount1 > 2 ) { // den zweiten schauen wir uns auch noch nicht an
-			for ( DWORD i = m_nvFrameEntryPos - 1; i > nWriteEntryStartIdx1; i-- ) { // nur begrenzt zurück gehen
-				if ( m_pAVIDesc->m_vpFrameEntries[i]->m_nSegment > m_pAVIDesc->m_vpFrameEntries[m_nvFrameEntryPos]->m_nSegment ) {
-					// AVIFrameEntry *b = m_pAVIDesc->m_vpFrameEntries[i];
-					ASSERT( false ); // TODO
-				} // Der Check oben stimmt nicht, wenn man mit -xs <frame im Semgent2> als Start arbeitet
-				if ( m_pAVIDesc->m_vpFrameEntries[i]->m_fcc == m_pAVIDesc->m_vpFrameEntries[m_nvFrameEntryPos]->m_fcc ) {
-					if ( m_pAVIDesc->m_vpFrameEntries[i]->m_nSegment < m_pAVIDesc->m_vpFrameEntries[m_nvFrameEntryPos]->m_nSegment )
-						break;
-					VERIFY(  m_pAVIDesc->m_vpFrameEntries[i]->m_nOffset < m_pAVIDesc->m_vpFrameEntries[m_nvFrameEntryPos]->m_nOffset );
-					break;
-				}
-			}
-		}
-#endif
-		ASSERT( nSize + (*feit)->m_nSize < Settings.nWriteMoviSize );
-		nSize += (*feit)->m_nSize;
-		if ( !WriteExtendAlign( nSize ) ) return -1;
-#ifndef IO_ASYNC_WRITE
-		ASSERT( nTotalSize + (nTotalSize&0x1) == GetWritePos() ); 
-#endif
-
-		if ( Settings.bWithODML && (!m_bIndexStrict && CRIFFParser::HIFCC_NUM((*feit)->m_fcc) == nStream && pash->IsVideoStream() || m_pAVIDesc->m_vWriteIndexEntry[nStream].fcc == (*feit)->m_fcc) ) {
-			if ( ++m_pAVIDesc->m_vWriteIndexEntry[nStream].nCount >= NUMINDEX(2) ) {
-				ASSERT( (*feit)->m_nSegment == nSegmentCount );
-				if ( !WriteStandardIndex( hti, (*feit)->m_fcc, m_pAVIDesc->m_vWriteIndexEntry[nStream].nCount, m_pAVIDesc->m_vWriteIndexEntry[nStream].nEntryStartIndx, m_pAVIDesc->m_vWriteIndexEntry[nStream].nFilePos, nPosMovi, (nCount3++ < Settings.nTraceIndxEntries), false ) )
-					return -1;
-// TODO				pash->mFOURCCCounter[].frames++;
-				pash->mFOURCCCounter[(*feit)->m_fcc].odmlindex += m_pAVIDesc->m_vWriteIndexEntry[nStream].nCount;
-				m_pAVIDesc->m_vWriteIndexEntry[nStream].bInit = true;
-				m_pAVIDesc->m_vWriteIndexEntry[nStream].vMetaIndex.back().nCount = m_pAVIDesc->m_vWriteIndexEntry[nStream].nCount;
-				m_pAVIDesc->m_vWriteIndexEntry[nStream].nCount = 0;
-			}
-		} 
+		std::string s = "Stream " + ToString( (QWORD)i ) + " key frames: " + ToString( (QWORD)st.nKeys ) + " of " + ToString( (QWORD)st.nFrames ) + " (from the bitstream "
+			+ ToString( (QWORD)st.nKeyBitstream ) + ", from the old index " + ToString( (QWORD)st.nKeyIndex );
+		if ( st.nKeyGuess )
+			s += ", without information " + ToString( (QWORD)st.nKeyGuess );
+		OSNodeCreateValue( htiW, s + ")" );
+		if ( st.nKeyChanged )
+			OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_INFO, "Stream " + ToString( (QWORD)i ) + ": " + ToString( (QWORD)st.nKeyChanged ) + " key frame flags differ from the old index." );
+		if ( st.nKeyGuess > 1 )
+			OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_WARNING, "Stream " + ToString( (QWORD)i ) + ": " + ToString( (QWORD)st.nKeyGuess ) + " frames without frame type and old index entry, only the first frame is marked as key frame!" );
 	}
+	const QWORD nSize = m_vSeg.back().nEnd;
+	OSNodeCreateValue( htiW, "Layout: header " + ToString( m_nHeaderSize ) + ", " + ToString( (QWORD)m_vItems.size() ) + " chunks, " + ToString( (QWORD)m_vSeg.size() ) + " RIFF segment(s)"
+		+ (Settings.bWriteOdml ? ", OpenDML index" : "") + (Settings.bWriteIdx1 ? ", 'idx1'" : "") + ", " + ToString( nSize ) + " bytes" );
 
-w:	if ( !WriteExtendAlign( nSize ) ) return -1;
-
-	if ( m_nvFrameEntryPos > 0 ) {
-		--m_nvFrameEntryPos, --feit;
-		ASSERT( (GetWritePos() & 0x1) == 0 );
-		if ( (Settings.nTraceMoviEntries > 0 && nCount1 > Settings.nTraceMoviEntries) ) 
-			OSNodeCreate( hti, GetWritePos(), "'movi' Entry #" + ToString( nCount1 ), (*feit)->m_fcc, (*feit)->m_nSize );
+	std::unique_ptr<CSink> pSink;
+	bool bUnbuffered = false;
+	if ( Settings.bWriteLegacyIO )
+		pSink = std::make_unique<CLegacySink>( *this );
+	else {
+		CFileWriter::Options opt;
+		opt.bUnbuffered = !Settings.bWriteCached && (Settings.bWriteUnbuffered || nSize >= 64ull * 1024 * 1024); // measured: about 40 % faster than cached for large files, no cache pollution
+		opt.nPreallocate = nSize;
+		bUnbuffered = opt.bUnbuffered;
+		pSink = std::make_unique<CBufferedSink>( *this, opt );
 	}
-
-	if ( Settings.bWithODML ) {
-		for ( WORD i = 0; i < m_pAVIDesc->m_vWriteIndexEntry.size(); ++i ) {
-			if ( m_pAVIDesc->m_vWriteIndexEntry[i].nCount > 0 || !m_pAVIDesc->m_vWriteIndexEntry[i].bInit ) { // auch schreiben, wenn keine Einträge vorgenommen wurden
-				WORD nStream = CRIFFParser::HIFCC_NUM(m_pAVIDesc->m_vWriteIndexEntry[i].fcc);
-				AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[nStream];
-				if ( !WriteStandardIndex( hti, m_pAVIDesc->m_vWriteIndexEntry[i].fcc, m_pAVIDesc->m_vWriteIndexEntry[i].nCount, m_pAVIDesc->m_vWriteIndexEntry[i].nEntryStartIndx, m_pAVIDesc->m_vWriteIndexEntry[i].nFilePos, nPosMovi, (Settings.nTraceIndxEntries > 0), false ) )
-					return -1;
-// TODO			pash->mFOURCCCounter[].frames++;
-				pash->mFOURCCCounter[m_pAVIDesc->m_vWriteIndexEntry[i].fcc].odmlindex += m_pAVIDesc->m_vWriteIndexEntry[i].nCount;
-				m_pAVIDesc->m_vWriteIndexEntry[i].vMetaIndex.back().nCount = m_pAVIDesc->m_vWriteIndexEntry[i].nCount;
-				m_pAVIDesc->m_vWriteIndexEntry[i].nCount = 0;
-			}
-			m_pAVIDesc->m_vWriteIndexEntry[i].bInit = true;
-		}
-	}
-
-	if ( nSegmentCount == 1 && Settings.bWithIdx1 )
-		WriteChunkIdx1( hti, nWriteEntryStartIdx1, nPosMovi );
-
-	if ( !SetWritePos( nPos1 ) )
-		return -1;
-	ASSERT( nSize < Settings.nWriteMoviSize );
-	OSNodeCreate( hti, GetWritePos(), "(Segment #" + ToString( nSegmentCount ) + ")", FCC('LIST'), nSize + 4 /*movi*/, FCC('movi') );
-	if ( !WriteSize( nSize + 4 /*movi*/, false, false ) )
-		return -1;
-	if ( nSegmentCount > 1 ) {
-		if ( !SetWritePos( nPos1 - 12 ) ) // RIFF-Header
-			return -1;
-		if ( !WriteSize( nSize + 12 + 4 /*movi*/, false, false ) )
-			return -1;
-	}
-	if ( !SetWritePosEnd() )
-		return -1;
-	return bRet;
-}
-
-// Reserve Space for Main Header
-bool CAVIWriter::WriteHeader_Phase1( int hti )
-{
-	m_nWriteHeaderSize = 0;
-	m_nWriteHeaderSize += 8 /*RIFF size*/ + 4 /*AVI */ + 8 /*LIST size*/ + 4 /*hdrl*/ + 4 /*avih*/;
-	m_nWriteHeaderSize += sizeof( AVIMAINHEADER ) + 4 /*size*/;
-	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i )
-		m_nWriteHeaderSize += CalcStreamHeaderSize( i ) + 8 /*LIST size*/;
-
-	if ( Settings.bWithODML )
-		m_nWriteHeaderSize += 8 /*LIST size*/ + sizeof( AVIEXTHEADER ) + 4 /*odml*/ + 8 /*dmlh size*/;
-
-	if ( !Settings.bTight ) {
-		DWORD n;
-		for ( n = 1; n < 100; ++n ) {
-			if ( m_nWriteHeaderSize == (n * AVI_HEADERSIZE - 12 /*LIST size movi*/) || m_nWriteHeaderSize + 8 /*JUNK size*/ <= (n * AVI_HEADERSIZE - 12) )
-				break;
-		}
-		ASSERT( n < 100 );
-		m_nWriteHeaderTotalSize = n * AVI_HEADERSIZE - 12 /*LIST size movi*/;
-	} else
-		m_nWriteHeaderTotalSize = m_nWriteHeaderSize;
-
-	if ( !SetWritePosStart() )
+	OSStatsSet( CIOService::EPARSERSTATE::PS_WRITING );
+	OSStatsInit( nSize );
+	const auto t0 = std::chrono::steady_clock::now();
+	if ( !pSink->Create( sOFilename, Settings.bOverwrite ) ) {
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Can't create the output file: " + pSink->ErrorText() );
 		return false;
-	OSNodeCreate( hti, GetWritePos(), "AVI Main Header Phase 1", FCC('RIFF'), m_nWriteHeaderSize, FCC('AVI ') );
-	if ( !WriteExtendNull( m_nWriteHeaderTotalSize - 4 ) )
+	}
+	bool bOk = WriteData( htiW, *pSink );
+	if ( bOk )
+		bOk = pSink->Close();
+	else
+		pSink->Abort();
+	const double dSec = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
+	if ( !bOk ) {
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Writing failed, output deleted: " + pSink->ErrorText() );
 		return false;
-	if ( !WriteSize( 0, false ) ) // to fix file size...
-		return false;
-	
+	}
+	std::ostringstream s;
+	s.setf( std::ios::fixed );
+	s.precision( 2 );
+	s << "Written " << nSize << " bytes in " << dSec << " s (" << (dSec > 0 ? (double)nSize / dSec / (1024 * 1024) : 0.0) << " MiB/s"
+		<< (Settings.bWriteLegacyIO ? ", old overlapped I/O" : bUnbuffered ? ", unbuffered" : ", cached") << ", waited for the disk " << pSink->WaitSeconds() << " s)";
+	OSNodeCreateValue( htiW, s.str() );
 	return true;
 }
-
-// Write Main Header, write after first chunk
-bool CAVIWriter::WriteHeader_Phase2( int hti )
-{
-	if ( !WritePreallocate( 0 ) ) // an dieser Stelle wurde das Max. geschrieben, das jetzt fixieren...
-		return false;
-
-	OSNodeCreate( hti, GetWritePos(), "AVI Main Header Phase 2", FCC('RIFF'), m_nWriteHeaderSize, FCC('AVI ') );
-	m_pAVIDesc->m_AVIMainHeader.dwTotalFrames = m_nWriteWriteTotalFrames;
-
-	m_pAVIDesc->m_AVIMainHeader.dwFlags &= ~AVIMAINHEADER::AVIF_MUSTUSEINDEX; // Not supported
-//	m_pAVIDesc->m_AVIMainHeader.dwFlags &= ~AVIMAINHEADER::AVIF_TRUSTCKTYPE; // useless...
-	m_pAVIDesc->m_AVIMainHeader.dwFlags = (m_pAVIDesc->m_AVIMainHeader.dwFlags & ~AVIMAINHEADER::AVIF_HASINDEX) | (Settings.bWithIdx1 ? AVIMAINHEADER::AVIF_HASINDEX : 0);
-	m_pAVIDesc->m_AVIMainHeader.dwFlags = (m_pAVIDesc->m_AVIMainHeader.dwFlags & ~AVIMAINHEADER::AVIF_ISINTERLEAVED) | (m_pAVIDesc->m_bIsInterleaved ? AVIMAINHEADER::AVIF_ISINTERLEAVED : 0);
-
-	// AUTOKORREKT
-	m_pAVIDesc->m_AVIMainHeader.dwStreams = m_pAVIDesc->GetStreamCount();
-	m_pAVIDesc->m_AVIMainHeader.dwSuggestedBufferSize = 0;
-
-	m_pAVIDesc->m_AVIMainHeader.dwMaxBytesPerSec = 0;
-	m_pAVIDesc->m_AVIMainHeader.dwMaxBytesPerSec = 0; // TODO calculate
-	m_pAVIDesc->m_AVIMainHeader.dwPaddingGranularity = 0; // TODO 2?
-
-	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) { // Set Length...
-		AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[i];
-		pash->m_AVIStrhChunk.dwSuggestedBufferSize = pash->nMaxElementSize;
-		pash->m_AVIStrhChunk.dwInitialFrames = pash->nInitialFrames;
-		if ( pash->nMaxElementSize > m_pAVIDesc->m_AVIMainHeader.dwSuggestedBufferSize )
-			m_pAVIDesc->m_AVIMainHeader.dwSuggestedBufferSize = pash->nMaxElementSize;
-//		if ( ... > m_pAVIDesc->m_AVIMainHeader.dwMaxBytesPerSec ) // TODO
-//			m_pAVIDesc->m_AVIMainHeader.dwMaxBytesPerSec = ...;
-		if ( pash->IsVideoStream() ) {
-			pash->m_AVIStrhChunk.dwLength = pash->GetCounterFrames();
-			m_pAVIDesc->m_AVIMainHeader.dwTotalFrames = pash->m_AVIStrhChunk.dwLength;
-			m_pAVIDesc->m_AVIMainHeader.dwInitialFrames = pash->m_AVIStrhChunk.dwInitialFrames;
-			DWORD gcd = GCD( pash->m_AVIStrhChunk.dwRate, pash->m_AVIStrhChunk.dwScale );
-			if ( gcd > 1 ) {
-				pash->m_AVIStrhChunk.dwRate /= gcd;
-				pash->m_AVIStrhChunk.dwScale /= gcd;
-			}
-			if ( Settings.fSetVideoFPS > 0.0 ) { 
-				m_pAVIDesc->m_AVIMainHeader.dwMicroSecPerFrame = (DWORD) (1000000.0 / Settings.fSetVideoFPS);
-				pash->m_AVIStrhChunk.dwRate = (DWORD)(Settings.fSetVideoFPS * 10000.0);
-				pash->m_AVIStrhChunk.dwScale = 10000;
-			} else {
-				m_pAVIDesc->m_AVIMainHeader.dwMicroSecPerFrame = (DWORD) (1000000.0 / ((double)pash->m_AVIStrhChunk.dwRate / pash->m_AVIStrhChunk.dwScale));
-			}
-		}
-		else if ( pash->m_AVIStrhChunk.fccType == FCC('auds') ) {
-			if ( (pash->m_AVIStrhChunk.dwScale == 0 || Settings.bFixAudio) && pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec > 0 && pash->m_AVIStrfChunk.data.pwf->nBlockAlign > 0 ) {
-
-				double newrate = (double)pash->nStreamSize / (m_pAVIDesc->m_AVIMainHeader.GetLengthMSec() / 1000);
-				pash->m_AVIStrhChunk.dwScale /= (DWORD)(pash->m_AVIStrhChunk.dwRate / newrate);
-				pash->m_AVIStrhChunk.dwRate = (DWORD)newrate;
-				pash->m_AVIStrhChunk.dwLength = (DWORD)(pash->nStreamSize / pash->m_AVIStrhChunk.dwScale);
-				pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec = (DWORD)((double)pash->m_AVIStrfChunk.data.pwf->nBlockAlign * pash->m_AVIStrhChunk.dwRate / pash->m_AVIStrhChunk.dwScale + .5);
-
-
-#if 0
-				double oldsize = pash->m_AVIStrhChunk.dwLength * pash->m_AVIStrhChunk.dwScale;
-				pash->m_AVIStrhChunk.dwRate *= 100;
-				pash->m_AVIStrhChunk.dwScale = (DWORD)(oldsize / pash->nStreamSize * pash->m_AVIStrhChunk.dwScale * 60 / 100 + .5);
-				pash->m_AVIStrhChunk.dwLength = (DWORD)(pash->nStreamSize / pash->m_AVIStrhChunk.dwScale);
-				pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec = (DWORD)((double)pash->m_AVIStrfChunk.data.pwf->nBlockAlign * pash->m_AVIStrhChunk.dwRate / pash->m_AVIStrhChunk.dwScale + .5);
-
-				DWORD oldrate = pash->m_AVIStrhChunk.dwRate;
- 				pash->m_AVIStrhChunk.dwRate = (DWORD)(pash->nStreamSize / oldsize * pash->m_AVIStrhChunk.dwRate + .5);
-				pash->m_AVIStrhChunk.dwScale = (DWORD)(oldsize / pash->nStreamSize * pash->m_AVIStrhChunk.dwScale + .5);
-				pash->m_AVIStrhChunk.dwLength = (DWORD)(pash->nStreamSize / pash->m_AVIStrhChunk.dwScale);
-
-				double factor = (double)oldrate / pash->m_AVIStrhChunk.dwRate;
-				pash->m_AVIStrhChunk.dwScale /= factor;
-				pash->m_AVIStrhChunk.dwRate *= factor;
-	//			pash->m_AVIStrhChunk.dwLength *= factor;
-
-
-//
-//				DWORD nNewScale = (DWORD)(((double)pash->m_AVIStrhChunk.dwRate / pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec * pash->m_AVIStrfChunk.data.pwf->nBlockAlign) + .5);
-//				pash->m_AVIStrhChunk.dwRate = (DWORD)((double)pash->m_AVIStrhChunk.dwRate * pash->m_AVIStrhChunk.dwScale / nNewScale + .5);
-//				pash->m_AVIStrhChunk.dwScale = nNewScale;
-#endif
-			} else {
-				pash->m_AVIStrhChunk.dwLength = (DWORD)(pash->nStreamSize / pash->m_AVIStrhChunk.dwScale);
-
-				double dLen = pash->GetLengthMSec() / 1000.0;
-				if ( dLen >= 1.0 )
-					pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec = (DWORD)(pash->nStreamSize / dLen + 0.5);
-				else
-					pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec = (DWORD)pash->nStreamSize;
-			}
-			if ( pash->m_AVIStrfChunk.data.pwf->wFormatTag == WAVE_FORMAT_PCM ) 
-				ASSERT( pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec == pash->m_AVIStrfChunk.data.pwf->nSamplesPerSec * pash->m_AVIStrfChunk.data.pwf->nBlockAlign );
-			
-		}
-	}
-
-	if ( !SetWritePosStart() )
-		return false;
-	OSNodeCreate( hti, GetWritePos(), "Segment #1", FCC('RIFF'), m_nSegment1Size, FCC('AVI ') );
-	if ( !WriteType( FCC('RIFF'), true, false ) )
-		return false;
-	ASSERT( m_nSegment1Size < Settings.nWriteMoviSize + m_nWriteHeaderSize );
-	if ( !WriteSize( m_nSegment1Size, true, false ) )
-		return false;
-	if ( !WriteType( FCC('AVI '), true, false ) )
-		return false;
-	OSNodeCreate( hti, GetWritePos(), "Segment #1", FCC('LIST'), m_nWriteHeaderSize - 20 /*RIFF size AVI LIST size*/, FCC('hdrl') );
-	if ( !WriteType( FCC('LIST'), true, false ) )
-		return false;
-	if ( !WriteSize( m_nWriteHeaderSize - 20 /*RIFF size AVI LIST size*/, true, false ) )
-		return false;
-	if ( !WriteType( FCC('hdrl'), true, false ) )
-		return false;
-	if ( !WriteType( FCC('avih'), true, false ) )
-		return false;
-	if ( !WriteSize( sizeof( AVIMAINHEADER ), true, false ) )
-		return false;
-	if ( !WriteBytes( &m_pAVIDesc->m_AVIMainHeader, sizeof( AVIMAINHEADER ), false ) )
-		return false;
-
-	for ( WORD i = 0; i < m_pAVIDesc->GetStreamCount(); ++i ) {
-		DWORD nHeaderSize = CalcStreamHeaderSize( i );
-		const AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[i];
-		OSNodeCreate( hti, GetWritePos(), "Segment #1", FCC('LIST'), nHeaderSize, FCC('strl') );
-		if ( !WriteType( FCC('LIST'), true, false ) )
-			return false;
-		if ( !WriteSize( nHeaderSize, true, false ) )
-			return false;
-		if ( !WriteType( FCC('strl'), true, false ) )
-			return false;
-		if ( !WriteType( FCC('strh'), true, false ) )
-			return false;
-		if ( !WriteSize( sizeof( AVISTREAMHEADER ), true, false ) )
-			return false;
-		if ( !WriteBytes( &pash->m_AVIStrhChunk, sizeof( AVISTREAMHEADER ), false ) )
-			return false;
-		OSNodeCreate( hti, GetWritePos(), "Stream #" + ToString( i ), pash->m_AVIStrhChunk.fccType );
-		if ( !WriteType( FCC('strf'), true, false ) )
-			return false;
-		if ( !WriteSize( pash->m_AVIStrfChunk.m_size, true, false ) )
-			return false;
-		if ( !WriteBytes( pash->m_AVIStrfChunk.data.pb, pash->m_AVIStrfChunk.m_size, false ) )
-			return false;
-		if ( pash->m_AVIStrfChunk.m_size & 0x01 ) {
-			if ( !WriteSeek( 1 ) )
-				return false;
-		}
-		if ( !Settings.bTight && pash->m_sName.length() > 0 ) {
-			if ( !WriteType( FCC('strn'), true, false ) )
-				return false;
-			if ( !WriteSize( (DWORD)pash->m_sName.length(), true, false ) )
-				return false;
-			if ( !WriteBytes( pash->m_sName.c_str(), (DWORD)pash->m_sName.length(), false ) )
-				return false;
-			if ( pash->m_sName.length() & 0x01 ) { 
-				if ( !WriteSeek( 1 ) )
-					return false;
-			}
-		}
-		if ( pash->m_AVIStrdChunk.m_size > 0 ) {
-			if ( !WriteType( FCC('strd'), true, false ) )
-				return false;
-			if ( !WriteSize( pash->m_AVIStrdChunk.m_size, true, false ) )
-				return false;
-			if ( !WriteBytes( pash->m_AVIStrdChunk.data.pb, pash->m_AVIStrdChunk.m_size, false ) )
-				return false;
-			if ( pash->m_AVIStrdChunk.m_size & 1 ) {
-				if ( !WriteSeek( 1 ) )
-					return false;
-			}
-		}
-		if ( Settings.bWithODML && !WriteMetaIndex( hti, i, true ) )
-			return false;
-	}
-	if ( Settings.bWithODML ) { 
-		if ( !WriteType( FCC('LIST'), true, false ) )
-			return false;
-		if ( !WriteSize( sizeof( AVIEXTHEADER ) + 4 /*odml*/ + 8 /*dmlh size*/, true, false ) )
-			return false;
-		if ( !WriteType( FCC('odml'), true, false ) )
-			return false;
-		if ( !WriteType( FCC('dmlh'), true, false ) )
-			return false;
-		if ( !WriteSize( sizeof( AVIEXTHEADER ), true, false ) )
-			return false;
-		m_nWriteExtHeaderPos = GetWritePos();
-		if ( !WriteBytes( &m_pAVIDesc->m_AVIExtHeader, sizeof( AVIEXTHEADER ), false ) )
-			return false;
-	}
-
-	if ( m_nWriteHeaderTotalSize > m_nWriteHeaderSize ) {
-		if ( !WriteType( FCC('JUNK'), true, false ) )
-			return false;
-		if ( !WriteSize( m_nWriteHeaderTotalSize - m_nWriteHeaderSize - 8 /*JUNK size*/, true, false ) )
-			return false;
-		if ( sProgramTitle.length() <= m_nWriteHeaderTotalSize - m_nWriteHeaderSize - 8 /*JUNK size*/ )
-			WriteString( sProgramTitle, false ); 
-		// muss nicht mehr geschrieben werden!!!
-//		if ( !WriteNull( m_nWriteHeaderTotalSize - m_nWriteHeaderSize - 8 /*JUNK size*/ ) )
-//			return false;
-	}
-
-	if ( m_nWriteExtHeaderPos ) {
-		if ( !SetWritePos( m_nWriteExtHeaderPos + offsetof( AVIEXTHEADER, dwGrandFrames ) ) )
-			return false;
-		if ( !WriteSize( m_nWriteWriteTotalFrames, false, false ) )
-			return false;
-	}
-	return true;
-}
-
-bool CAVIWriter::WriteStandardIndex( int hti, FOURCC fcc, WORD nCount, DWORD nvFrameEntryStartPos, QWORD nPosIndx, QWORD nPosMovi, bool bDump, bool bTight )
-{
-DWORD nCount1 = 0;
-DWORD nOffsetPrev = 0;
-
-// bTight == true: Größe nur nach Anzahl Einträgen schreiben: ACHTUNG: Funktioniert so nicht, dann muss auch der
-// reservierte Platz für den Index vorher angepasst worden sein und der Meta-Index einen entsprechenden Längeneintrag haben
-
-	ASSERT( nCount <= NUMINDEX(2) );
-	AVIMetaIndex mi;
-	mi.bIndexType = AVIMetaIndex::AVI_INDEX_OF_CHUNKS;
-	mi.dwChunkId = fcc;
-	mi.nEntriesInUse = nCount;
-	mi.wLongsPerEntry = 2;
-	mi.bIndexSubType = AVIMetaIndex::AVI_INDEX_SUB_DEFAULT;
-	mi.StandardIndex.qwBaseOffset = nPosMovi;
-	mi.StandardIndex.dwReserved_3 = 0;
-	WORD nSegment = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nSegment;
-	for ( DWORD i = 0; i < nCount; ++i ) {
-		while ( m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_fcc != fcc && (m_bIndexStrict || CRIFFParser::HIFCC_NUM(m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_fcc) != CRIFFParser::HIFCC_NUM(fcc) || !m_pAVIDesc->m_vpAVIStreamHeader[CRIFFParser::HIFCC_NUM(fcc)]->IsVideoStream()) ) {
-			if ( ++nvFrameEntryStartPos >= m_pAVIDesc->m_vpFrameEntries.size() ) {
-				ASSERT( nvFrameEntryStartPos < m_pAVIDesc->m_vpFrameEntries.size() );
-				goto w;
-			}
-		}
-		ASSERT( m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nOffset < (DWORD)-4 );
-		ASSERT( nSegment == m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nSegment );
-		mi.StandardIndex.aIndex[i].dwOffset = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nOffset + 4 + 8; // ????
-		mi.StandardIndex.aIndex[i].dwSize = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nSize;
-		if ( (m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) == 0 ) // DeltaFrame
-			mi.StandardIndex.aIndex[i].dwSize |= AVIMetaIndex::AVISTDINDEX_DELTAFRAME;
-		ASSERT( mi.StandardIndex.aIndex[i].dwOffset > nOffsetPrev );
-		nOffsetPrev = mi.StandardIndex.aIndex[i].dwOffset;
-		++nvFrameEntryStartPos;
-	}
-w:	if ( !SetWritePos( nPosIndx ) )
-		return false;
-	DWORD f = (((fcc & 0x000000FF) << 16) | ((fcc & 0x0000FF00) <<  16) | ('x' << 8) | 'i');
-//	DWORD f = SETHIFCC_NUM( FCC('##ix'), CRIFFParser::HIFCC_NUM(fcc) );
-	WORD nSize = bTight ? 32 + sizeof( mi.StandardIndex.aIndex[0] ) * nCount : STDINDEXSIZE - 8/*fcc size*/;
-	if ( nCount1++ < Settings.nTraceIndxEntries && bDump ) {
-		/*int htitmp =*/ OSNodeCreate( hti, GetWritePos(), "StandardIndex #" + ToString( nCount1 ), f, nSize + 8u ); 
-//		CAVIParser::RIFFDumpAvi_IndxChunk( htitmp, &mi, sizeof( AVIMetaIndex ) );
-	}
-	if ( !WriteType( f, bDump, false ) )
-		return false;
-	if ( !WriteSize( nSize, bDump, false ) )
-		return false;
-	if ( !WriteBytes( &mi, nSize, false ) )
-		return false;
-	if ( !SetWritePosEnd() )
-		return false;
-	return true;
-}
-
-bool CAVIWriter::WriteMetaIndex( int hti, WORD nStream, bool bDump )
-{
-DWORD nCount1 = 0;
-
-	AVIMetaIndex mi;
-	mi.bIndexType = AVIMetaIndex::AVI_INDEX_OF_INDEXES;
-	mi.dwChunkId = m_pAVIDesc->m_vWriteIndexEntry[nStream].fcc;
-	mi.nEntriesInUse = (DWORD)m_pAVIDesc->m_vWriteIndexEntry[nStream].vMetaIndex.size();
-	mi.wLongsPerEntry = 4;
-	mi.bIndexSubType = AVIMetaIndex::AVI_INDEX_SUB_DEFAULT;
-	mi.SuperIndex.dwReserved[0] = 0;
-	mi.SuperIndex.dwReserved[1] = 0;
-	mi.SuperIndex.dwReserved[2] = 0;
-
-	for ( DWORD i = 0; i < m_pAVIDesc->m_vWriteIndexEntry[nStream].vMetaIndex.size(); ++i ) {
-		mi.SuperIndex.aIndex[i].qwOffset = m_pAVIDesc->m_vWriteIndexEntry[nStream].vMetaIndex[i].nFilePos;
-		mi.SuperIndex.aIndex[i].dwSize = STDINDEXSIZE; // - 8/*fcc size*/;
-		mi.SuperIndex.aIndex[i].dwDuration = m_pAVIDesc->m_vWriteIndexEntry[nStream].vMetaIndex[i].nCount;
-	}
-
-	if ( nCount1++ < Settings.nTraceIndxEntries && bDump ) {
-		/*int htitmp =*/ OSNodeCreate( hti, GetWritePos(), "MetaIndex #" + ToString( nCount1 ), FCC('indx'), sizeof( AVIMetaIndex ) );
-//		CAVIParser::RIFFDumpAvi_IndxChunk( htitmp, &mi, sizeof( AVIMetaIndex ) );
-	}
-	if ( !WriteType( FCC('indx'), bDump, false ) )
-		return false;
-	if ( !WriteSize( STDINDEXSIZE - 8/*fcc size*/, bDump, false ) )
-		return false;
-	if ( !WriteBytes( &mi, STDINDEXSIZE - 8/*fcc size*/, false ) )
-		return false;
-	return true;
-}
-
-bool CAVIWriter::WriteChunkIdx1( int hti, DWORD nvFrameEntryStartPos, QWORD nWriteFileMoviPos )
-{
-DWORD nSize = 0;
-DWORD nCount1 = 0;
-int htitmp;
-
-	if ( !SetWritePosEnd() )
-		return false;  
-	if ( !WriteType( FCC('idx1') ) )
-		return false;
-	const QWORD nPos1 = GetWritePos();
-	if ( !WriteSize( 0 ) )
-		return false;
-
-	AVIINDEXENTRY ie;
-	bool bRet = true;
-
-	for ( ; bRet && nvFrameEntryStartPos < m_pAVIDesc->m_vpFrameEntries.size() && nvFrameEntryStartPos <= m_nvFrameEntryPos; ++nvFrameEntryStartPos ) {
-		ie.ckid = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_fcc;
-		ie.dwChunkLength = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nSize;
-		ie.dwChunkOffset = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nOffset + 4 /*idx1*/;
-		ie.dwFlags = m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_nFlags;
-		m_pAVIDesc->m_vpAVIStreamHeader[CRIFFParser::HIFCC_NUM(m_pAVIDesc->m_vpFrameEntries[nvFrameEntryStartPos]->m_fcc)]->mFOURCCCounter[ie.ckid].oldindex++;
-		bRet = WriteBytes( &ie, sizeof( AVIINDEXENTRY ) );
-		nSize += sizeof( AVIINDEXENTRY );
-		if ( nCount1++ < Settings.nTraceIdx1Entries ) {
-			htitmp = OSNodeCreate( hti, GetReadPos(), "'idx1' Entry #" + ToString( nCount1 ), ie.ckid, sizeof( AVIINDEXENTRY ) );
-//			CAVIParser::RIFFDumpAvi_Idx1Entry( htitmp, &ie, nWriteFileMoviPos, sizeof( AVIINDEXENTRY ) );
-		}
-	}
-	if ( !SetWritePos( nPos1 ) )
-		return false;
-	if ( !WriteSize( nSize, false, false ) )
-		return false;
-	if ( !SetWritePosEnd() )
-		return false;
-	return bRet;
-}
-
-DWORD CAVIWriter::CalcStreamHeaderSize( WORD nStream ) const
-{
-	DWORD nSize = 0;
-	const AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[nStream];
-	nSize += sizeof( AVISTREAMHEADER ) + 4 /*strl*/ + 4 /*strh*/ + 4 /*size aviheader*/ + 4 /*strf*/;
-	nSize += pash->m_AVIStrfChunk.m_size + 4 /*size*/;
-	nSize += nSize & 0x01;
-	if ( !Settings.bTight && pash->m_sName.length() > 0 ) {
-		nSize += (DWORD)pash->m_sName.length() + 8 /*strn size*/;
-		nSize += nSize & 0x01;
-	}
-	if ( pash->m_AVIStrdChunk.m_size > 0 )
-		nSize += pash->m_AVIStrdChunk.m_size + 8 /*strd size*/;
-	nSize += nSize & 0x01;
-	if ( Settings.bWithODML )
-		nSize += STDINDEXSIZE;
-	return nSize;
-}
-
-#if 0
-
-/*static*/ struct CAVIWriter::ThreadInfo CAVIWriter::ThreadInfo;
-
-/*static*/ DWORD WINAPI CAVIWriter::ThreadProc( win::LPVOID lpParameter )
-{
-	// TODO ACHTUNG ExtendNull zählt das jetzt zu nTotalCount...
-	if ( !WriteExtendNull( reinterpret_cast<struct ThreadInfo*>( lpParameter )->nSize ) )
-		return -1;
-	return 0;
-}
-
-bool CAVIWriter::CreateEmptyFile( int hti, QWORD nSize )
-{
-	win::DWORD nThreadId;
-	ThreadInfo.nSize = nSize;
-	win::HANDLE hThread = win::CreateThread( nullptr, 0, reinterpret_cast<win::LPTHREAD_START_ROUTINE>( ThreadProc ), &ThreadInfo, 0, &nThreadId );
-	ASSERT( hThread != nullptr && nThreadId > 0 );
-	return true;
-}
-
-#endif
-
-#endif
