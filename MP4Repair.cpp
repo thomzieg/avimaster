@@ -3,14 +3,20 @@
 #include "RIFFParser.h" // FCC()
 #include "CodecVideo.h"
 #include "CodecH26x.h"
+#include "CodecAudio.h"
 #include <algorithm>
+#include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <map>
 #include <memory>
 #include <numeric>
+#include <regex>
 #include <set>
 #include <sstream>
 
@@ -26,6 +32,10 @@
 //           start is found inside it
 // A new access unit begins at the first NAL unit of the types that start one (ISO/IEC 14496-10 7.4.1.2.3, ISO/IEC 23008-2
 // 7.4.2.4.4) after a picture, or at a slice with first_mb_in_slice 0 / first_slice_segment_in_pic_flag 1.
+// Audio: AudioConfig takes the format of the reference or tests the gaps of the first scan for AAC LC frames (CodecAacRaw.cpp,
+// all scalefactor band tables; the rate: the table that parses, nearest to frames * 1024 / video duration). With AAC a second
+// scan skips the chains of AAC frames: their elements can look like NAL units (an SCE with element tag 1 is 0x01, the
+// start of a 4 byte NAL length). AudioSamples splits the gaps into frames or samples of the constant size.
 // =========================================================================================================================
 
 static DWORD BE32( const BYTE* p ) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | p[3]; }
@@ -71,6 +81,24 @@ struct CMP4Writer::RepairInfo {
 	QWORD nGaps = 0, nGapBytes = 0, nTailBytes = 0, nMaxNal = 0, nMaxAu = 0, nNoPicture = 0, nKeys = 0;
 	bool bReordered = false;
 	QWORD nNoPoc = 0;
+	std::vector<std::pair<QWORD, QWORD>> vGaps;             // data between the pictures [begin, end)
+	QWORD nMediaEnd = 0;                                    // end of the media data
+	// audio: the first sound track of the reference, then the result
+	std::vector<BYTE> vAudioEntry;                          // sample entry (whole box)
+	DWORD nAudioTimescale = 0, nAudioDelta = 0, nAudioFrame = 0; // mdhd timescale, most common stts delta, constant stsz size
+	long long nAudioMediaTime = 0;                          // media_time of the first media edit (encoder delay, priming)
+	// audio format (AudioConfig)
+	int nAudioKind = 0;                                     // 0 none, 1 AAC, 2 constant sample size
+	codec::AacRawParams aac;
+	DWORD nAacRate = 0, nFixed = 0;
+	unsigned nAacConfig = 0;
+	std::string sAudioFrom;
+	std::vector<DWORD> vAacRates;                         // AAC without a reference: the rates of the tables that parse the data
+	QWORD nAudioLost = 0;                                   // bytes in the gaps that are no audio
+	DWORD nAudioMaxFrame = 0;
+	bool bAudioScan = false;                                // second scan: AAC frames are skipped, they are no video
+	bool bAudio = false;
+	QWORD nAudioBytes = 0;
 };
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -381,9 +409,28 @@ bool CMP4Writer::ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std
 		}
 		return nEnd - nFrom <= 65536 ? nEnd - nFrom : ULLONG_MAX;
 	};
+	// second scan with a known AAC format: the end of the chain of AAC frames from nFrom (nFrom: no frame; bTwo: at least
+	// two frames or up to the end of the data)
+	auto AudioEnd = [&]( QWORD nFrom, bool bTwo ) -> QWORD {
+		if ( !r.bAudioScan || r.nAudioKind != 1 )
+			return nFrom;
+		QWORD q = nFrom;
+		unsigned n = 0;
+		while ( q < nEnd ) {
+			const DWORD nAvail = (DWORD)std::min<QWORD>( codec::AAC_RAW_MAX_FRAME, nEnd - q );
+			const BYTE* p = Peek( q, nAvail );
+			const size_t f = p ? codec::AacRawFrameSize( p, nAvail, r.aac ) : 0;
+			if ( !f )
+				break;
+			q += f;
+			++n;
+		}
+		return bTwo && n < 2 && q != nEnd ? nFrom : q;
+	};
 	// next plausible access unit start at or behind nFrom (nEnd: none); weak candidates that overlap (a false one in audio
 	// data reaches into the video behind it): the one behind which the next access unit starts soonest
 	auto Resync = [&]( QWORD nFrom ) -> QWORD {
+		nFrom = AudioEnd( nFrom, false );                  // AAC frames are no video
 		bool bWeak = false;
 		QWORD nWeak = 0, nWeakEnd = 0;
 		std::vector<std::pair<QWORD, QWORD>> vWeak;          // start, end
@@ -405,6 +452,19 @@ bool CMP4Writer::ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std
 			const DWORD nLen = LenAt( p );
 			if ( nLen < H + 1 || nLen > SearchLimit() || q + L + nLen > nEnd || !Plausible( r.bHevc, p + L, nAvail - L, nLen, r.setPpsIds, true ) )
 				continue;
+			// a plausible start inside the length field with a shorter NAL unit: that one is real, this length is made of the
+			// bytes in front of it (the end of an audio frame, e.g. AAC "00 00 E0", and the high zero bytes of the real length)
+			bool bOverlap = false;
+			for ( DWORD k = 1; k < L && !bOverlap && q + k + L + H + 1 <= nEnd; ++k ) {
+				const DWORD nAvail2 = (DWORD)std::min<QWORD>( 32, nEnd - q - k );
+				const BYTE* p2 = Peek( q + k, nAvail2 );
+				if ( !p2 )
+					break;
+				const DWORD nLen2 = LenAt( p2 );
+				bOverlap = nLen2 >= H + 1 && nLen2 < nLen && q + k + L + nLen2 <= nEnd && Plausible( r.bHevc, p2 + L, nAvail2 - L, nLen2, r.setPpsIds, true );
+			}
+			if ( bOverlap )
+				continue;
 			const QWORD n2 = q + L + nLen;
 			// strong: the NAL units behind it are plausible too; inside a weak candidate (a picture between audio chunks) a
 			// longer chain is needed, random data inside the picture must not win against it
@@ -425,6 +485,15 @@ bool CMP4Writer::ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std
 	QWORD nPos = nBegin;
 	bool bSynced = false;
 	while ( nPos + L + H < nEnd ) {
+		if ( bSynced && AudioEnd( nPos, true ) > nPos ) { // AAC frames: the end of a run of video data
+			Flush();
+			const QWORD q = Resync( nPos );
+			++r.nGaps;
+			r.nGapBytes += q - nPos;
+			r.vGaps.emplace_back( nPos, q );
+			nPos = q;
+			continue;
+		}
 		const DWORD nAvail = (DWORD)std::min<QWORD>( 32, nEnd - nPos );
 		const BYTE* p = Peek( nPos, nAvail );
 		if ( !p )
@@ -485,6 +554,7 @@ bool CMP4Writer::ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std
 		if ( q > nPos ) {
 			++r.nGaps;
 			r.nGapBytes += q - nPos;
+			r.vGaps.emplace_back( nPos, q );
 		} else if ( bSynced ) {                            // can't happen (Resync accepts only what the loop accepts)
 			++r.nGaps;
 			++r.nGapBytes;
@@ -501,7 +571,24 @@ bool CMP4Writer::ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
-// the reference file: sample entry, NAL length size and frame duration of its first H.264/HEVC track
+// the reference file: sample entry, NAL length size and frame duration of its first H.264/HEVC track; sample entry,
+// sample duration and constant sample size of its first sound track
+
+// the most common sample duration of an 'stts' payload (0: none)
+static DWORD CommonDelta( const BYTE* s, QWORD nLen )
+{
+	if ( nLen < 8 )
+		return 0;
+	const DWORD nCount = BE32( s + 4 );
+	QWORD nBest = 0;
+	DWORD nDelta = 0;
+	for ( DWORD i = 0; i < nCount && 8 + 8ull * (i + 1) <= nLen; ++i )
+		if ( BE32( s + 8 + 8ull * i ) > nBest && BE32( s + 12 + 8ull * i ) ) {
+			nBest = BE32( s + 8 + 8ull * i );
+			nDelta = BE32( s + 12 + 8ull * i );
+		}
+	return nDelta;
+}
 
 bool CMP4Writer::ReadReference( int hti, RepairInfo& r )
 {
@@ -576,6 +663,34 @@ bool CMP4Writer::ReadReference( int hti, RepairInfo& r )
 			continue;
 		const BYTE* pE = m_vMoov.data() + pStsd->Payload() + 8;
 		const FOURCC fccEntry = GetFcc( pE + 4 );
+		const InBox* pStts = Child( vStbl, FCC('stts') );
+		const DWORD nDelta = pStts ? CommonDelta( m_vMoov.data() + pStts->Payload(), pStts->nSize - pStts->nHeader ) : 0;
+		const BYTE* q = m_vMoov.data() + pMdhd->Payload();
+		const DWORD nTimescale = BE32( q + (q[0] == 1 && pMdhd->nSize >= pMdhd->nHeader + 32 ? 20 : 12) );
+		if ( fccHandler == FCC('soun') && r.vAudioEntry.empty() ) { // the first sound track: its samples are searched between the pictures
+			const QWORD nEntry = std::min<QWORD>( BE32( pE ), pStsd->End() - (pStsd->Payload() + 8) );
+			if ( nEntry >= 36 ) {
+				r.vAudioEntry.assign( pE, pE + nEntry );
+				r.nAudioTimescale = nTimescale;
+				r.nAudioDelta = nDelta;
+				if ( const InBox* pStsz = Child( vStbl, FCC('stsz') ); pStsz && pStsz->nSize >= pStsz->nHeader + 12 )
+					r.nAudioFrame = BE32( m_vMoov.data() + pStsz->Payload() + 4 );
+				if ( const InBox* pEdts = Child( vTrak, FCC('edts') ) ) // the encoder delay of the device
+					for ( const InBox& el : Children( *pEdts ) )
+						if ( el.fcc == FCC('elst') && el.nSize >= el.nHeader + 8 ) {
+							const BYTE* s = m_vMoov.data() + el.Payload();
+							const size_t k = s[0] == 1 ? 20 : 12;
+							for ( DWORD i = 0; i < BE32( s + 4 ) && 8 + k * (i + 1) <= el.nSize - el.nHeader; ++i ) {
+								const long long t = s[0] == 1 ? (long long)BE64( s + 16 + k * i ) : (int)BE32( s + 12 + k * i );
+								if ( t >= 0 ) {
+									r.nAudioMediaTime = t;
+									break;
+								}
+							}
+						}
+				continue;
+			}
+		}
 		const bool bAvc = fccEntry == FCC('avc1') || fccEntry == FCC('avc3');
 		const bool bHevc = fccEntry == FCC('hvc1') || fccEntry == FCC('hev1') || fccEntry == FCC('dvh1') || fccEntry == FCC('dvhe');
 		if ( fccHandler != FCC('vide') || (!bAvc && !bHevc) || bFound ) {
@@ -599,18 +714,8 @@ bool CMP4Writer::ReadReference( int hti, RepairInfo& r )
 		r.bHevc = bHevc;
 		r.vEntry.assign( m_vMoov.data() + entry.nPos, m_vMoov.data() + entry.End() );
 		r.nLen = bHevc ? (r.vConfig.size() > 21 ? (r.vConfig[21] & 3u) + 1 : 4) : (r.vConfig[4] & 3u) + 1;
-		const BYTE* q = m_vMoov.data() + pMdhd->Payload();
-		r.nRefTimescale = BE32( q + (q[0] == 1 && pMdhd->nSize >= pMdhd->nHeader + 32 ? 20 : 12) );
-		if ( const InBox* pStts = Child( vStbl, FCC('stts') ); pStts && pStts->nSize >= pStts->nHeader + 8 ) {
-			const BYTE* s = m_vMoov.data() + pStts->Payload();
-			const DWORD nCount = BE32( s + 4 );
-			QWORD nBest = 0;
-			for ( DWORD i = 0; i < nCount && 8 + 8ull * (i + 1) <= pStts->nSize - pStts->nHeader; ++i )
-				if ( BE32( s + 8 + 8ull * i ) > nBest && BE32( s + 12 + 8ull * i ) ) {
-					nBest = BE32( s + 8 + 8ull * i );
-					r.nRefDelta = BE32( s + 12 + 8ull * i );
-				}
-		}
+		r.nRefTimescale = nTimescale;
+		r.nRefDelta = nDelta;
 	}
 	m_vMoov.clear();
 	m_nBadBoxes = 0;
@@ -627,8 +732,18 @@ bool CMP4Writer::ReadReference( int hti, RepairInfo& r )
 	if ( r.nRefTimescale && r.nRefDelta )
 		s += ", frame duration " + ToString( (QWORD)r.nRefDelta ) + "/" + ToString( (QWORD)r.nRefTimescale ) + " s";
 	OSNodeCreateValue( hti, s );
+	if ( !r.vAudioEntry.empty() ) {
+		std::string sA = "Reference: audio " + FCCToString( GetFcc( r.vAudioEntry.data() + 4 ) );
+		if ( r.nAudioTimescale && r.nAudioDelta )
+			sA += ", sample duration " + ToString( (QWORD)r.nAudioDelta ) + "/" + ToString( (QWORD)r.nAudioTimescale ) + " s";
+		if ( r.nAudioFrame )
+			sA += ", sample size " + ToString( (QWORD)r.nAudioFrame );
+		if ( r.nAudioMediaTime > 0 )
+			sA += ", edit list media time " + ToString( (QWORD)r.nAudioMediaTime ) + " (encoder delay)";
+		OSNodeCreateValue( hti, sA );
+	}
 	for ( const auto& [sName, n] : mapOther )
-		OSNodeCreateValue( hti, "Reference: track " + sName + (n > 1 ? " (" + ToString( (QWORD)n ) + "x)" : std::string()) + (sName.find( "soun" ) != std::string::npos ? ", audio is not recovered yet" : ", not recovered") );
+		OSNodeCreateValue( hti, "Reference: track " + sName + (n > 1 ? " (" + ToString( (QWORD)n ) + "x)" : std::string()) + ", not recovered" );
 	return true;
 }
 
@@ -711,9 +826,30 @@ void CMP4Writer::BuildSkeleton( const RepairInfo& r )
 		Put32( v, 0x00010000 ); Put16( v, 0x0100 ); PutZero( v, 10 );
 		PutMatrix( v );
 		PutZero( v, 24 );
-		Put32( v, 2 );                                     // next_track_ID
+		Put32( v, r.bAudio ? 3 : 2 );                      // next_track_ID
 		BoxEnd( v, n );
 	}
+	auto Dinf = [&v]() {
+		const size_t d = BoxBegin( v, FCC('dinf') );
+		const size_t n = FullBoxBegin( v, FCC('dref'), 0, 0 );
+		Put32( v, 1 );
+		const size_t u = FullBoxBegin( v, FCC('url '), 0, 1 );
+		BoxEnd( v, u );
+		BoxEnd( v, n );
+		BoxEnd( v, d );
+	};
+	auto Mdhd = [&v]( DWORD nTimescale ) {
+		const size_t n = FullBoxBegin( v, FCC('mdhd'), 0, 0 );
+		Put32( v, 0 ); Put32( v, 0 ); Put32( v, nTimescale ); Put32( v, 0 );
+		Put16( v, 0x55C4 ); Put16( v, 0 );                 // 'und'
+		BoxEnd( v, n );
+	};
+	auto Hdlr = [&v]( FOURCC fcc, const char* pName ) {
+		const size_t n = FullBoxBegin( v, FCC('hdlr'), 0, 0 );
+		Put32( v, 0 ); PutFcc( v, fcc ); PutZero( v, 12 );
+		v.insert( v.end(), pName, pName + strlen( pName ) + 1 );
+		BoxEnd( v, n );
+	};
 	const size_t nTrak = BoxBegin( v, FCC('trak') );
 	{
 		unsigned nW = r.nWidth;
@@ -737,34 +873,15 @@ void CMP4Writer::BuildSkeleton( const RepairInfo& r )
 		BoxEnd( v, e );
 	}
 	const size_t nMdia = BoxBegin( v, FCC('mdia') );
-	{
-		const size_t n = FullBoxBegin( v, FCC('mdhd'), 0, 0 );
-		Put32( v, 0 ); Put32( v, 0 ); Put32( v, r.nTimescale ); Put32( v, 0 );
-		Put16( v, 0x55C4 ); Put16( v, 0 );                 // 'und'
-		BoxEnd( v, n );
-	}
-	{
-		const size_t n = FullBoxBegin( v, FCC('hdlr'), 0, 0 );
-		Put32( v, 0 ); PutFcc( v, FCC('vide') ); PutZero( v, 12 );
-		const char sName[] = "VideoHandler";
-		v.insert( v.end(), sName, sName + sizeof( sName ) );
-		BoxEnd( v, n );
-	}
+	Mdhd( r.nTimescale );
+	Hdlr( FCC('vide'), "VideoHandler" );
 	const size_t nMinf = BoxBegin( v, FCC('minf') );
 	{
 		const size_t n = FullBoxBegin( v, FCC('vmhd'), 0, 1 );
 		PutZero( v, 8 );
 		BoxEnd( v, n );
 	}
-	{
-		const size_t d = BoxBegin( v, FCC('dinf') );
-		const size_t n = FullBoxBegin( v, FCC('dref'), 0, 0 );
-		Put32( v, 1 );
-		const size_t u = FullBoxBegin( v, FCC('url '), 0, 1 );
-		BoxEnd( v, u );
-		BoxEnd( v, n );
-		BoxEnd( v, d );
-	}
+	Dinf();
 	const size_t nStbl = BoxBegin( v, FCC('stbl') );
 	{
 		const size_t n = FullBoxBegin( v, FCC('stsd'), 0, 0 );
@@ -796,6 +913,48 @@ void CMP4Writer::BuildSkeleton( const RepairInfo& r )
 	BoxEnd( v, nMinf );
 	BoxEnd( v, nMdia );
 	BoxEnd( v, nTrak );
+	if ( r.bAudio ) {
+		const size_t nTrakA = BoxBegin( v, FCC('trak') );
+		{
+			const size_t n = FullBoxBegin( v, FCC('tkhd'), 0, 3 );
+			Put32( v, 0 ); Put32( v, 0 ); Put32( v, 2 ); Put32( v, 0 ); Put32( v, 0 ); PutZero( v, 8 );
+			Put16( v, 0 ); Put16( v, 1 ); Put16( v, 0x0100 ); Put16( v, 0 ); // layer, alternate_group, volume
+			PutMatrix( v );
+			Put32( v, 0 ); Put32( v, 0 );
+			BoxEnd( v, n );
+		}
+		if ( r.nAudioMediaTime > 0 ) { // the encoder delay of the reference
+			const size_t e = BoxBegin( v, FCC('edts') );
+			const size_t n = FullBoxBegin( v, FCC('elst'), 0, 0 );
+			Put32( v, 1 );
+			Put32( v, 0 );                                 // duration: computed by ComputeDurations
+			Put32( v, (DWORD)std::min<long long>( r.nAudioMediaTime, INT_MAX ) );
+			Put32( v, 0x00010000 );
+			BoxEnd( v, n );
+			BoxEnd( v, e );
+		}
+		const size_t nMdiaA = BoxBegin( v, FCC('mdia') );
+		Mdhd( r.nAudioTimescale );
+		Hdlr( FCC('soun'), "SoundHandler" );
+		const size_t nMinfA = BoxBegin( v, FCC('minf') );
+		{
+			const size_t n = FullBoxBegin( v, FCC('smhd'), 0, 0 );
+			PutZero( v, 4 );
+			BoxEnd( v, n );
+		}
+		Dinf();
+		const size_t nStblA = BoxBegin( v, FCC('stbl') );
+		{
+			const size_t n = FullBoxBegin( v, FCC('stsd'), 0, 0 );
+			Put32( v, 1 );
+			v.insert( v.end(), r.vAudioEntry.begin(), r.vAudioEntry.end() );
+			BoxEnd( v, n );
+		}
+		BoxEnd( v, nStblA );
+		BoxEnd( v, nMinfA );
+		BoxEnd( v, nMdiaA );
+		BoxEnd( v, nTrakA );
+	}
 	BoxEnd( v, nMoov );
 	m_vMoov = std::move( v );
 	m_moov = InBox();
@@ -866,6 +1025,480 @@ static void Rational( QWORD nNum, QWORD nDen, DWORD& nTimescale, DWORD& nDur )
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
+// audio: the data between the pictures is split into audio samples
+//   AAC:   a raw frame has no header, its length comes from a complete parse (codec::AacRawFrameSize); the frames of a gap
+//          chain from its start to its end, where the chain breaks (other data) the next position is searched from which
+//          two frames chain on. Without a reference the core sampling rate is the one whose scalefactor band tables parse
+//          the data and that fits the duration of the video best (48 and 32 kHz have the same tables up to band 48)
+//   other: constant sample size of the reference (PCM): the gap is split into samples of that size
+
+// the AudioSpecificConfig in the esds box of an mp4a sample entry (also inside a QuickTime 'wave' box), empty: none
+static std::vector<BYTE> EsdsAsc( const std::vector<BYTE>& e )
+{
+	for ( size_t i = 32; i + 8 <= e.size(); ++i ) {
+		if ( memcmp( e.data() + i, "esds", 4 ) != 0 )
+			continue;
+		const size_t nEnd = std::min<size_t>( e.size(), i - 4 + BE32( e.data() + i - 4 ) );
+		size_t p = i + 8;                                  // behind version and flags
+		auto Desc = [&]( BYTE& nTag, size_t& n ) {
+			if ( p + 2 > nEnd )
+				return false;
+			nTag = e[p++];
+			n = 0;
+			for ( int k = 0; k < 4 && p < nEnd; ++k ) {
+				const BYTE b = e[p++];
+				n = (n << 7) | (b & 0x7F);
+				if ( !(b & 0x80) )
+					break;
+			}
+			return p + n <= nEnd;
+		};
+		BYTE nTag;
+		size_t n;
+		if ( !Desc( nTag, n ) || nTag != 3 || n < 3 )      // ES_Descriptor
+			return {};
+		const BYTE nFlags = e[p + 2];
+		p += 3;
+		if ( nFlags & 0x80 )
+			p += 2;                                        // dependsOn_ES_ID
+		if ( nFlags & 0x40 ) {                             // URL
+			if ( p >= nEnd )
+				return {};
+			p += 1 + e[p];
+		}
+		if ( nFlags & 0x20 )
+			p += 2;                                        // OCR_ES_Id
+		if ( !Desc( nTag, n ) || nTag != 4 || n < 13 )     // DecoderConfigDescriptor
+			return {};
+		const size_t nDcdEnd = p + n;
+		p += 13;
+		while ( p < nDcdEnd ) {
+			if ( !Desc( nTag, n ) )
+				return {};
+			if ( nTag == 5 )                               // DecoderSpecificInfo
+				return std::vector<BYTE>( e.begin() + (ptrdiff_t)p, e.begin() + (ptrdiff_t)(p + n) );
+			p += n;
+		}
+		return {};
+	}
+	return {};
+}
+
+// mp4a sample entry with esds for AAC LC
+static std::vector<BYTE> AacEntry( DWORD nRate, unsigned nConfig, DWORD nAvgBitrate, DWORD nMaxBitrate, DWORD nMaxFrame )
+{
+	const std::vector<BYTE> asc = codec::MakeAudioSpecificConfig( 2, nRate, nConfig );
+	std::vector<BYTE> v;
+	const size_t e = BoxBegin( v, FCC('mp4a') );
+	PutZero( v, 6 ); Put16( v, 1 );                        // data_reference_index
+	PutZero( v, 8 );
+	Put16( v, nConfig == 7 ? 8 : nConfig );                // channelcount
+	Put16( v, 16 ); Put16( v, 0 ); Put16( v, 0 );          // samplesize, pre_defined, reserved
+	Put32( v, nRate <= 0xFFFF ? nRate << 16 : 0 );
+	const size_t d = FullBoxBegin( v, FCC('esds'), 0, 0 );
+	auto Desc = [&v]( BYTE nTag, size_t n ) { v.push_back( nTag ); v.push_back( (BYTE)n ); };
+	Desc( 3, 3 + 2 + 13 + 2 + asc.size() + 2 + 1 );
+	Put16( v, 2 ); v.push_back( 0 );                       // ES_ID, flags
+	Desc( 4, 13 + 2 + asc.size() );
+	v.push_back( 0x40 ); v.push_back( 0x15 );              // objectTypeIndication: MPEG-4 audio, streamType: audio
+	v.push_back( (BYTE)(nMaxFrame >> 16) ); Put16( v, nMaxFrame & 0xFFFF ); // bufferSizeDB
+	Put32( v, nMaxBitrate ); Put32( v, nAvgBitrate );
+	Desc( 5, asc.size() );
+	v.insert( v.end(), asc.begin(), asc.end() );
+	Desc( 6, 1 );
+	v.push_back( 2 );                                      // SLConfigDescriptor: predefined MP4
+	BoxEnd( v, d );
+	BoxEnd( v, e );
+	return v;
+}
+
+// the AAC frames of one gap: offset and size; nLost: bytes that are no frames; pElements: count of the channel element
+// sequences found
+static void SplitAac( const BYTE* p, size_t n, const codec::AacRawParams& c, std::vector<std::pair<size_t, size_t>>& vFrames, QWORD& nLost,
+	std::map<std::vector<BYTE>, size_t>* pElements = nullptr )
+{
+	std::vector<BYTE> vEl;
+	auto Len = [&]( size_t k ) { return k < n ? codec::AacRawFrameSize( p + k, n - k, c, pElements ? &vEl : nullptr ) : 0; };
+	for ( size_t i = 0; i < n; ) {
+		if ( const size_t f = Len( i ) ) {
+			vFrames.emplace_back( i, f );
+			if ( pElements )
+				++(*pElements)[vEl];
+			i += f;
+			continue;
+		}
+		size_t q = i + 1;                                  // the next position from which two frames chain (or one up to the end)
+		for ( ; q < n; ++q )
+			if ( const size_t f1 = Len( q ); f1 && (q + f1 == n || Len( q + f1 )) )
+				break;
+		nLost += q - i;
+		i = q;
+	}
+}
+
+static constexpr QWORD MAX_GAP = 64ull << 20;
+
+bool CMP4Writer::ReadGap( const std::pair<QWORD, QWORD>& g, std::vector<BYTE>& b )
+{
+	b.resize( (size_t)(g.second - g.first) );
+	return SetReadPos( g.first ) && ReadN( b.data(), (DWORD)b.size() );
+}
+
+// the audio format: from the reference, or AAC detected in the gaps of the first scan
+bool CMP4Writer::AudioConfig( int hti, RepairInfo& r, double dVideo )
+{
+	r.nAudioKind = 0;
+	if ( r.vGaps.empty() )
+		return true;
+	codec::AacRawParams& c = r.aac;
+	bool bAac = false;
+	DWORD& nRate = r.nAacRate;
+	DWORD& nFixed = r.nFixed;
+	unsigned& nConfig = r.nAacConfig;
+	std::string& sFrom = r.sAudioFrom;
+	const std::string sEntry = r.vAudioEntry.empty() ? std::string() : FCCToString( GetFcc( r.vAudioEntry.data() + 4 ) );
+	if ( !r.vAudioEntry.empty() ) {
+		sFrom = "from the reference";
+		const std::vector<BYTE> asc = GetFcc( r.vAudioEntry.data() + 4 ) == FCC('mp4a') ? EsdsAsc( r.vAudioEntry ) : std::vector<BYTE>();
+		codec::AacConfig ac;
+		codec::CCodecOutput out;
+		if ( !asc.empty() && codec::DecodeAudioSpecificConfig( std::span<const BYTE>( asc.data(), asc.size() ), out, nullptr, &ac ) && ac.nAot == 2 && ac.nFrameLength == 1024 ) {
+			bAac = true;
+			nRate = ac.nSampleRate;
+			nConfig = ac.nChannelConfig;
+			c.nSfIndex = codec::AacSfIndexForRate( nRate );
+			c.vElements = codec::AacElementsForConfig( nConfig );
+		} else if ( r.nAudioFrame > 0 && r.nAudioDelta )
+			nFixed = r.nAudioFrame;
+		else {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Audio '" + sEntry + "' of the reference: only AAC LC/HE-AAC and audio with a constant sample size (PCM) can be recovered." );
+			return true;
+		}
+	} else { // AAC? test the first gaps with the scalefactor band tables of all rates
+		std::vector<std::vector<BYTE>> vTest;
+		size_t nTest = 0;
+		for ( const auto& g : r.vGaps ) {
+			if ( nTest >= (1u << 20) )
+				break;
+			if ( g.second - g.first > MAX_GAP )
+				continue;
+			std::vector<BYTE> b;
+			if ( !ReadGap( g, b ) )
+				return false;
+			nTest += b.size();
+			vTest.push_back( std::move( b ) );
+		}
+		static constexpr unsigned s_anTable[7] = { 0, 2, 3, 5, 6, 8, 11 }; // one index per table group
+		size_t anFound[7] = {}, nBest = 0;
+		std::map<std::vector<BYTE>, size_t> mapEl;
+		for ( unsigned i = 0; i < 7; ++i ) {
+			codec::AacRawParams p;
+			p.nSfIndex = s_anTable[i];
+			std::map<std::vector<BYTE>, size_t> m;
+			for ( const std::vector<BYTE>& b : vTest ) {
+				std::vector<std::pair<size_t, size_t>> vf;
+				QWORD nLost = 0;
+				SplitAac( b.data(), b.size(), p, vf, nLost, &m );
+				for ( const auto& f : vf )
+					anFound[i] += f.second;
+			}
+			if ( anFound[i] > nBest ) {
+				nBest = anFound[i];
+				mapEl = std::move( m );
+			}
+		}
+		if ( nBest < nTest / 2 ) {
+			OSNodeCreateValue( hti, "The data between the pictures is no AAC audio: other audio formats need a reference file (-wr<file>)" );
+			return true;
+		}
+		const auto itEl = std::max_element( mapEl.begin(), mapEl.end(), []( const auto& a, const auto& b ) { return a.second < b.second; } );
+		nConfig = codec::AacConfigForElements( itEl->first );
+		if ( !nConfig ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "AAC audio with an unusual channel layout: give a reference file (-wr<file>)." );
+			return true;
+		}
+		c.vElements = itEl->first;
+		// the rates of all tables that parse the data: the one that fits the duration of the video
+		QWORD nFrames = 0;
+		{
+			codec::AacRawParams p = c;
+			p.nSfIndex = s_anTable[std::max_element( anFound, anFound + 7 ) - anFound];
+			for ( const auto& g : r.vGaps ) {
+				if ( g.second - g.first > MAX_GAP )
+					continue;
+				std::vector<BYTE> b;
+				if ( !ReadGap( g, b ) )
+					return false;
+				std::vector<std::pair<size_t, size_t>> vf;
+				QWORD nLost = 0;
+				SplitAac( b.data(), b.size(), p, vf, nLost );
+				nFrames += vf.size();
+			}
+		}
+		const double dEstimate = dVideo > 0 ? (double)nFrames * 1024 / dVideo : 48000;
+		double dBest = 1e9;
+		for ( unsigned i = 0; i < 7; ++i ) {
+			if ( anFound[i] < nBest - nBest / 50 )
+				continue;
+			for ( unsigned k = 0; k < 13; ++k ) {
+				const DWORD n = codec::AacSampleRate( k );
+				if ( codec::AacSwbGroup( k ) != s_anTable[i] )
+					continue;
+				r.vAacRates.push_back( n );
+				const double d = std::fabs( std::log( n / dEstimate ) );
+				if ( d < dBest ) {
+					dBest = d;
+					nRate = n;
+				}
+			}
+		}
+		bAac = true;
+		c.nSfIndex = codec::AacSfIndexForRate( nRate );
+		sFrom = "estimated (no reference: the rate from the duration of the video)";
+	}
+	r.nAudioKind = bAac ? 1 : 2;
+	return true;
+}
+
+// the audio samples: the gaps split into AAC frames or samples of the constant size
+static DWORD AudioDelta( const CMP4Writer::RepairInfo& r )
+{
+	return r.nAudioKind == 1 ? (r.vAudioEntry.empty() || !r.nAudioDelta ? 1024 : r.nAudioDelta) : r.nAudioDelta;
+}
+
+bool CMP4Writer::AudioSamples( int hti, RepairInfo& r, std::vector<Sample>& va )
+{
+	if ( !r.nAudioKind )
+		return true;
+	const bool bAac = r.nAudioKind == 1;
+	const codec::AacRawParams& c = r.aac;
+	const DWORD nFixed = r.nFixed;
+	const DWORD nDelta = AudioDelta( r );
+	QWORD nLost = 0;
+	DWORD nMaxFrame = 0;
+	for ( const auto& g : r.vGaps ) {
+		if ( g.second - g.first > MAX_GAP || (!bAac && g.second - g.first < nFixed) ) {
+			nLost += g.second - g.first;
+			continue;
+		}
+		auto Add = [&]( QWORD nPos, DWORD nSize ) {
+			Sample s{};
+			s.nSrc = nPos;
+			s.nSize = nSize;
+			s.nDur = nDelta;
+			s.nDesc = 1;
+			s.bKey = s.bOldKey = true;
+			va.push_back( s );
+			r.nAudioBytes += nSize;
+			nMaxFrame = std::max( nMaxFrame, nSize );
+		};
+		if ( !bAac ) {
+			const QWORD n = (g.second - g.first) / nFixed;
+			for ( QWORD i = 0; i < n; ++i )
+				Add( g.first + i * nFixed, nFixed );
+			if ( g.second == r.nMediaEnd )
+				r.nTailBytes += (g.second - g.first) % nFixed;
+			else
+				nLost += (g.second - g.first) % nFixed;
+			continue;
+		}
+		std::vector<BYTE> b;
+		if ( !ReadGap( g, b ) )
+			return false;
+		std::vector<std::pair<size_t, size_t>> vf;
+		SplitAac( b.data(), b.size(), c, vf, nLost );
+		for ( const auto& [nOff, nSize] : vf )
+			Add( g.first + nOff, (DWORD)nSize );
+		if ( g.second == r.nMediaEnd ) { // behind the last frame at the end of the file: an incomplete picture or frame
+			const QWORD nTrail = b.size() - (vf.empty() ? 0 : vf.back().first + vf.back().second);
+			nLost -= std::min( nLost, nTrail );
+			r.nTailBytes += nTrail;
+		}
+	}
+	r.nAudioLost = nLost;
+	r.nAudioMaxFrame = nMaxFrame;
+	if ( va.empty() )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "No audio frames found between the pictures." );
+	return true;
+}
+
+// usual frame rates; the less usual ones need a slightly better fit to win
+static constexpr double s_adFps[] = { 10, 12, 12.5, 15, 20, 24000.0 / 1001, 24, 25, 30000.0 / 1001, 30, 48, 50, 60000.0 / 1001, 60, 100, 120000.0 / 1001, 120 };
+static double FpsPrior( double f ) { return f > 23 && f < 61 ? 0 : 0.004; }
+
+// audio samples per picture from the interleaving: the audio samples in front of each audio chunk over the pictures in front
+// of it (least squares); 0: too few chunks
+template <class S> // CMP4Writer::Sample
+static double AudioPerPicture( const std::vector<S>& v, const std::vector<S>& va )
+{
+	double sx = 0, sy = 0, sxx = 0, sxy = 0;
+	size_t n = 0;
+	for ( size_t j = 0; j < va.size(); ++j ) {
+		if ( j && va[j].nSrc == va[j - 1].nSrc + va[j - 1].nSize )
+			continue;
+		const double x = (double)(std::upper_bound( v.begin(), v.end(), va[j].nSrc, []( QWORD p, const S& s ) { return p < s.nSrc; } ) - v.begin());
+		const double y = (double)j;
+		sx += x; sy += y; sxx += x * x; sxy += x * y;
+		++n;
+	}
+	if ( n < 4 )
+		return 0;
+	const double d = sxx - sx * sx / (double)n;
+	return d > 0 ? (sxy - sx * sy / (double)n) / d : 0;
+}
+
+// the frame rate from the audio (bKnown false: none known, returned if the audio gives one, else 0); a known frame rate is
+// checked against the audio. AAC without a reference: the pair of a sampling rate (of the tables that parse the data) and a
+// usual frame rate that fits best, with a known frame rate the sampling rate from it
+double CMP4Writer::FrameRateFromAudio( int hti, RepairInfo& r, const std::vector<Sample>& v, const std::vector<Sample>& va, double dKnown )
+{
+	const double q = AudioPerPicture( v, va );
+	if ( q <= 0 || v.size() < 16 )
+		return 0;
+	const DWORD nDelta = AudioDelta( r );
+	auto Fmt = []( double d ) { std::ostringstream s; s.setf( std::ios::fixed ); s.precision( 3 ); s << d; return s.str(); };
+	if ( r.nAudioKind == 1 && r.vAudioEntry.empty() ) { // AAC without a reference: the rate is open too
+		if ( dKnown > 0 ) {
+			const double dRate = q * 1024 * dKnown;
+			DWORD nBest = 0;
+			for ( DWORD n : r.vAacRates )
+				if ( !nBest || std::fabs( std::log( n / dRate ) ) < std::fabs( std::log( nBest / dRate ) ) )
+					nBest = n;
+			if ( nBest && std::fabs( std::log( nBest / dRate ) ) < 0.03 ) {
+				r.nAacRate = nBest;
+				r.sAudioFrom = "estimated (no reference: the rate from the frame rate and the interleaving)";
+			}
+			return 0;
+		}
+		double dErr = 1e9, dFps = 0;
+		DWORD nRate = 0;
+		for ( DWORD n : r.vAacRates )
+			for ( double f : s_adFps ) {
+				const double e = std::fabs( std::log( f * 1024 * q / n ) );
+				const double p = e + FpsPrior( f ) + (n == 48000 || n == 44100 ? 0 : 0.004);
+				if ( e < 0.015 && p < dErr ) {
+					dErr = p;
+					dFps = f;
+					nRate = n;
+				}
+			}
+		if ( !nRate )
+			return 0;
+		r.nAacRate = nRate;
+		r.sAudioFrom = "estimated (no reference: rate and frame rate from the interleaving of audio and video)";
+		return dFps;
+	}
+	if ( !r.nAudioTimescale || !nDelta )
+		return 0;
+	const double dMeasured = (double)r.nAudioTimescale / (q * nDelta);
+	if ( dKnown > 0 ) {
+		if ( std::fabs( std::log( dMeasured / dKnown ) ) > 0.05 )
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "The interleaving of audio and video suggests " + Fmt( dMeasured ) + " fps instead of " + Fmt( dKnown ) + " fps: check the frame rate (-fv)." );
+		return 0;
+	}
+	double dErr = 1e9, dFps = 0;
+	for ( double f : s_adFps ) {
+		const double e = std::fabs( std::log( f / dMeasured ) );
+		if ( e < 0.015 && e + FpsPrior( f ) < dErr ) {
+			dErr = e + FpsPrior( f );
+			dFps = f;
+		}
+	}
+	return dFps > 0 ? dFps : (dMeasured >= 1 && dMeasured <= 240 ? std::round( dMeasured * 100 ) / 100 : 0);
+}
+
+// no frame rate known and no audio: date and time of the start in the file name (VID_20261214_124643, IPS_2026-12-14.12.46.43.0470,
+// Screen_Recording_20261214-124643) and the time of the last write give the duration of an interrupted recording
+static std::string FileTimeHint( const std::string& sFile, size_t nPictures )
+{
+	const size_t nSlash = sFile.find_last_of( "/\\" );
+	const std::string sName = nSlash == std::string::npos ? sFile : sFile.substr( nSlash + 1 );
+	static const std::regex re( R"((20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)[-_. T]?(\d\d)[-_.:h]?(\d\d)[-_.:m]?(\d\d)(?:[._,](\d{1,6}))?)" );
+	std::smatch m;
+	if ( !std::regex_search( sName, m, re ) )
+		return {};
+	std::tm tm{};
+	tm.tm_year = std::stoi( m[1] ) - 1900;
+	tm.tm_mon = std::stoi( m[2] ) - 1;
+	tm.tm_mday = std::stoi( m[3] );
+	tm.tm_hour = std::stoi( m[4] );
+	tm.tm_min = std::stoi( m[5] );
+	tm.tm_sec = std::stoi( m[6] );
+	tm.tm_isdst = -1;
+	if ( tm.tm_mon > 11 || tm.tm_mday < 1 || tm.tm_mday > 31 || tm.tm_hour > 23 || tm.tm_min > 59 || tm.tm_sec > 60 )
+		return {};
+	const std::time_t t = std::mktime( &tm ); // the name has the local time
+	if ( t == (std::time_t)-1 )
+		return {};
+	const double dStart = (double)t + (m[7].matched ? std::stod( "0." + m[7].str() ) : 0.0);
+	std::error_code ec;
+	const auto ft = std::filesystem::last_write_time( std::filesystem::path( Utf8ToWide( sFile ) ), ec );
+	if ( ec )
+		return {};
+	const double dWrite = std::chrono::duration<double>( std::chrono::clock_cast<std::chrono::system_clock>( ft ).time_since_epoch() ).count();
+	const double d = dWrite - dStart;
+	const double f = (double)nPictures / std::max( d, 0.001 );
+	if ( d < 0.5 || d > 86400 || f < 4 || f > 130 )
+		return {};
+	double dUsual = 0;
+	for ( double u : s_adFps )
+		if ( std::fabs( std::log( u / f ) ) < 0.1 && (!dUsual || std::fabs( std::log( u / f ) ) < std::fabs( std::log( dUsual / f ) )) )
+			dUsual = u;
+	std::ostringstream s;
+	s.setf( std::ios::fixed );
+	s.precision( 2 );
+	s << "The file name gives the start " << m[4].str() << ":" << m[5].str() << ":" << m[6].str() << ", the file was last written " << d << " s later: "
+		<< nPictures << " pictures in that time are about " << f << " fps";
+	if ( dUsual > 0 )
+		s << " (-fv" << std::setprecision( dUsual == std::round( dUsual ) ? 0 : 3 ) << dUsual << "?)";
+	s << ", if the file was not copied or changed since the recording.";
+	return s.str();
+}
+
+// the sample entry of AAC without a reference, the report
+void CMP4Writer::AudioReport( int hti, RepairInfo& r, const std::vector<Sample>& va, double dVideo )
+{
+	if ( va.empty() )
+		return;
+	const bool bAac = r.nAudioKind == 1;
+	const DWORD nRate = r.nAacRate, nFixed = r.nFixed, nMaxFrame = r.nAudioMaxFrame, nDelta = AudioDelta( r );
+	const unsigned nConfig = r.nAacConfig;
+	const std::string& sFrom = r.sAudioFrom;
+	const std::string sEntry = r.vAudioEntry.empty() ? std::string() : FCCToString( GetFcc( r.vAudioEntry.data() + 4 ) );
+	const QWORD nLost = r.nAudioLost;
+	if ( r.vAudioEntry.empty() ) {
+		r.nAudioTimescale = nRate;
+		const double dSec = (double)va.size() * 1024 / nRate;
+		const DWORD nAvg = (DWORD)std::min( 4e9, (double)r.nAudioBytes * 8 / std::max( dSec, 0.001 ) );
+		r.vAudioEntry = AacEntry( nRate, nConfig, nAvg, (DWORD)std::min<QWORD>( 0xFFFFFFFF, (QWORD)nMaxFrame * 8 * nRate / 1024 ), nMaxFrame );
+	}
+	r.bAudio = true;
+
+	// report
+	std::ostringstream s;
+	s.setf( std::ios::fixed );
+	s.precision( 3 );
+	const double dAudio = r.nAudioTimescale ? (double)va.size() * nDelta / r.nAudioTimescale : 0;
+	if ( bAac )
+		s << "Audio: AAC LC, " << nRate << " Hz, " << (nConfig == 7 ? 8 : nConfig) << " channels " << sFrom << ": ";
+	else
+		s << "Audio: '" << sEntry << "' with " << nFixed << " bytes per sample " << sFrom << ": ";
+	s << va.size() << (bAac ? " frames, " : " samples, ") << r.nAudioBytes << " bytes, " << dAudio << " s";
+	OSNodeCreateValue( hti, s.str() );
+	if ( sFrom.find( "estimated" ) != std::string::npos )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "AAC without a reference: sampling rate and channels are estimated, a reference file (-wr<file>) makes them certain." );
+	if ( nLost )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, ToString( nLost ) + " bytes between the pictures are no audio " + (bAac ? "frames" : "samples") + " (other data, not recovered)." );
+	if ( dVideo > 1 && dAudio > 0 && std::fabs( dAudio / dVideo - 1 ) > 0.05 && std::fabs( dAudio - dVideo ) > 0.5 ) {
+		std::ostringstream w;
+		w.setf( std::ios::fixed );
+		w.precision( 3 );
+		w << "Audio " << dAudio << " s, video " << dVideo << " s: check the frame rate (-fv)" << (sFrom == "from the reference" ? " and the reference" : "") << ".";
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, w.str() );
+	}
+}
+
+// -------------------------------------------------------------------------------------------------------------------------
 
 bool CMP4Writer::Repair( int hti )
 {
@@ -885,6 +1518,7 @@ bool CMP4Writer::Repair( int hti )
 	OSNodeCreateValue( htiR, "Media data: " + ToString( nEnd - nBegin ) + " bytes at " + ToString( nBegin ) + (itMdat == m_vTop.end() ? " (no 'mdat' box)" : "") );
 
 	RepairInfo r;
+	r.nMediaEnd = nEnd;
 	if ( !Settings.sWriteRef.empty() ) {
 		if ( !ReadReference( htiR, r ) )
 			return false;
@@ -953,12 +1587,15 @@ bool CMP4Writer::Repair( int hti )
 		r.nHeight = BE16( r.vEntry.data() + 34 );
 	}
 	std::string sRate;
-	if ( Settings.fSetVideoFPS > 0 ) {
-		const double f = Settings.fSetVideoFPS, k = f * 1001.0 / 1000.0;
+	auto SetFps = [&r]( double f ) {
+		const double k = f * 1001.0 / 1000.0;
 		if ( std::fabs( f - std::round( f ) ) > 0.001 && std::fabs( k - std::round( k ) ) < 0.002 )
 			Rational( (QWORD)std::llround( k ) * 1000, 1001, r.nTimescale, r.nDur );
 		else
 			Rational( (QWORD)std::llround( f * 1000 ), 1000, r.nTimescale, r.nDur );
+	};
+	if ( Settings.fSetVideoFPS > 0 ) {
+		SetFps( Settings.fSetVideoFPS );
 		sRate = "from -fv";
 	} else if ( r.nRefTimescale && r.nRefDelta ) {
 		r.nTimescale = r.nRefTimescale;
@@ -968,10 +1605,35 @@ bool CMP4Writer::Repair( int hti )
 		Rational( info.nFpsNum, info.nFpsDen, r.nTimescale, r.nDur );
 		sRate = "from the SPS timing info";
 	}
-	if ( !r.nTimescale || !r.nDur ) {
+	const bool bFpsKnown = r.nTimescale && r.nDur;
+	// the audio format; AAC: a second scan that skips the audio frames (they can look like NAL units, e.g. SCE elements)
+	if ( !AudioConfig( htiR, r, bFpsKnown ? (double)v.size() * r.nDur / r.nTimescale : 0 ) )
+		return Fail( "Read error" );
+	if ( r.nAudioKind == 1 ) {
+		r.nGaps = r.nGapBytes = r.nTailBytes = r.nMaxNal = r.nMaxAu = 0;
+		r.vGaps.clear();
+		v.clear();
+		r.bAudioScan = true;
+		if ( !ScanMdat( htiR, r, nBegin, nEnd, v ) )
+			return Fail( "Read error" );
+		if ( v.empty() )
+			return Fail( std::string( "No " ) + codec::H26xName( e ) + " pictures found" );
+	}
+	// audio from the data between the pictures; without a known frame rate it gives one
+	std::vector<Sample> va;
+	if ( !AudioSamples( htiR, r, va ) )
+		return Fail( "Read error" );
+	const double dFpsAudio = FrameRateFromAudio( htiR, r, v, va, bFpsKnown ? (double)r.nTimescale / r.nDur : 0 );
+	if ( !bFpsKnown && dFpsAudio > 0 ) {
+		SetFps( dFpsAudio );
+		sRate = "estimated from the interleaving of audio and video";
+		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_WARNING, "No frame rate in the stream, estimated from the audio: if the playback speed is wrong, set it with -fv##.### or give a reference file with -wr<file>." );
+	} else if ( !bFpsKnown ) {
 		Rational( 25, 1, r.nTimescale, r.nDur );
 		sRate = "assumed";
-		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_WARNING, "No frame rate known, 25 fps assumed: set it with -fv##.### or give a reference file with -wr<file>." );
+		const std::string sHint = FileTimeHint( GetReadFileName(), v.size() );
+		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_WARNING, "No frame rate in the stream and no audio to estimate it from, 25 fps assumed: the playback speed is probably wrong. Set the frame rate with -fv##.### or give a reference file of the same device with -wr<file>."
+			+ (sHint.empty() ? std::string() : " " + sHint) );
 	}
 	PictureOrder( htiR, r, v );
 
@@ -987,8 +1649,9 @@ bool CMP4Writer::Repair( int hti )
 		nBytes += x.nSize;
 	OSNodeCreateValue( htiR, "Found " + ToString( (QWORD)v.size() ) + " pictures (" + ToString( r.nKeys ) + " key frames), " + ToString( nBytes ) + " bytes, "
 		+ Seconds( (QWORD)v.size() * r.nDur, r.nTimescale ) + (r.bReordered ? ", reordered (composition offsets from the picture order count)" : ", no reordering") );
-	if ( r.nGaps )
-		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_WARNING, ToString( r.nGapBytes ) + " bytes in " + ToString( r.nGaps ) + " gaps between the pictures skipped (audio or other data, not recovered yet)." );
+	AudioReport( htiR, r, va, (double)v.size() * r.nDur / r.nTimescale );
+	if ( r.nGaps && !r.bAudio )
+		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_WARNING, ToString( r.nGapBytes ) + " bytes in " + ToString( r.nGaps ) + " gaps between the pictures skipped (audio or other data, not recovered)." );
 	if ( r.nTailBytes )
 		OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_INFO, ToString( r.nTailBytes ) + " bytes at the end dropped (incomplete picture or data behind the last picture)." );
 	if ( !v.front().bKey )
@@ -1000,13 +1663,18 @@ bool CMP4Writer::Repair( int hti )
 
 	// the skeleton goes through the normal path, the samples come from the scan
 	BuildSkeleton( r );
-	if ( !ParseMoov( htiR ) || m_vTracks.size() != 1 )
+	if ( !ParseMoov( htiR ) || m_vTracks.size() != (r.bAudio ? 2u : 1u) )
 		return Fail( "Internal error: skeleton" );
 	Track& t = m_vTracks.front();
 	t.v = std::move( v );
 	t.nBytes = nBytes;
 	t.nKeyBitstream = (DWORD)(t.v.size() - r.nNoPicture);
 	t.nKeyKept = (DWORD)r.nNoPicture;
+	if ( r.bAudio ) {
+		Track& ta = m_vTracks[1];
+		ta.v = std::move( va );
+		ta.nBytes = r.nAudioBytes;
+	}
 	if ( std::none_of( m_vTop.begin(), m_vTop.end(), []( const InBox& b ) { return b.fcc == FCC('ftyp'); } ) ) {
 		const size_t n = BoxBegin( m_vFtyp, FCC('ftyp') );
 		PutFcc( m_vFtyp, FCC('isom') ); Put32( m_vFtyp, 0x200 );

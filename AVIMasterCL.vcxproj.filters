@@ -42,6 +42,9 @@
     <ClCompile Include="CodecAAC.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="CodecAacRaw.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="CodecAC3.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -80,7 +80,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.4.0";
+std::string sProgramTitle = "AVIMaster 2.4.1";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.

@@ -36,6 +36,14 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.4.1
+
+**Repairing MP4/MOV files without `moov`: audio**
+- Audio between the pictures becomes a second track. AAC LC is found without a reference: raw AAC frames have no header, their length comes from a complete parse of the raw_data_block; sampling rate and channels are estimated. With a reference file (`-wr<file>`) its sample description and encoder delay (edit list) are used: AAC, PCM and other audio with a constant sample size.
+- Without a frame rate in the stream it is estimated from the interleaving of audio and video (AAC without a reference: the pair of sampling rate and usual frame rate that fits). A known frame rate that does not fit the audio is reported.
+- Without audio and frame rate the warning is clearer; a date and time in the file name and the time of the last write of the file give a hint.
+- Picture search: a false picture start made of the end of an audio frame and the high bytes of the real NAL length is no longer taken; AAC frames are skipped in a second scan, they can look like NAL units.
+
 ## What's new in 2.4.0
 
 **Rewriting MP4/MOV files** (`avimaster [options] in.mp4 out.mp4`)
@@ -295,14 +303,21 @@ avimaster -wrgood.mp4 broken.mp4 fixed.mp4
 ```
 
 - The H.264/HEVC pictures are found in the media data by their length prefixed NAL units; a picture ends where the next
-  one begins (AUD, parameter sets, SEI, first slice). Data between the pictures (audio) is skipped and reported; behind it
-  the search continues at the next plausible picture.
+  one begins (AUD, parameter sets, SEI, first slice). Data between the pictures (audio) is skipped; behind it the search
+  continues at the next plausible picture.
 - The sample description comes from the parameter sets in the stream (`avcC`/`hvcC` are built from SPS/PPS/VPS) or, if
   the stream has none (most phones), from a reference file of the same device and settings: `-wr<file>`.
-- Frame rate: `-fv##.###`, the reference file, the SPS timing info, otherwise 25 fps (with a warning).
+- Frame rate: `-fv##.###`, the reference file, the SPS timing info, otherwise estimated from the interleaving of audio
+  and video (audio frames per picture; AAC without a reference: the pair of sampling rate and usual frame rate that
+  fits). Without audio 25 fps are assumed with a warning; a date and time in the file name and the time of the last
+  write of the file give a hint. A known frame rate that does not fit the audio is reported.
 - Key frames from the bitstream (IDR/IRAP), composition offsets from the picture order count (B-frames), with an edit
   list for the decoding delay; an incomplete picture at the end is dropped.
-- Audio is not recovered yet: the result has only the video track.
+- Audio between the pictures becomes a second track: AAC LC is found without a reference (raw AAC frames have no
+  header, their length comes from a complete parse of the raw_data_block; sampling rate and channels are estimated from
+  the scalefactor band tables that parse the data and the interleaving with the video), with a reference file its sample
+  description (AAC, or PCM and other audio with a constant sample size) and encoder delay (edit list) are used. Data
+  between the pictures that is no audio is reported.
 
 ## Building
 
@@ -380,7 +395,7 @@ powershell -ExecutionPolicy Bypass -File tests\compare-ffprobe.ps1 -Exe Release6
 | `RIFFParser.*`, `RIFFSpecParser.*` | generic RIFF and the RIFF-based formats (WAV, W64, MIDI, AIFF, CAF, ...) |
 | `CodecCommon.*`, `CodecNames.*` | bit/byte readers, CRCs, start codes, codec and FourCC name tables, result model |
 | `CodecVideo.*`, `CodecH26x.*`, `CodecAV1.*`, `CodecVPx.*`, `CodecMpegVideo.*`, `CodecVC1.*`, `CodecProVideo.*` | video codec decoders and stream analysis |
-| `CodecAudio.*`, `CodecAAC.cpp`, `CodecMPA.cpp`, `CodecAC3.cpp`, `CodecDTS.cpp`, `CodecXiph.cpp` | audio codec decoders and stream analysis |
+| `CodecAudio.*`, `CodecAAC.cpp`, `CodecAacRaw.cpp`, `CodecMPA.cpp`, `CodecAC3.cpp`, `CodecDTS.cpp`, `CodecXiph.cpp` | audio codec decoders and stream analysis |
 
 Source files are UTF-8 (without BOM) with CRLF line endings.
 

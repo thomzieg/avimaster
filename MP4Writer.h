@@ -19,9 +19,10 @@
 // strictly sequentially through CFileWriter (FileWriter.h).
 //
 // Repair (MP4Repair.cpp): a file without a (complete) moov, e.g. an interrupted recording, is rebuilt from mdat: the
-// H.264/HEVC access units are found by their length prefixed NAL units, data between them (audio) is skipped. The sample
-// entry comes from the in-band parameter sets or from a reference file of the same device (-wr), the frame rate from -fv,
-// the reference, the SPS VUI or 25 fps; the composition offsets from the picture order count.
+// H.264/HEVC access units are found by their length prefixed NAL units. The sample entry comes from the in-band
+// parameter sets or from a reference file of the same device (-wr), the frame rate from -fv, the reference, the SPS VUI, the
+// interleaving with the audio or 25 fps; the composition offsets from the picture order count. The data between the pictures becomes the sound track:
+// AAC LC frames (found by a complete parse, also without a reference) or samples of the constant size of the reference.
 //
 // Not supported (error): fragmented files (moof), external data references.
 // =========================================================================================================================
@@ -106,6 +107,11 @@ private:
 	bool ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std::vector<Sample>& v );
 	void PictureOrder( int hti, RepairInfo& r, std::vector<Sample>& v );
 	void BuildSkeleton( const RepairInfo& r );
+	bool AudioConfig( int hti, RepairInfo& r, double dVideo );                      // audio format of the reference or detected AAC
+	bool AudioSamples( int hti, RepairInfo& r, std::vector<Sample>& va );          // samples of the sound track from the gaps
+	double FrameRateFromAudio( int hti, RepairInfo& r, const std::vector<Sample>& v, const std::vector<Sample>& va, double dKnown ); // frame rate from the interleaving
+	void AudioReport( int hti, RepairInfo& r, const std::vector<Sample>& va, double dVideo ); // AAC sample entry, report
+	bool ReadGap( const std::pair<QWORD, QWORD>& g, std::vector<BYTE>& b );
 	const BYTE* Peek( QWORD nPos, DWORD n );   // buffered read, nullptr behind the end of the file
 
 	std::vector<InBox> m_vTop;                     // top level boxes of the input

@@ -12,6 +12,7 @@
 //                       ALAC magic cookie
 //   CodecAAC.cpp        AAC: AudioSpecificConfig (explicit and backward compatible SBR/PS, GASpecificConfig, ELD, USAC
 //                       hints), ADTS, LOAS/LATM StreamMuxConfig
+//   CodecAacRaw.cpp     AAC raw_data_block: frame length from a complete parse (repair of MP4 files without moov)
 //   CodecMPA.cpp        MPEG-1/2/2.5 audio Layer I/II/III frame header, frame CRC
 //   CodecAC3.cpp        AC-3, E-AC-3 (frame header, dac3, dec3 incl. JOC/Atmos), Dolby TrueHD / MLP (major sync, dmlp)
 //   CodecDTS.cpp        DTS core header, sync word variants (14/16 bit, LE/BE), DTS-HD extension substream, ddts
@@ -223,6 +224,20 @@ bool DecodeAudioSpecificConfig( std::span<const BYTE> asc, CCodecOutput& out, Au
 // AudioSpecificConfig from a CBitReader (LATM StreamMuxConfig); pOut may be nullptr; nBits: bits available for the ASC
 bool ParseAudioSpecificConfig( CBitReader& br, AacConfig& c, CCodecOutput* pOut, size_t nBits );
 std::vector<BYTE> MakeAudioSpecificConfig( unsigned nAot, DWORD nSampleRate, unsigned nChannelConfig );
+
+// raw AAC frame without a header (MP4/MOV sample, CodecAacRaw.cpp): its length from a complete parse of the raw_data_block
+// (AAC LC, also the core of HE-AAC), 0 if the data is no valid frame. pElements: the channel elements found
+struct AacRawParams {
+	unsigned nSfIndex = 3;                  // sampling_frequency_index of the core: the scalefactor band tables
+	std::vector<BYTE> vElements;            // expected channel elements in order (0 SCE, 1 CPE, 3 LFE), empty: any
+};
+constexpr size_t AAC_RAW_MAX_FRAME = 6144; // 6144 bits per channel, 8 channels
+size_t AacRawFrameSize( const BYTE* p, size_t n, const AacRawParams& c, std::vector<BYTE>* pElements = nullptr );
+bool AacRawTablesOk();                      // the Huffman tables are complete prefix codes
+unsigned AacSfIndexForRate( DWORD nRate );  // sampling_frequency_index for any rate (ISO/IEC 14496-3 Table 4.82)
+unsigned AacSwbGroup( unsigned nSfIndex );   // the lowest sampling_frequency_index with the same scalefactor band tables
+std::vector<BYTE> AacElementsForConfig( unsigned nChannelConfig ); // channel elements of channelConfiguration 1..7
+unsigned AacConfigForElements( const std::vector<BYTE>& v );     // 0: none
 
 struct AdtsHeader {
 	BYTE nID = 0, nProfile = 0, nSFI = 0, nChannels = 0, nBlocks = 0;

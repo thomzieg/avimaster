@@ -208,6 +208,7 @@
     <ClCompile Include="Bitstream.cpp" />
     <ClCompile Include="CodecCommon.cpp" />
     <ClCompile Include="CodecAAC.cpp" />
+    <ClCompile Include="CodecAacRaw.cpp" />
     <ClCompile Include="CodecAC3.cpp" />
     <ClCompile Include="CodecAudio.cpp" />
     <ClCompile Include="CodecDTS.cpp" />
