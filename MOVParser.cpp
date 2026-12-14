@@ -1,6 +1,7 @@
 #include "MOVParser.h"
 //#include "AVIParser.h"
 #include "RIFFParser.h"
+#include "MP4Writer.h"
 
 #if (defined(_WIN32) || defined(_WIN64)) && defined(_DEBUG)
 #ifdef _CONSOLE
@@ -29,6 +30,10 @@ bool CMOVParser::ReadFile(int hti)
 	if ( !bOk )
 		m_bTruncated = true;
 	FinishFile( hti );
+	if ( !Settings.sWriteFile.empty() ) { // rewrite with a newly built container
+		CMP4Writer w( io );
+		w.WriteMP4File( hti, Settings.sWriteFile );
+	}
 	if ( bOk )
 		m_sSummary = !ImageFileKind().empty() ? "This is " + ImageFileKind() + "."
 			: (m_bMP4 ? std::string( "This is a Apple Quicktime MPEG-4 file." ) : std::string( "This is a Apple Quicktime file." )); // TODO

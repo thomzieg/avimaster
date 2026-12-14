@@ -33,6 +33,23 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.4.0
+
+**Rewriting MP4/MOV files** (`avimaster [options] in.mp4 out.mp4`)
+- The samples are copied unchanged, the `moov` box is rebuilt from the sample tables: `stts`, `ctts` (with `cslg`), `stss`, `stsc`, `stsz`, `stco`/`co64`; `ftyp`, `moov` first (`-wm`: at the end) and one `mdat` (64 bit above 4 GiB) with the chunks of all tracks interleaved by decoding time (`-wi##`: chunk duration in 1/10 s).
+- Sync samples from the bitstream (H.264/HEVC/VVC, AV1/VP9, MPEG-2/4, ...), changed flags are reported; durations in `mvhd`/`tkhd`/`mdhd`; edit lists are only shortened where they reach beyond the media.
+- Samples behind the end of a cut file are dropped together with their `sdtp`/`sbgp`/`stps` entries, so interrupted recordings with `moov` in front become playable again.
+- Sample descriptions, `udta`, `meta`, `tref`, sample groups and unknown boxes are copied as they are. Not supported yet: fragmented files, external data references.
+
+**Repairing MP4/MOV files without `moov`** (like untrunc)
+- If the file has no complete `moov`, the H.264/HEVC pictures are searched in the media data by their NAL units; data between them (audio) is skipped and reported, the search continues at the next plausible picture.
+- `avcC`/`hvcC` are built from the parameter sets in the stream, or taken from a reference file of the same device and settings: `-wr<file>`.
+- Frame rate from `-fv`, the reference file or the SPS timing info; key frames and B-frame order (`ctts` and edit list) from the bitstream.
+- Audio is not recovered yet: the result has only the video track.
+
+**Other**
+- Writing is possible for AVI and MP4/MOV files; new options `-wm`, `-wi##`, `-wr<file>`.
+
 ## What's new in 2.3.1
 
 - The old overlapped write I/O (`iow`) is removed, the AVI writer only uses the new sequential `CFileWriter`. The options `-wl` (old I/O) and `-wu` (always unbuffered) are gone; `-wc` (through the file cache) stays for network drives or when the output is read again at once.
@@ -189,6 +206,7 @@ Some other file types (ZIP, EXE, JPEG, PDF, ...) are only recognised and named, 
 avimaster [options] <file>
 avimaster [options] <path\pattern>
 avimaster [options] <in.avi> <out.avi>
+avimaster [options] <in.mp4> <out.mp4>
 ```
 
 A pattern with `*` / `?` processes all matching files in that directory **and all its subdirectories**
@@ -210,6 +228,9 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 | `-ws####` | Rewriting: maximum RIFF segment size in MiB (`1024`) |
 | `-wa` | Rewriting: `JUNK` so that the first `movi` chunk starts at a multiple of 2048 |
 | `-wc` | Rewriting: write through the file cache (default: unbuffered from 64 MiB on), for network drives or when the output is read again at once |
+| `-wm` | Rewriting MP4/MOV: `moov` at the end of the file (default: first, 'faststart') |
+| `-wi##` | Rewriting MP4/MOV: chunk duration in 1/10 s (`5`) |
+| `-wr<file>` | Repairing MP4/MOV without `moov`: reference file of the same device and settings (sample description, frame rate) |
 
 Output goes to stdout. When stdout is a console, AVIMaster waits for ENTER at the end; for long dumps
 redirect the output to a file (it is written as UTF-8):
@@ -240,6 +261,45 @@ unbuffered for large files, preallocated). Rewriting needs the complete parse (n
 ```
 avimaster -o broken.avi fixed.avi
 ```
+
+### Rewriting MP4/MOV files
+
+The same for ISO base media and QuickTime files: the samples are copied unchanged, the `moov` box is rebuilt from the
+sample tables of the input.
+
+- `stts`, `ctts` (version 1 for negative offsets) with `cslg`, `stss`, `stsc`, `stsz`, `stco` or `co64` for a new
+  layout: `ftyp`, `moov` first (`-wm`: at the end), one `mdat` (64 bit above 4 GiB) with the chunks of all tracks
+  interleaved by decoding time.
+- Sync samples from the bitstream (H.264/HEVC/VVC IRAP, AV1/VP9 key frames, MPEG-2/4 I pictures, ...); where the
+  bitstream says nothing the old `stss` flag is kept. Changed flags are reported.
+- Durations in `mvhd`, `tkhd` and `mdhd`; an edit list is shortened where it reaches beyond the media, shorter edits
+  (encoder delay and padding of audio) are kept. Edit lists are not created.
+- Samples behind the end of a cut file are dropped (recordings with `moov` in front that were interrupted), the per
+  sample tables (`sdtp`, `sbgp`, `stps`) are cut with them.
+- Everything else is copied as it is: sample descriptions, `hdlr`, `udta`, `meta`, `tref`, sample groups, unknown boxes.
+  `free`/`skip`/`wide` are dropped.
+
+Not supported yet: fragmented files (`moof`), external data references, encrypted samples with `saio` offsets.
+
+### Repairing MP4/MOV files without `moov`
+
+An interrupted recording (camera, phone, screen recorder) often has no `moov` box: it would have been written at the
+end. If the file has no complete `moov`, the rewrite becomes a repair, like untrunc:
+
+```
+avimaster broken.mp4 fixed.mp4
+avimaster -wrgood.mp4 broken.mp4 fixed.mp4
+```
+
+- The H.264/HEVC pictures are found in the media data by their length prefixed NAL units; a picture ends where the next
+  one begins (AUD, parameter sets, SEI, first slice). Data between the pictures (audio) is skipped and reported; behind it
+  the search continues at the next plausible picture.
+- The sample description comes from the parameter sets in the stream (`avcC`/`hvcC` are built from SPS/PPS/VPS) or, if
+  the stream has none (most phones), from a reference file of the same device and settings: `-wr<file>`.
+- Frame rate: `-fv##.###`, the reference file, the SPS timing info, otherwise 25 fps (with a warning).
+- Key frames from the bitstream (IDR/IRAP), composition offsets from the picture order count (B-frames), with an edit
+  list for the decoding delay; an incomplete picture at the end is dropped.
+- Audio is not recovered yet: the result has only the video track.
 
 ## Building
 
@@ -306,7 +366,9 @@ powershell -ExecutionPolicy Bypass -File tests\compare-ffprobe.ps1 -Exe Release6
 | `Parser.*` | base class with the table-driven field dumper (`DDEF`/`DDEFV` descriptions) |
 | `IOBase.*`, `IOService.*` | file reading, tree/console output, settings |
 | `AVIParser.*`, `AVIWriter.*` | AVI / OpenDML parser, rewriting of AVI files with new headers and indexes |
-| `FileWriter.*` | sequential file writer with a background thread (used by the AVI writer) |
+| `MP4Writer.*` | rewriting of MP4/MOV files with a rebuilt `moov` |
+| `MP4Repair.cpp` | repair of MP4/MOV files without `moov` (H.264/HEVC from the media data) |
+| `FileWriter.*` | sequential file writer with a background thread (used by the AVI and MP4 writers) |
 | `MOVParser.*`, `MOVParserBoxes.cpp` | QuickTime/MP4/HEIF atom tree and ISO BMFF box decoders |
 | `MPGParser.*`, `Bitstream.*`, `ID3Parser.*` | MPEG program/transport streams, bit reader, ID3 tags |
 | `MKVParser.*`, `ASFParser.*`, `RMFParser.*` | Matroska, ASF, RealMedia |

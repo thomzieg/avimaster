@@ -56,10 +56,14 @@ void Usage( std::ostream& o, bool bAll )
 	o << " -mt     Force parsing as MPEG2 file (Program or Transport Stream)\n";
 #endif
 	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
-	o << " out.avi Rewrite the AVI file with new headers and indexes (idx1 and OpenDML), -o overwrites out.avi\n";
+	o << " out     Rewrite an AVI or MP4/MOV file with a newly built container (headers, indexes, sample tables),\n";
+	o << "         -o overwrites out\n";
 	if ( bAll ) {
 	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
 	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
+	o << " -wm     Writing MP4/MOV: 'moov' at the end (default: first), -wi## chunk duration in 1/10 s (5)\n";
+	o << " -wrref  Repairing MP4/MOV without 'moov': reference file of the same device and settings (sample\n";
+	o << "         description, frame rate); -fv## sets the frame rate\n";
 	o << " -wc     Writing: through the file cache (default: unbuffered from 64 MiB on), for network drives\n";
 	o << "         or when the output is read again at once\n";
 	}
@@ -76,7 +80,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.3.1";
+std::string sProgramTitle = "AVIMaster 2.4.0";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.
@@ -427,12 +431,25 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 					break;
 				}
 				break;
-			case 'w': // -wc -wo -wx -wa -ws#### writing options
+			case 'w': // -wc -wo -wx -wa -ws#### -wm -wi## -wr<ref> writing options
 				switch ( tolower( static_cast<unsigned char>( argv[i][2] ) ) ) {
 				case 'c': Settings.bWriteCached = true; break;
 				case 'o': Settings.bWriteOdml = false; break;
 				case 'x': Settings.bWriteIdx1 = false; break;
 				case 'a': Settings.bWriteAlign = true; break;
+				case 'm': Settings.bWriteMoovEnd = true; break;
+				case 'r':
+					if ( !argv[i][3] )
+						m_eCLError = CLError::CL_USAGE;
+					else
+						Settings.sWriteRef = argv[i] + 3;
+					break;
+				case 'i':
+					if ( !isdigit( static_cast<unsigned char>( argv[i][3] ) ) || atoi( argv[i] + 3 ) < 1 || atoi( argv[i] + 3 ) > 600 )
+						m_eCLError = CLError::CL_USAGE;
+					else
+						Settings.nWriteInterleave = (DWORD)atoi( argv[i] + 3 );
+					break;
 				case 's':
 					if ( !isdigit( static_cast<unsigned char>( argv[i][3] ) ) || atoi( argv[i] + 3 ) < 1 || atoi( argv[i] + 3 ) > 2047 )
 						m_eCLError = CLError::CL_USAGE;
@@ -576,8 +593,8 @@ static QWORD DoWork( Settings Settings, const std::string& sIFilename, QWORD& nC
 	if ( !bOk )
 		return 0;
 
-	if ( !Settings.sWriteFile.empty() && !CAVIParser::Probe( buffer ) )
-		std::cout << "*** Error: Writing is only possible for AVI files, '" << Settings.sWriteFile << "' not written!\n";
+	if ( !Settings.sWriteFile.empty() && !CAVIParser::Probe( buffer ) && !CMOVParser::Probe( buffer ) )
+		std::cout << "*** Error: Writing is only possible for AVI and MP4/MOV files, '" << Settings.sWriteFile << "' not written!\n";
 	if ( CAVIParser::Probe( buffer ) ) {
 		CIOService io(Settings);
 		CAVIParser p( io );

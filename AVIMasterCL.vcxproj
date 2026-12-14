@@ -203,6 +203,8 @@
     <ClCompile Include="AVIParser.cpp" />
     <ClCompile Include="AVIWriter.cpp" />
     <ClCompile Include="FileWriter.cpp" />
+    <ClCompile Include="MP4Writer.cpp" />
+    <ClCompile Include="MP4Repair.cpp" />
     <ClCompile Include="Bitstream.cpp" />
     <ClCompile Include="CodecCommon.cpp" />
     <ClCompile Include="CodecAAC.cpp" />
@@ -243,6 +245,7 @@
     <ClInclude Include="AVIParser.h" />
     <ClInclude Include="AVIWriter.h" />
     <ClInclude Include="FileWriter.h" />
+    <ClInclude Include="MP4Writer.h" />
     <ClInclude Include="Bitstream.h" />
     <ClInclude Include="CodecCommon.h" />
     <ClInclude Include="CodecAudio.h" />

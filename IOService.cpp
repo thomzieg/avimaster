@@ -328,5 +328,7 @@ Settings::Settings()
 	bWriteIdx1 = true;
 	bWriteAlign = false;
 	nWriteRiffMB = 1024;
+	bWriteMoovEnd = false;
+	nWriteInterleave = 5;
 }
 

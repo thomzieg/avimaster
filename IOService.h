@@ -26,12 +26,15 @@ public:
 	double fSetVideoFPS;
 	std::set<WORD> vStripStreams;
 	std::string sWriteFile;   // output file (second file argument), CAVIWriter
+	std::string sWriteRef;    // -wr<file> MP4 repair: reference file of the same device
 	bool bOverwrite;          // -o
 	bool bWriteCached;        // -wc through the file cache (default: unbuffered from 64 MiB on; network drives, output read again at once)
 	bool bWriteOdml;          // -wo off: no OpenDML index (only possible up to one RIFF segment)
 	bool bWriteIdx1;          // -wx off: no 'idx1'
 	bool bWriteAlign;         // -wa JUNK so that the first 'movi' chunk starts at a multiple of 2048
 	DWORD nWriteRiffMB;       // -ws#### maximum size of a RIFF segment in MiB
+	bool bWriteMoovEnd;       // -wm MP4/MOV: 'moov' at the end
+	DWORD nWriteInterleave;   // -wi## MP4/MOV: chunk duration in 1/10 s
 
 //private:
 	DWORD nDumpJunkCount;
