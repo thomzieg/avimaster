@@ -87,72 +87,6 @@ DWORD r;
 	return Error( false ); 
 }
 
-bool iow::Write( /*[Pre(Access=Read, ValidBytesParam="n")]*/ const void *p, DWORD n, bool bAsync, bool bCount ) 
-{ 
-DWORD w;
-#ifdef IO_ASYNC_WRITE
-	if ( last_buffer ) {
-#if 0 // def _DEBUG
-		if ( !/*win::*/HasOverlappedIoCompleted( Overlapped ) )
-			std::cerr << "P2\n";
-		else
-			std::cerr << "F2\n";
-#endif
-		WaitForCompletion();
-	}
-//	ASSERT( m_nTotalBytes == GetPos() ); stimmt nicht
-	ASSERT( !m_bCheckSize || GetFileSize() == GetTotalBytes() );
-	ASSERT( pos <= GetTotalBytes() );
-	memset( Overlapped, '\0', sizeof( win::OVERLAPPED ) );
- 	Overlapped->Offset = (DWORD)(pos & 0x00000000ffffffffi64);
-	Overlapped->OffsetHigh = (DWORD)(pos >> 32);
-	if ( bAsync ) 
-		last_buffer = (BYTE*)p;
-	else {
-		last_buffer = new BYTE[n];
-		memcpy( last_buffer, p, n );
-		bAsync = true;
-	}
-	last_len = n;
-
-	if ( win::WriteFile( m_fh, last_buffer, n, reinterpret_cast<win::LPDWORD>( &w ), Overlapped ) == 0 ) {
-		if ( win::GetLastError() != ERROR_IO_PENDING )
-			return Error( false );
-//		std::cerr << "P1\n";
-	} else {
-//		std::cerr << "F1\n";
-	}
-	if ( !bAsync ) {
-//		std::cerr << "W1\n";
-		WaitForCompletion();
-	}
-
-	pos += n;
-	if ( bCount ) 
-		m_nTotalBytes += n;
-	return true;
-#else
-	if ( win::WriteFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &w ), nullptr ) != 0 ) {
-		if ( bCount ) {
-			m_nTotalBytes += w;
-//			ASSERT( GetFileSize() == GetTotalBytes() );
-		}
-		return (n == w);
-	}
-	return Error( false ); 
-#endif
-}
-
-bool iow::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& n ) const
-{
-DWORD r;
-	if ( win::ReadFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &r ), nullptr ) != 0 && n == r ) {
-		return true;
-	}
-	n = r;
-	return Error( false ); 
-}
-
 bool ior::Open( const std::string& sFilename ) 
 { 
 	ASSERT( !m_bOpen );	
@@ -196,62 +130,6 @@ bool ior::Open( const std::string& sFilename )
 	return Error( false ); 
 }
 
-bool iow::OpenExisting( const std::string& sFilename ) 
-{ 
-	ASSERT( !m_bOpen );
-	m_bCheckSize = false;
-#ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE | GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-	win::ULONG_PTR k = 0x1234;
-	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
-#else
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
-#endif
-	if ( m_fh != INVALID_HANDLE_VALUE ) {
-		m_nTotalBytes = 0; 
-		m_sFileName = sFilename;
-		m_bOpen = true;
-		return true; 
-	}
-	return Error( false ); 
-}
-bool iow::OpenCreate( const std::string& sFilename ) 
-{ 
-	ASSERT( !m_bOpen );
-	m_bCheckSize = true;
-#ifdef IO_ASYNC_WRITE
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
-	win::ULONG_PTR k = 0x1234;
-	m_io = win::CreateIoCompletionPort( m_fh, nullptr, k, 1 );
-#else
-	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr );
-#endif
-	if ( m_fh != INVALID_HANDLE_VALUE ) {
-		m_nTotalBytes = 0; 
-		nPreAllocateSize = 0;
-		m_sFileName = sFilename;
-		m_bOpen = true;
-		return true; 
-	}
-	return Error( false ); 
-}
-
-bool iow::ExtendNull( QWORD nSize ) {
-	if ( !Seek( (long long)nSize ) )
-		return false;
-	if ( GetPos() > nPreAllocateSize )
-		return Error( win::SetEndOfFile( m_fh ) != 0 );
-	else
-		return true;
-}
-bool iow::Preallocate( QWORD nSize) {
-	if ( !Seek( (long long)nSize, false ) )
-		return false;
-	nPreAllocateSize = nSize;
-	if ( !Error( win::SetEndOfFile( m_fh ) != 0 ) )
-		return false;
-	return SeekBegin();
-}
 #else // Linux
 bool io::Seek( __int64 n, bool bCount ) 
 { 
@@ -279,15 +157,6 @@ bool    ior::Read( void *p, DWORD& n, bool bCount )
 	n = r;
 	return Error( false ); 
 }
-bool iow::Write( const void *p, DWORD n, bool bAsync, bool bCount )
-{ 
-	if ( (DWORD)fwrite( p, 1, n, m_fh ) == n ) {
-		if ( bCount )
-			m_nTotalBytes += n;
-		return true;
-	}
-	return Error( false ); 
-}
 bool ior::Open( const std::string& sFilename ) 
 { 
 	m_fh = fopen64( sFilename.c_str(), "rb" ); 
@@ -298,36 +167,6 @@ bool ior::Open( const std::string& sFilename )
 		return true; 
 	}
 	return Error( false ); 
-}
-bool iow::OpenCreate( const std::string& sFilename ) 
-{ 
-	m_fh = fopen64( sFilename.c_str(), "wb" ); 
-	if ( m_fh ) {
-		m_nTotalBytes = 0; 
-		m_sFileName = sFilename;
-		m_bOpen = true;
-		return true; 
-	}
-	return Error( false ); 
-}
-bool iow::ExtendNull( QWORD nSize ) {
-	BYTE *p = new BYTE[nSize];
-	memset( p, 0, nSize );
-	if ( !Write( p, nSize, false ) ) {
-		delete[] p;
-		return false;
-	}
-	delete[] p;
-	return true;
-}
-bool iow::Preallocate(QWORD nSize) {
-/*	if (!Seek((__int64)nSize, false))
-		return false;
-	nPreAllocateSize = nSize;
-	if (!Error(win::SetEndOfFile(m_fh) != 0))
-		return false;
-	return SeekBegin();*/
-	return true;
 }
 #endif
 

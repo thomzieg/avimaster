@@ -16,59 +16,14 @@
 // see AVIWriter.h
 
 // -------------------------------------------------------------------------------------------------------------------------
-// output: the buffered writer (FileWriter.h) or the old overlapped I/O of iow
+// n bytes of the source file, read directly into the write buffer
 
-class CAVIWriter::CSink
+bool CAVIWriter::CopySource( CFileWriter& fw, QWORD nSrcPos, DWORD n ) const
 {
-public:
-	virtual ~CSink() = default;
-	virtual bool Create( const std::string& sFilename, bool bOverwrite ) = 0;
-	virtual bool Write( const void* p, DWORD n ) = 0;
-	virtual bool Copy( QWORD nSrcPos, DWORD n ) = 0; // n bytes of the source file
-	virtual bool Close() = 0;
-	virtual void Abort() = 0;
-	virtual QWORD Pos() const = 0;
-	virtual std::string ErrorText() const = 0;
-	virtual double WaitSeconds() const { return 0.0; }
-};
-
-class CAVIWriter::CBufferedSink final : public CSink
-{
-public:
-	CBufferedSink( const CAVIWriter& w, const CFileWriter::Options& opt ) : m_w( w ), m_fw( opt ) {}
-	bool Create( const std::string& sFilename, bool bOverwrite ) override { return m_fw.Create( sFilename, bOverwrite ); }
-	bool Write( const void* p, DWORD n ) override { return m_fw.Write( p, n ); }
-	bool Copy( QWORD nSrcPos, DWORD n ) override
-	{
-		if ( !m_w.SetReadPos( nSrcPos ) )
-			return false;
-		return m_fw.Fill( n, [this]( BYTE* p, size_t k ) { return m_w.ReadN( p, (DWORD)k ); } ); // read directly into the write buffer
-	}
-	bool Close() override { return m_fw.Close(); }
-	void Abort() override { m_fw.Abort(); }
-	QWORD Pos() const override { return m_fw.Pos(); }
-	std::string ErrorText() const override { return m_fw.ErrorText(); }
-	double WaitSeconds() const override { return m_fw.WaitSeconds(); }
-private:
-	const CAVIWriter& m_w;
-	CFileWriter m_fw;
-};
-
-class CAVIWriter::CLegacySink final : public CSink
-{
-public:
-	explicit CLegacySink( const CAVIWriter& w ) : m_w( w ) {}
-	bool Create( const std::string& sFilename, bool ) override { m_sFilename = sFilename; return m_w.WriteOpenCreate( sFilename ); }
-	bool Write( const void* p, DWORD n ) override { return m_w.WriteBytes( p, n ); }
-	bool Copy( QWORD nSrcPos, DWORD n ) override { return m_w.WriteSeekRead( nSrcPos, n ); }
-	bool Close() override { return m_w.WriteClose(); }
-	void Abort() override { m_w.WriteClose(); std::error_code ec; std::filesystem::remove( std::filesystem::path( Utf8ToWide( m_sFilename ) ), ec ); }
-	QWORD Pos() const override { return m_w.GetWritePos(); }
-	std::string ErrorText() const override { return "write error (old overlapped I/O)"; }
-private:
-	const CAVIWriter& m_w;
-	std::string m_sFilename;
-};
+	if ( !SetReadPos( nSrcPos ) )
+		return false;
+	return fw.Fill( n, [this]( BYTE* p, size_t k ) { return ReadN( p, (DWORD)k ); } );
+}
 
 // -------------------------------------------------------------------------------------------------------------------------
 // helpers
@@ -678,14 +633,14 @@ std::vector<BYTE> CAVIWriter::BuildIdx1( const Segment& seg ) const
 	return v;
 }
 
-bool CAVIWriter::WriteData( int hti, CSink& sink )
+bool CAVIWriter::WriteData( int hti, CFileWriter& fw )
 {
 	const std::vector<BYTE> vHeader = BuildHeader( m_nSuperEntries );
 	if ( vHeader.size() != m_nHeaderSize ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "Header size differs from the plan!" );
 		return false;
 	}
-	if ( !sink.Write( vHeader.data(), (DWORD)vHeader.size() ) )
+	if ( !fw.Write( vHeader.data(), (DWORD)vHeader.size() ) )
 		return false;
 	const WORD nStreams = m_pAVIDesc->GetStreamCount();
 	static const BYTE nPad = 0;
@@ -701,37 +656,37 @@ bool CAVIWriter::WriteData( int hti, CSink& sink )
 		}
 		const DWORD l[3] = { FCC('LIST'), (DWORD)(nMoviEnd - seg.nMoviPos - 8), FCC('movi') };
 		memcpy( h + n, l, 12 );
-		if ( sink.Pos() != seg.nRiffPos + (nSeg > 0 ? 0 : seg.nMoviPos) || !sink.Write( h, n + 12 ) )
+		if ( fw.Pos() != seg.nRiffPos + (nSeg > 0 ? 0 : seg.nMoviPos) || !fw.Write( h, n + 12 ) )
 			return false;
 		for ( size_t k = seg.nFirst; k < seg.nFirst + seg.nCount; ++k ) {
 			const Item& it = m_vItems[k];
 			const DWORD c[2] = { it.pfe->m_fcc, it.pfe->m_nSize };
-			if ( sink.Pos() != it.nPos ) {
+			if ( fw.Pos() != it.nPos ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_FATAL, "Write position differs from the plan at chunk " + ToString( (QWORD)k ) + "!" );
 				return false;
 			}
-			if ( !sink.Write( c, 8 ) )
+			if ( !fw.Write( c, 8 ) )
 				return false;
-			if ( it.pfe->m_pData ? !sink.Write( it.pfe->m_pData, it.pfe->m_nSize ) : (it.pfe->m_nSize && !sink.Copy( it.pfe->m_nFilePos, it.pfe->m_nSize )) )
+			if ( it.pfe->m_pData ? !fw.Write( it.pfe->m_pData, it.pfe->m_nSize ) : (it.pfe->m_nSize && !CopySource( fw, it.pfe->m_nFilePos, it.pfe->m_nSize )) )
 				return false;
-			if ( (it.pfe->m_nSize & 1) && !sink.Write( &nPad, 1 ) )
+			if ( (it.pfe->m_nSize & 1) && !fw.Write( &nPad, 1 ) )
 				return false;
 			if ( (k & 255) == 0 )
-				OSStatsSet( sink.Pos() );
+				OSStatsSet( fw.Pos() );
 		}
 		if ( Settings.bWriteOdml )
 			for ( WORD s = 0; s < nStreams; ++s )
 				if ( seg.vIndex[s].nEntries ) {
 					const std::vector<BYTE> v = BuildStdIndex( seg, s );
-					if ( sink.Pos() != seg.vIndex[s].nPos || !sink.Write( v.data(), (DWORD)v.size() ) )
+					if ( fw.Pos() != seg.vIndex[s].nPos || !fw.Write( v.data(), (DWORD)v.size() ) )
 						return false;
 				}
 		if ( seg.nIdx1Pos ) {
 			const std::vector<BYTE> v = BuildIdx1( seg );
-			if ( sink.Pos() != seg.nIdx1Pos || !sink.Write( v.data(), (DWORD)v.size() ) )
+			if ( fw.Pos() != seg.nIdx1Pos || !fw.Write( v.data(), (DWORD)v.size() ) )
 				return false;
 		}
-		if ( sink.Pos() != seg.nEnd )
+		if ( fw.Pos() != seg.nEnd )
 			return false;
 	}
 	return true;
@@ -788,39 +743,32 @@ bool CAVIWriter::WriteAVIFile( int hti, const std::string& sOFilename )
 	OSNodeCreateValue( htiW, "Layout: header " + ToString( m_nHeaderSize ) + ", " + ToString( (QWORD)m_vItems.size() ) + " chunks, " + ToString( (QWORD)m_vSeg.size() ) + " RIFF segment(s)"
 		+ (Settings.bWriteOdml ? ", OpenDML index" : "") + (Settings.bWriteIdx1 ? ", 'idx1'" : "") + ", " + ToString( nSize ) + " bytes" );
 
-	std::unique_ptr<CSink> pSink;
-	bool bUnbuffered = false;
-	if ( Settings.bWriteLegacyIO )
-		pSink = std::make_unique<CLegacySink>( *this );
-	else {
-		CFileWriter::Options opt;
-		opt.bUnbuffered = !Settings.bWriteCached && (Settings.bWriteUnbuffered || nSize >= 64ull * 1024 * 1024); // measured: about 40 % faster than cached for large files, no cache pollution
-		opt.nPreallocate = nSize;
-		bUnbuffered = opt.bUnbuffered;
-		pSink = std::make_unique<CBufferedSink>( *this, opt );
-	}
+	CFileWriter::Options opt;
+	opt.bUnbuffered = !Settings.bWriteCached && nSize >= 64ull * 1024 * 1024; // measured: about 40 % faster than cached for large files, no cache pollution
+	opt.nPreallocate = nSize;
+	CFileWriter fw( opt );
 	OSStatsSet( CIOService::EPARSERSTATE::PS_WRITING );
 	OSStatsInit( nSize );
 	const auto t0 = std::chrono::steady_clock::now();
-	if ( !pSink->Create( sOFilename, Settings.bOverwrite ) ) {
-		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Can't create the output file: " + pSink->ErrorText() );
+	if ( !fw.Create( sOFilename, Settings.bOverwrite ) ) {
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Can't create the output file: " + fw.ErrorText() );
 		return false;
 	}
-	bool bOk = WriteData( htiW, *pSink );
+	bool bOk = WriteData( htiW, fw );
 	if ( bOk )
-		bOk = pSink->Close();
+		bOk = fw.Close();
 	else
-		pSink->Abort();
+		fw.Abort();
 	const double dSec = std::chrono::duration<double>( std::chrono::steady_clock::now() - t0 ).count();
 	if ( !bOk ) {
-		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Writing failed, output deleted: " + pSink->ErrorText() );
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Writing failed, output deleted: " + fw.ErrorText() );
 		return false;
 	}
 	std::ostringstream s;
 	s.setf( std::ios::fixed );
 	s.precision( 2 );
 	s << "Written " << nSize << " bytes in " << dSec << " s (" << (dSec > 0 ? (double)nSize / dSec / (1024 * 1024) : 0.0) << " MiB/s"
-		<< (Settings.bWriteLegacyIO ? ", old overlapped I/O" : bUnbuffered ? ", unbuffered" : ", cached") << ", waited for the disk " << pSink->WaitSeconds() << " s)";
+		<< (opt.bUnbuffered ? ", unbuffered" : ", cached") << ", waited for the disk " << fw.WaitSeconds() << " s)";
 	OSNodeCreateValue( htiW, s.str() );
 	return true;
 }

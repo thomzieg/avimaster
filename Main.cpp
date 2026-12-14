@@ -60,8 +60,8 @@ void Usage( std::ostream& o, bool bAll )
 	if ( bAll ) {
 	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
 	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
-	o << " -wc     Writing: through the file cache (default: unbuffered from 64 MiB on), -wu always unbuffered\n";
-	o << " -wl     Writing: old overlapped I/O (comparison)\n";
+	o << " -wc     Writing: through the file cache (default: unbuffered from 64 MiB on), for network drives\n";
+	o << "         or when the output is read again at once\n";
 	}
 	o << " -h      Show extended help\n";
 	o << std::flush;
@@ -76,7 +76,7 @@ namespace fs = std::filesystem;
 static std::string PathToString(const fs::path& path);
 static fs::path PathFromString(const std::string& s);
 
-std::string sProgramTitle = "AVIMaster 2.3.0";
+std::string sProgramTitle = "AVIMaster 2.3.1";
 
 #if defined(_WIN32) || defined(_WIN64)
 // Program arguments arrive as UTF-16 and are converted to UTF-8 once, all strings inside are UTF-8.
@@ -427,10 +427,8 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 					break;
 				}
 				break;
-			case 'w': // -wl -wu -wo -wx -wa -ws#### writing options
+			case 'w': // -wc -wo -wx -wa -ws#### writing options
 				switch ( tolower( static_cast<unsigned char>( argv[i][2] ) ) ) {
-				case 'l': Settings.bWriteLegacyIO = true; break;
-				case 'u': Settings.bWriteUnbuffered = true; break;
 				case 'c': Settings.bWriteCached = true; break;
 				case 'o': Settings.bWriteOdml = false; break;
 				case 'x': Settings.bWriteIdx1 = false; break;

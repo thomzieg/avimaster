@@ -14,12 +14,12 @@
 //          bitstream says nothing; RIFF 'AVIX' segments of at most Settings.nWriteRiffMB
 //
 // The complete layout is planned before writing, so the file is written strictly sequentially without seeking back.
-// The output goes through CAVIWriter::CSink: the buffered writer with a worker thread (FileWriter.h) or, for
-// comparison, the old overlapped I/O of iow (-wl).
+// The output goes through CFileWriter (FileWriter.h): buffers written by a worker thread, unbuffered for large files.
 // =========================================================================================================================
 
 #include "IOService.h"
 #include "AVIParser.h"
+#include "FileWriter.h"
 #include <memory>
 #include <vector>
 
@@ -32,10 +32,6 @@ public:
 	bool WriteAVIFile( int hti, const std::string& sOFilename );
 
 private:
-	class CSink;
-	class CBufferedSink;
-	class CLegacySink;
-
 	struct Item {                          // one chunk to copy
 		const CAVIParser::AVIFrameEntry* pfe;
 		WORD nStream;
@@ -67,7 +63,8 @@ private:
 	std::vector<BYTE> BuildHeader( unsigned nSuperEntries ) const;
 	std::vector<BYTE> BuildStdIndex( const Segment& seg, WORD nStream ) const;
 	std::vector<BYTE> BuildIdx1( const Segment& seg ) const;
-	bool WriteData( int hti, CSink& sink );
+	bool WriteData( int hti, CFileWriter& fw );
+	bool CopySource( CFileWriter& fw, QWORD nSrcPos, DWORD n ) const; // n bytes of the input file
 	DWORD SegmentDuration( WORD nStream, const Segment& seg ) const;
 	bool IsKey( const CAVIParser::AVIFrameEntry& fe, const AVIStreamHeader& sh, StreamStat& st ) const;
 

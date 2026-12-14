@@ -15,7 +15,6 @@ namespace win {
 #define win
 #endif
 #include <io.h>
-#define IO_ASYNC_WRITE
 #else // Linux
 #include <stdio.h>
 #endif
@@ -79,43 +78,4 @@ public:
 	QWORD GetFileSize() const { if ( nFileSize == 0 ) nFileSize = io::GetFileSize(); return nFileSize; }
 };
 
-class iow : public io {
-#ifdef IO_ASYNC_WRITE
-protected:
-	win::HANDLE m_io;
-	win::OVERLAPPED* Overlapped;
-	BYTE* last_buffer;
-	DWORD last_len;
-	QWORD pos;
-	QWORD nPreAllocateSize;
-	bool m_bCheckSize;
-#endif
-public:
-#ifdef IO_ASYNC_WRITE
-	iow() : io() { pos = 0; last_buffer = nullptr; Overlapped = new win::OVERLAPPED; m_bCheckSize = true; }
-	~iow() { delete Overlapped; }
-	bool  SetPos( QWORD nPos ) { pos = nPos; return true; }
-	bool  SetPosStart() { pos = 0; return true; }
-	bool  SetPosEnd() { pos = m_nTotalBytes; return true; }
-	bool  Seek( long long nOff, bool bCount = true ) { pos += nOff; if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&pos), nullptr, FILE_BEGIN ) != 0 ) { if ( bCount ) m_nTotalBytes += nOff; return true; } return Error( false ); }
-	QWORD GetPos() const { return pos; }
-	bool  Close() { if ( last_buffer ) WaitForCompletion(); return io::Close(); } // MUST be called to eat the completion message
-	bool WaitForCompletion() { win::DWORD t; win::ULONG_PTR k; VERIFY( win::GetQueuedCompletionStatus( m_io, &t, &k, &Overlapped, INFINITE ) ); ASSERT( t == last_len ); delete[] last_buffer; last_buffer = nullptr; return true; }
-	QWORD GetFileSize() const { ASSERT( nPreAllocateSize > 0 || io::GetFileSize() == m_nTotalBytes ); return m_nTotalBytes; }
-#else
-	iow() : io() { };
-	QWORD GetFileSize() const { ASSERT(io::GetFileSize() == m_nTotalBytes); return m_nTotalBytes; }
-#endif
-	bool OpenExisting( const std::string& sFilename );
-	bool OpenCreate( const std::string& sFilename );
-	bool Write(const void *p, DWORD n, bool bAsync, bool bCount = true);
-	bool Read( void *p, DWORD& n ) const;
-	bool ExtendNull( QWORD nSize );
-	bool Preallocate( QWORD nSize );
-#if defined(_WIN32) || defined(_WIN64)
-	bool SeekBegin() { pos = 0; if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&pos), nullptr, FILE_BEGIN ) != 0 ) return true; return Error( false ); }
-#else
-	bool SeekBegin() { return Seek( 0, false ); }
-#endif
-};
 

@@ -27,9 +27,7 @@ public:
 	std::set<WORD> vStripStreams;
 	std::string sWriteFile;   // output file (second file argument), CAVIWriter
 	bool bOverwrite;          // -o
-	bool bWriteLegacyIO;      // -wl old overlapped I/O of iow (for comparison)
-	bool bWriteCached;        // -wc through the file cache (default: unbuffered from 64 MiB on)
-	bool bWriteUnbuffered;    // -wu unbuffered also for small files
+	bool bWriteCached;        // -wc through the file cache (default: unbuffered from 64 MiB on; network drives, output read again at once)
 	bool bWriteOdml;          // -wo off: no OpenDML index (only possible up to one RIFF segment)
 	bool bWriteIdx1;          // -wx off: no 'idx1'
 	bool bWriteAlign;         // -wa JUNK so that the first 'movi' chunk starts at a multiple of 2048
@@ -89,26 +87,8 @@ public:
 	void ReadAddTotalBytes(QWORD n) { ior.AddTotalBytes(n); }
 	bool ReadN(void* p, DWORD n) { return ior.ReadN(p, n); }
 
-	bool WriteOpenExisting(const std::string& sFilename) { return iow.OpenExisting(sFilename); }
-	bool WriteOpenCreate(const std::string& sFilename) { return iow.OpenCreate(sFilename); }
-	bool WriteClose() { return iow.Close(); }
-	bool WriteSeek(long long n, bool bCount = true) { return iow.Seek(n, bCount); }
-	bool WriteBytes(const void* p, DWORD n, bool bCount = true) { return iow.Write(p, n, false, bCount); }
-	bool WriteExtendNull(DWORD nSize) { return iow.ExtendNull(nSize); }
-	bool WritePreallocate(DWORD nSize) { return iow.Preallocate(nSize); }
-	bool WriteSeekRead(QWORD nPos, DWORD nSize);
-	bool WriteExtendAlign(DWORD& nSize) { if (nSize & 0x1) { if (!WriteExtendNull(1)) return false; ++nSize; } return true; }
-	bool WriteString(std::string_view s, bool bCount = true) { return iow.Write(s.data(), (DWORD)s.length(), false, bCount); }
-	QWORD GetWriteTotalBytes() const { return iow.GetTotalBytes(); }
-	QWORD GetWritePos() const { return iow.GetPos(); }
-	bool SetWritePos(QWORD n) { return iow.SetPos(n); }
-	bool SetWritePosStart() { return iow.SetPosStart(); }
-	bool SetWritePosEnd() { return iow.SetPosEnd(); }
-
-	DWORD Align(DWORD& n) const { if (m_bAligned) n += (n & 0x01); return n; }
+DWORD Align(DWORD& n) const { if (m_bAligned) n += (n & 0x01); return n; }
 	DWORD Aligned(DWORD n) const { return (m_bAligned ? n + (n & 0x01) : n); }
-
-
 
 protected:
 	bool m_bAligned;
@@ -119,7 +99,6 @@ public:
 	Settings Settings;
 protected:
 	ior ior; // gcc needs class
-	iow iow; // gcc needs class
 };
 
 class CIOServiceHelper
@@ -168,26 +147,8 @@ protected:
 	bool ReadN( void* p, DWORD n ) const { return io.ior.ReadN( p, n ); }
 	const std::string& GetReadFileName() const { return io.ior.GetFileName(); }
 
-	bool WriteOpenExisting( const std::string& sFilename ) const { return io.iow.OpenExisting( sFilename ); }
-	bool WriteOpenCreate( const std::string& sFilename ) const { return io.iow.OpenCreate( sFilename ); }
-	bool WriteClose() const { return io.iow.Close(); }
-	bool WriteSeek( long long n, bool bCount = true ) const { return io.iow.Seek( n, bCount ); }
-	bool WriteBytes( const void* p, DWORD n, bool bCount = true ) const { return io.iow.Write( p, n, false, bCount ); }
-	bool WriteExtendNull( DWORD nSize ) const { return io.iow.ExtendNull( nSize ); }
-	bool WritePreallocate( DWORD nSize ) const { return io.iow.Preallocate( nSize ); }
-	bool WriteSeekRead( QWORD nPos, DWORD nSize ) const { return io.WriteSeekRead(nPos, nSize); }
-	bool WriteExtendAlign( DWORD& nSize ) const { if ( nSize & 0x1 ) { if ( !WriteExtendNull( 1 ) ) return false; ++nSize; } return true; }
-	bool WriteString( std::string_view s, bool bCount = true ) const { return io.iow.Write( s.data(), (DWORD)s.length(), false, bCount ); }
-	QWORD GetWriteTotalBytes() const { return io.iow.GetTotalBytes(); }
-	QWORD GetWritePos() const { return io.iow.GetPos(); }
-	bool SetWritePos( QWORD n ) const { return io.iow.SetPos( n ); }
-	bool SetWritePosStart() const { return io.iow.SetPosStart(); }
-	bool SetWritePosEnd() const { return io.iow.SetPosEnd(); }
-
-	inline DWORD Align( DWORD& n ) const { if (io.m_bAligned ) n += (n & 0x01); return n; }
+inline DWORD Align( DWORD& n ) const { if (io.m_bAligned ) n += (n & 0x01); return n; }
 	inline DWORD Aligned( DWORD n ) const { return (io.m_bAligned ? n + (n & 0x01) : n); }
-
-	
 
 protected:
 	class Settings& Settings; // class: the member has the name of its type

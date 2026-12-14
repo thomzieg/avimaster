@@ -33,6 +33,11 @@ download ends, what codec configuration an encoder wrote, or how a muxer laid ou
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.3.1
+
+- The old overlapped write I/O (`iow`) is removed, the AVI writer only uses the new sequential `CFileWriter`. The options `-wl` (old I/O) and `-wu` (always unbuffered) are gone; `-wc` (through the file cache) stays for network drives or when the output is read again at once.
+- The output of the AVI writer is unchanged (byte-identical to 2.3.0).
+
 ## What's new in 2.3.0
 
 **Rewriting AVI files** (`avimaster [options] in.avi out.avi`)
@@ -204,8 +209,7 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 | `-wo` / `-wx` | Rewriting: no OpenDML index (`indx`/`ix##`, only up to one RIFF segment) / no `idx1` |
 | `-ws####` | Rewriting: maximum RIFF segment size in MiB (`1024`) |
 | `-wa` | Rewriting: `JUNK` so that the first `movi` chunk starts at a multiple of 2048 |
-| `-wc` / `-wu` | Rewriting: write through the file cache / always unbuffered (unbuffered from 64 MiB on) |
-| `-wl` | Rewriting: the old overlapped I/O (for comparison) |
+| `-wc` | Rewriting: write through the file cache (default: unbuffered from 64 MiB on), for network drives or when the output is read again at once |
 
 Output goes to stdout. When stdout is a console, AVIMaster waits for ENTER at the end; for long dumps
 redirect the output to a file (it is written as UTF-8):

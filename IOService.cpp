@@ -161,25 +161,6 @@ bool CIOService::ReadMax( /*[Pre(Access=SA_Write, WritableBytesParam="nActual")]
 	return false; 
 }
 
-bool CIOService::WriteSeekRead( QWORD nPos, DWORD nSize ) 
-{
-	BYTE *p = new BYTE[nSize];
-	if ( !ior.SetPos( nPos ) ) {
-		delete[] p;
-		return false;
-	}
-	if ( !ior.Read( p, nSize, false ) ) {
-		delete[] p;
-		return false;
-	}
-	if ( !iow.Write( p, nSize, true ) )
-		return false;
-#ifndef IO_ASYNC_WRITE
-	delete[] p;
-#endif
-	return true;
-}
-
 // -------------------------------------------------------------------------------------------------------------------------
 
 bool CIOService::ReadSeekFwdDump( QWORD n, int hti ) // only forward
@@ -342,8 +323,6 @@ Settings::Settings()
 	bIgnoreIndexOrder = false;
 	bTight = true;
 	bOverwrite = false;
-	bWriteLegacyIO = false;
-	bWriteUnbuffered = false;
 	bWriteCached = false;
 	bWriteOdml = true;
 	bWriteIdx1 = true;
