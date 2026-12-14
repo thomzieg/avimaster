@@ -8,6 +8,9 @@ codec bitstreams themselves (H.264, HEVC, AV1, MPEG-2, AAC, AC-3, ...) and check
 It is meant for looking *into* files: finding out why a player refuses a file, where a truncated
 download ends, what codec configuration an encoder wrote, or how a muxer laid out its index.
 
+Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://github.com/thomzieg/avimaster)
+([releases](https://github.com/thomzieg/avimaster/releases/latest), [issues](https://github.com/thomzieg/avimaster/issues)).
+
 ```
   Reading 'fragmented.mp4' (7120)
     'moov' (S:1533, P:28): Movie
