@@ -4937,7 +4937,7 @@ void CMOVParser::CheckFrameRate( int hti, const MOVTrack& t, const std::vector<S
 		else
 			s += ")";
 		Value( hti, 2, "Frame rate", s );
-		if ( info.bFixedFrameRate )
+		if ( info.bFixedFrameRate && nMax - nMin > 1 ) // 1 tick: rounding, the timescale is no multiple of the frame rate
 			OSNodeCreateAlert( hti, MOV_WARNING, "The bitstream signals a fixed frame rate (fixed_frame_rate_flag), but the sample durations vary!" );
 	}
 	// timing of the bitstream against the constant sample duration (fields in separate samples: twice the frame rate)

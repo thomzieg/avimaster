@@ -412,10 +412,14 @@ bool JoinLengthPrefixed( std::span<const BYTE> head, std::span<const BYTE> tail,
 			v.insert( v.end(), tail.begin() + (ptrdiff_t)(pos - nTailStart), tail.begin() + (ptrdiff_t)(nEnd - nTailStart) );
 		else if ( nStart < head.size() ) { // starts in head, cut at the end of head
 			const QWORD nPart = head.size() - nStart;
+			bGap = true;
+			if ( nPart < H26X_MIN_CUT_NAL && !v.empty() ) { // cut within the slice header: useless, skipped like a NAL unit in the gap
+				pos = nEnd;
+				continue;
+			}
 			for ( unsigned i = 0; i < nLengthSize; ++i )
 				v.push_back( (BYTE)(nPart >> (8 * (nLengthSize - 1 - i))) );
 			v.insert( v.end(), head.begin() + (ptrdiff_t)nStart, head.end() );
-			bGap = true;
 		} else
 			bGap = true; // NAL unit in the gap: skipped
 		pos = nEnd;

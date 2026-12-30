@@ -4498,7 +4498,8 @@ struct CH26xStream::CImpl {
 				size_t nEnd = j;
 				while ( nEnd > nStart && p[nEnd - 1] == 0 )
 					--nEnd;
-				if ( nEnd - nStart >= h ) {
+				const bool bCut = !bComplete && j >= n && nEnd - nStart < H26X_MIN_CUT_NAL && frame.nNals > 0;
+				if ( nEnd - nStart >= h && !bCut ) {
 					++frame.nNals;
 					Nal( p + nStart, nEnd - nStart, nEnd - nStart, nullptr );
 				}
@@ -4518,7 +4519,8 @@ struct CH26xStream::CImpl {
 				const size_t nAvail = (size_t)std::min<QWORD>( nLen, n - pos );
 				if ( nLen > n - pos && bComplete )
 					++nLengthErrors;
-				if ( nAvail >= h ) {
+				const bool bCut = !bComplete && nAvail < nLen && nAvail < H26X_MIN_CUT_NAL && frame.nNals > 0;
+				if ( nAvail >= h && !bCut ) {
 					++frame.nNals;
 					Nal( p + pos, nAvail, nLen, nullptr );
 				}

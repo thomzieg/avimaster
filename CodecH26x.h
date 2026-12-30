@@ -113,6 +113,10 @@ struct H26xFrame {
 	bool bTopField = false, bBottomField = false;
 };
 
+// NAL unit cut at the end of a partially read sample: with fewer bytes the slice header may be incomplete, its fields
+// would look like a new picture
+constexpr size_t H26X_MIN_CUT_NAL = 64;
+
 class CH26xStream
 {
 public:
