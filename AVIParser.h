@@ -714,11 +714,11 @@ public:
 	static bool Probe( const BYTE buffer[12] );
 
 	struct DVFRAMEINFO {
-		bool b16to9;
-		bool bPAL;
+		bool b16to9 = false;
+		bool bPAL = false;
 		std::string sTimecode;
 		std::string sCreatedDate, sCreatedTime;
-		dv_aaux_as_pc4_t aaux_as_pc4;
+		dv_aaux_as_pc4_t aaux_as_pc4 = { .b = 0xff }; // 0xff: no audio pack found
 		// BYTE vaux_vs_pc3;
 	};
 
