@@ -186,7 +186,7 @@ protected:
 	BYTE m_anPSMStreamType[256] = {};
 	bool m_bPSM = false, m_bPSHaveSCR = false, m_bPSRateBound = false, m_bPSFastStop = false;
 	BYTE m_nPSMVersion = 0;
-	QWORD m_nPSMRepeats = 0, m_nPSQuietStart = (QWORD)-1, m_nPSPacks = 0, m_nPSResync = 0, m_nPSQuietUnits = 0;
+	QWORD m_nPSMRepeats = 0, m_nPSQuietStart = (QWORD)-1, m_nPSPacks = 0, m_nPSResync = 0, m_nPSZeroGaps = 0, m_nPSZeroBytes = 0, m_nPSQuietUnits = 0;
 	QWORD m_nPSLastSCR = 0, m_nPSLastSCRPos = 0, m_nPSInt = 0, m_nPSIntGT700 = 0, m_nPSSCRJumps = 0, m_nPSRateBytes = 0;
 	double m_fPSIntMin = 0, m_fPSIntMax = 0, m_fPSIntSum = 0, m_fPSRateSec = 0;
 	std::vector<QWORD> m_vPSSCRPos;
@@ -196,6 +196,7 @@ protected:
 	void PSVideoPES( BLOCK& b, BYTE code, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
 	void PSAudioPES( BLOCK& b, BYTE code, WORD nKey, QWORD nPos, DWORD nLen, DWORD nHeaderSize );
 	QWORD BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode ) const;
+	QWORD BlockSkipZeros( BLOCK& b, QWORD nPos ) const;
 	QWORD TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix ) const;
 	void TSPacket( int hti, const BYTE* p, QWORD nPos, bool bTrace, QWORD nIndex, const BYTE* pPrefix );
 	TSPID& TSGetPID( WORD pid );
@@ -221,7 +222,7 @@ protected:
 	void ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE* p, DWORD n, ESSTATE& es ) const;
 	void PrintLines( int hti, const LINES& v, int nLevelOffset ) const;
 	static void TimelineNote( MPGTIMELINE& t, QWORD nPos, bool bPTS, QWORD nPTS, bool bDTS, QWORD nDTS, bool bCheckOrder );
-	void TimelinePrint( int hti, const MPGTIMELINE& t ) const;
+	void TimelinePrint( int hti, const MPGTIMELINE& t, bool bSparse ) const; // bSparse: subtitles etc., gaps are normal
 	bool ParseMuxFrameTrace( int hti, DWORD& nSize );
 	void PSReset();
 	void PSNoteSCR( QWORD nPos, QWORD nSCR, DWORD nMuxRate );

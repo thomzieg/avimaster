@@ -402,6 +402,21 @@ public static class MpgGen
 		Array.Copy(B32(45000), 0, dsi, 44, 4); Array.Copy(B32(45000 + 4 * 43200), 0, dsi, 48, 4);
 		return Cat(B(0, 0, 1, 0xBF, 0x03, 0xD4, 0x00), pci, B(0, 0, 1, 0xBF, 0x03, 0xFA, 0x01), dsi);
 	}
+	// Video CD: MPEG-1 packs in sectors of 2324 bytes, the audio packs are filled up with 20 zero bytes behind the last packet
+	static byte[] MakeVcd()
+	{
+		var o = new List<byte>();
+		long scr = 0;
+		for (int i = 0; i < 40; i++, scr += 1200) {
+			bool audio = i % 4 == 3;
+			o.AddRange(B(0, 0, 1, 0xBA, (int)(0x21 | ((scr >> 29) & 0x0E)), (int)((scr >> 22) & 0xFF), (int)(((scr >> 14) & 0xFE) | 1), (int)((scr >> 7) & 0xFF), (int)(((scr << 1) & 0xFE) | 1), 0x80, 0x1B, 0x91));
+			int n = 2324 - 12 - 6 - (audio ? 20 : 0);
+			o.AddRange(Cat(B(0, 0, 1, audio ? 0xC0 : 0xE0), B16(n), B(0x0F), Fill(n - 1, 0x55)));
+			if (audio) o.AddRange(Fill(20, 0));
+		}
+		o.AddRange(B(0, 0, 1, 0xB9));
+		return o.ToArray();
+	}
 	static byte[] MakePS(bool hostile)
 	{
 		var o = new List<byte>();
@@ -470,6 +485,7 @@ public static class MpgGen
 
 		// (d) DVD style program stream: MPEG-2 video, AC-3 and LPCM in private stream 1, NAV packs, PSM
 		W(dir, "dvd_mpeg2_ac3_lpcm.mpg", MakePS(false));
+		W(dir, "vcd_zero_padding.mpg", MakeVcd());
 
 		// (e) hostile files
 		W(h, "ps_hostile.mpg", MakePS(true));

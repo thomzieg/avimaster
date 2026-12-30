@@ -570,7 +570,7 @@ void CAudioStream::Stream( std::span<const BYTE> data )
 	}
 }
 
-void CAudioStream::StreamEnd()
+void CAudioStream::StreamEnd( bool bStopped )
 {
 	if ( !m_bStream )
 		return;
@@ -583,6 +583,8 @@ void CAudioStream::StreamEnd()
 			StreamFrame( h, p, nAvail );
 			continue;
 		}
+		if ( bStopped && m_bInSync )
+			break;
 		if ( bOK && m_bInSync )
 			++m_st.nTruncated;
 		else {

@@ -761,6 +761,11 @@ static bool MPGIsVideo( CMPGParser::ECODEC e )
 		|| e == CMPGParser::ECODEC::EC_HEVC || e == CMPGParser::ECODEC::EC_VVC || e == CMPGParser::ECODEC::EC_VC1 || e == CMPGParser::ECODEC::EC_JPEG2000 || e == CMPGParser::ECODEC::EC_AV1;
 }
 
+static bool MPGIsSubtitle( CMPGParser::ECODEC e )
+{
+	return e == CMPGParser::ECODEC::EC_DVBSUB || e == CMPGParser::ECODEC::EC_TELETEXT || e == CMPGParser::ECODEC::EC_SUBPIC || e == CMPGParser::ECODEC::EC_PGS;
+}
+
 static bool MPGIsAudio( CMPGParser::ECODEC e )
 {
 	return e == CMPGParser::ECODEC::EC_MPEGA || e == CMPGParser::ECODEC::EC_AAC_ADTS || e == CMPGParser::ECODEC::EC_AAC_LATM || e == CMPGParser::ECODEC::EC_AC3
@@ -1405,6 +1410,23 @@ QWORD CMPGParser::BlockFindStartCode( BLOCK& b, QWORD nFrom, BYTE nCode ) const
 	return nFileSize;
 }
 
+// file position of the first byte at or after nPos that is not zero, the file size if there is none
+QWORD CMPGParser::BlockSkipZeros( BLOCK& b, QWORD nPos ) const
+{
+	const QWORD nFileSize = GetReadFileSize();
+	while ( nPos < nFileSize ) {
+		const DWORD n = (DWORD)std::min<QWORD>( 4096, nFileSize - nPos );
+		const BYTE* p = BlockGet( b, nPos, n );
+		if ( !p )
+			break;
+		const BYTE* q = std::find_if( p, p + n, []( BYTE c ) { return c != 0; } );
+		nPos += (QWORD)(q - p);
+		if ( q != p + n )
+			break;
+	}
+	return nPos;
+}
+
 void CMPGParser::PrintLines( int hti, const LINES& v, int nLevelOffset ) const
 {
 	for ( LINES::const_iterator it = v.begin(); it != v.end(); ++it ) {
@@ -1497,7 +1519,7 @@ void CMPGParser::ESDecode( int hti, ECODEC eExpected, BYTE nStreamId, const BYTE
 	}
 }
 
-void CMPGParser::TimelinePrint( int hti, const MPGTIMELINE& t ) const
+void CMPGParser::TimelinePrint( int hti, const MPGTIMELINE& t, bool bSparse ) const
 {
 	if ( !t.bHave ) {
 		OSNodeCreateValue( hti, 2, "PES packets: " + ToString( t.nPES ) + ", no PTS" );
@@ -1505,7 +1527,9 @@ void CMPGParser::TimelinePrint( int hti, const MPGTIMELINE& t ) const
 	}
 	OSNodeCreateValue( hti, 1, "PTS first " + MPGPTSString( t.nFirstRaw ) + ", last " + MPGPTSString( t.nLastRaw ) + ", duration " + MPGTime90( (QWORD)(t.nMax - t.nMin) ) );
 	OSNodeCreateValue( hti, 2, "PES packets: " + ToString( t.nPES ) + ", with PTS " + ToString( t.nPTS ) + ", with DTS " + ToString( t.nDTS ) );
-	if ( t.nGaps > 0 )
+	if ( t.nGaps > 0 && bSparse )
+		OSNodeCreateValue( hti, 3, "PTS gaps > 1 s: " + ToString( t.nGaps ) + " (normal for subtitles)" );
+	else if ( t.nGaps > 0 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "PTS gaps > 1 s: " + ToString( t.nGaps ) + MPGPositions( t.vGapPos, t.nGaps ) );
 	if ( t.nBackwards > 0 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Decoding timestamps (DTS, or PTS without DTS) going backwards: " + ToString( t.nBackwards ) + MPGPositions( t.vBackPos, t.nBackwards ) );
@@ -3101,7 +3125,7 @@ void CMPGParser::TSSummary( int hti )
 			EmitCodecOutput( hc, out );
 		}
 		if ( t.pAudio )
-			t.pAudio->StreamEnd();
+			t.pAudio->StreamEnd( m_bTSFastStop );
 		if ( t.pAudio && (t.pAudio->Frames() > 0 || t.nPESStarts > 1) ) { // no summary for a PID with a single PES and no frame (hostile/garbage PIDs)
 			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::AudioName( t.pAudio->Codec() ) ) + " analysis: " + t.pAudio->SummaryLine() );
 			codec::CCodecOutput out;
@@ -3186,7 +3210,7 @@ void CMPGParser::TSSummary( int hti )
 			}
 		}
 		if ( t.nKind == TK_PES ) {
-			TimelinePrint( hp, t.tl );
+			TimelinePrint( hp, t.tl, MPGIsSubtitle( t.eCodec ) );
 			if ( t.tl.bHave ) {
 				if ( !pVideo && MPGIsVideo( t.eCodec ) ) {
 					pVideo = &t;
@@ -3264,7 +3288,7 @@ void CMPGParser::PSReset()
 	memset( m_anPSMStreamType, 0, sizeof( m_anPSMStreamType ) );
 	m_bPSM = m_bPSHaveSCR = m_bPSRateBound = m_bPSFastStop = false;
 	m_nPSMVersion = 0;
-	m_nPSMRepeats = m_nPSPacks = m_nPSResync = m_nPSQuietUnits = 0;
+	m_nPSMRepeats = m_nPSPacks = m_nPSResync = m_nPSZeroGaps = m_nPSZeroBytes = m_nPSQuietUnits = 0;
 	m_nPSQuietStart = (QWORD)-1;
 	m_nPSLastSCR = m_nPSLastSCRPos = m_nPSInt = m_nPSIntGT700 = m_nPSSCRJumps = m_nPSRateBytes = 0;
 	m_fPSIntMin = m_fPSIntMax = m_fPSIntSum = m_fPSRateSec = 0;
@@ -3593,8 +3617,19 @@ bool CMPGParser::PSQuietScan( int hti, QWORD nPos )
 			break;
 		const DWORD nAvail = (DWORD)std::min<QWORD>( 64, nFileSize - nPos );
 		if ( p[0] != 0 || p[1] != 0 || p[2] != 1 || p[3] < 0xB9 ) {
-			if ( !bFirst )
+			if ( !bFirst ) {
+				// zero padding up to the next start code, e.g. Video CD: audio packs are filled up to the sector size
+				const QWORD nEnd = BlockSkipZeros( b, nPos );
+				const BYTE* q = nEnd >= nPos + 2 && nEnd + 2 <= nFileSize ? BlockGet( b, nEnd, 2 ) : nullptr;
+				if ( nEnd == nFileSize || (q && q[0] == 1 && q[1] >= 0xB9) ) {
+					const QWORD nNext = q ? nEnd - 2 : nEnd;
+					++m_nPSZeroGaps;
+					m_nPSZeroBytes += nNext - nPos;
+					nPos = nNext;
+					continue;
+				}
 				++m_nPSResync;
+			}
 			nPos = BlockFindStartCode( b, nPos + 1, 0xBA );
 			bFirst = false;
 			continue;
@@ -3677,6 +3712,8 @@ void CMPGParser::PSSummary( int hti )
 		OSNodeCreateValue( hs, 2, "The statistics cover the traced part of the file only" );
 	if ( m_nPSResync > 0 )
 		OSNodeCreateAlert( hs, CIOService::EPRIORITY::EP_WARNING, "Resynchronisations to the next pack header: " + ToString( m_nPSResync ) );
+	if ( m_nPSZeroGaps > 0 )
+		OSNodeCreateValue( hs, 2, "Zero padding between the packs: " + ToString( m_nPSZeroGaps ) + " times, " + ToString( m_nPSZeroBytes ) + " bytes" );
 	if ( m_nPSInt > 0 ) {
 		const int hc = OSNodeCreateValue( hs, 1, "SCR interval min/avg/max: " + MPGFixed( m_fPSIntMin, 2 ) + "/" + MPGFixed( m_fPSIntSum / (double)m_nPSInt, 2 ) + "/" + MPGFixed( m_fPSIntMax, 2 ) + " ms" );
 		if ( m_nPSIntGT700 > 0 )
@@ -3721,14 +3758,14 @@ void CMPGParser::PSSummary( int hti )
 			EmitCodecOutput( hc, out );
 		}
 		if ( s.pAudio )
-			s.pAudio->StreamEnd();
+			s.pAudio->StreamEnd( m_bPSFastStop );
 		if ( s.pAudio && (s.pAudio->Frames() > 0 || s.nPackets > 1) ) { // no summary for a stream with a single packet and no frame
 			const int hc = OSNodeCreateValue( hp, 1, std::string( codec::AudioName( s.pAudio->Codec() ) ) + " analysis (from " + ToString( s.nCodecFrom ) + "): " + s.pAudio->SummaryLine() );
 			codec::CCodecOutput out;
 			s.pAudio->Summary( out );
 			EmitCodecOutput( hc, out );
 		}
-		TimelinePrint( hp, s.tl );
+		TimelinePrint( hp, s.tl, nKey >= 0xBD20 && nKey <= 0xBD3F );
 		if ( !s.tl.bHave )
 			continue;
 		const bool bVideo = (nKey >= 0xE0 && nKey <= 0xEF);
@@ -5524,10 +5561,12 @@ bool CMPGParser::SyncAudioFile( int hti, codec::EAudio e, QWORD nStart, QWORD nE
 	if ( m_eMPEG_TYPE == CMPGParser::MPEG_TYPE::MT_UNKNOWN )
 		m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_AUDIO;
 	std::vector<BYTE> v( 256 * 1024 );
-	bool bFirst = true;
+	bool bFirst = true, bFastStop = false;
 	for ( QWORD nPos = nStart; nPos < nEnd; ) {
-		if ( Settings.nFastmodeCount > 0 && s->Frames() > Settings.nFastmodeCount )
+		if ( Settings.nFastmodeCount > 0 && s->Frames() > Settings.nFastmodeCount ) {
+			bFastStop = true;
 			break;
+		}
 		const DWORD n = (DWORD)std::min<QWORD>( v.size(), nEnd - nPos );
 		if ( !ReadBytes( v.data(), n, hti ) )
 			return false;
@@ -5541,7 +5580,7 @@ bool CMPGParser::SyncAudioFile( int hti, codec::EAudio e, QWORD nStart, QWORD nE
 		nPos += n;
 		OSStatsSet( nPos );
 	}
-	s->StreamEnd();
+	s->StreamEnd( bFastStop );
 	const int hc = OSNodeCreateValue( hti, 1, std::string( codec::AudioName( e ) ) + " analysis: " + s->SummaryLine() );
 	codec::CCodecOutput out;
 	s->Summary( out );

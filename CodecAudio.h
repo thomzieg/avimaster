@@ -158,7 +158,7 @@ public:
 	AudioFrameHeader Frame( std::span<const BYTE> data, CCodecOutput* pTrace = nullptr, QWORD nFullSize = 0 );
 	// byte stream (sync word based codecs): consecutive pieces, frames are found from the sync words
 	void Stream( std::span<const BYTE> data );
-	void StreamEnd();
+	void StreamEnd( bool bStopped = false ); // bStopped: the caller stopped before the end (fast mode), the rest of the buffer is no error
 	void Summary( CCodecOutput& out ) const;
 	std::string SummaryLine() const;
 	const AudioInfo& Info() const { return m_info; }
