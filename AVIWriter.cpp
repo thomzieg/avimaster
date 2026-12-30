@@ -700,6 +700,13 @@ bool CAVIWriter::WriteAVIFile( int hti, const std::string& sOFilename )
 		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "Writing needs the complete 'movi' list (no -p, no -c)!" );
 		return false;
 	}
+	if ( m_pAVIDesc->m_bMustUseIndex ) { // the chunks are copied in the order of 'movi', another playback order would get lost
+		if ( !Settings.bIgnoreIndexOrder ) {
+			OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_ERROR, "The index defines out-of-sequence/duplicate frames or several frames per chunk, which is not supported for writing: file not written (-wn ignores the index order and keeps the order of 'movi')!" );
+			return false;
+		}
+		OSNodeCreateAlert( htiW, CIOService::EPRIORITY::EP_WARNING, "The index defines out-of-sequence/duplicate frames or several frames per chunk, ignored (-wn): the frames are written in the order of 'movi'!" );
+	}
 	std::error_code ec;
 	const fs::path pathOut( Utf8ToWide( sOFilename ) );
 	if ( fs::exists( pathOut, ec ) ) {

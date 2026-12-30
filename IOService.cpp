@@ -318,7 +318,6 @@ Settings::Settings()
 	bCheckIndex = true;
 	nDumpJunkCount = 160 / 3; // private, 2 Lines
 	fSetVideoFPS = 0.0;
-	bFixAudio = false;
 	bForceChunkSize = false;
 	bIgnoreIndexOrder = false;
 	bTight = true;

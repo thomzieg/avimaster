@@ -14,6 +14,8 @@
 #   mpeg4_keyflags.avi    DX50: P-VOP flagged as key frame, I-VOP not flagged, empty (dropped) frame
 #   h264_keyflags.avi     H.264: IDR, non-IDR I slice (flagged), recovery point SEI, P flagged as key, IDR not flagged,
 #                         chunk larger than 4 KB
+#   index_reorder.avi     'idx1' plays the video frames in the order 0 2 1 3 4 (writing: error, only with -wn)
+#   index_duplicate.avi   'idx1' plays video frame 1 twice (writing: error, only with -wn)
 #   odml.avi              OpenDML: RIFF 'AVI ' + 'AVIX', 'indx' super index, 'ix00' standard index with a wrong offset and
 #                         a wrong size, wrong super index duration, AVI_INDEX_2FIELD 'ix00' with a wrong second field offset
 #   codecs.avi            extra data: HFYU, ULY2, M8Y2 (MagicYUV), FFV1 v3, WVC1, Vorbis 0x6750, FLAC 0xF1AC, WMA2 0x0161
@@ -247,6 +249,21 @@ public static class AviGen
 		for (int i = 0; i < 20; i++) cks.Add(new Ck(0, "db", Fill(256, 0x80), true));
 		for (int i = 0; i < 10; i++) cks.Add(new Ck(1, "wb", Fill(800, 0x80), true));
 		return Avi(new[] { Yuy2(20), Pcm8k(8000, 800) }, cks, 40000, 0, 800, false, null, null);
+	}
+
+	// 'idx1' with another order than 'movi': entry i of the index is chunk order[i]
+	static byte[] IndexOrder(int[] order)
+	{
+		var cks = new List<Ck>();
+		for (int i = 0; i < 5; i++) cks.Add(new Ck(0, "db", Fill(256, (byte)(0x10 * (i + 1))), true));
+		var a = Avi(new[] { Yuy2(5) }, cks, 40000, 0, 256, false, null, null);
+		var r = new List<byte>();
+		int start = a.Length - 5 * 16;
+		foreach (int i in order) r.AddRange(new ArraySegment<byte>(a, start + i * 16, 16));
+		var b = Cat(new List<byte>(new ArraySegment<byte>(a, 0, start)).ToArray(), r.ToArray());
+		Patch(b, 4, LE32(b.Length - 8));
+		Patch(b, start - 4, LE32(r.Count));
+		return b;
 	}
 
 	// ---- (f) key frame flags against the bitstream ----
@@ -494,6 +511,8 @@ public static class AviGen
 		File.WriteAllBytes(Path.Combine(dir, "subs_mjpg.avi"), SubsMjpg());
 		File.WriteAllBytes(Path.Combine(dir, "interleave_drift.avi"), InterleaveDrift());
 		File.WriteAllBytes(Path.Combine(dir, "audio_at_end.avi"), AudioAtEnd());
+		File.WriteAllBytes(Path.Combine(dir, "index_reorder.avi"), IndexOrder(new[] { 0, 2, 1, 3, 4 }));
+		File.WriteAllBytes(Path.Combine(dir, "index_duplicate.avi"), IndexOrder(new[] { 0, 1, 1, 2, 3, 4 }));
 		File.WriteAllBytes(Path.Combine(dir, "mpeg4_keyflags.avi"), Mpeg4KeyFlags());
 		File.WriteAllBytes(Path.Combine(dir, "h264_keyflags.avi"), H264KeyFlags());
 		File.WriteAllBytes(Path.Combine(dir, "odml.avi"), Odml());

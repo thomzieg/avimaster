@@ -61,6 +61,7 @@ void Usage( std::ostream& o, bool bAll )
 	if ( bAll ) {
 	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
 	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
+	o << " -wn     Writing AVI: ignore an index with out-of-sequence/duplicate frames, keep the order of 'movi'\n";
 	o << " -wm     Writing MP4/MOV: 'moov' at the end (default: first), -wi## chunk duration in 1/10 s (5)\n";
 	o << " -wrref  Repairing MP4/MOV without 'moov': reference file of the same device and settings (sample\n";
 	o << "         description, frame rate); -fv## sets the frame rate\n";
@@ -383,7 +384,7 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 			case 'h': // -h Extended Help
 				m_eCLError = CLError::CL_USAGE;
 				break;
-			case 'f': // -fvnn.nn Set fps and adjust Audio Length als, -fa fix audio
+			case 'f': // -fvnn.nn Set fps
 				if ( strlen( argv[i] ) < 3 )
 					m_eCLError = CLError::CL_USAGE;
 				switch ( argv[i][2] ) {
@@ -393,9 +394,6 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 					Settings.fSetVideoFPS = atof( argv[i] + 3 );
 					if ( Settings.fSetVideoFPS < 1.0 || Settings.fSetVideoFPS >= 100.0 )
 						m_eCLError = CLError::CL_USAGE;
-					break;
-				case 'a':
-					Settings.bFixAudio = true;
 					break;
 				default:
 					m_eCLError = CLError::CL_USAGE;
@@ -431,12 +429,13 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 					break;
 				}
 				break;
-			case 'w': // -wc -wo -wx -wa -ws#### -wm -wi## -wr<ref> writing options
+			case 'w': // -wc -wo -wx -wa -wn -ws#### -wm -wi## -wr<ref> writing options
 				switch ( tolower( static_cast<unsigned char>( argv[i][2] ) ) ) {
 				case 'c': Settings.bWriteCached = true; break;
 				case 'o': Settings.bWriteOdml = false; break;
 				case 'x': Settings.bWriteIdx1 = false; break;
 				case 'a': Settings.bWriteAlign = true; break;
+				case 'n': Settings.bIgnoreIndexOrder = true; break;
 				case 'm': Settings.bWriteMoovEnd = true; break;
 				case 'r':
 					if ( !argv[i][3] )

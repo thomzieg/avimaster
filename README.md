@@ -42,6 +42,7 @@ Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 - **MPEG-2**: quant matrix, copyright, picture display and all scalable extensions; the sequence scalable extension was decoded with wrong values; DSM trick mode; system headers with an invalid length are skipped.
 - **MKV**: `DateUTC`, the last cluster is always shown, unexpected elements are reported with their name and parent.
 - **AVI**: DivX/Vidomi chapters (`strc`) and subtitle index (`idxx`), checks of the HASINDEX and TRUSTCKTYPE flags.
+- **Rewriting AVI**: files whose index plays frames out of sequence or more than once are no longer written silently in the order of `movi`, but rejected with an error; `-wn` writes them anyway. The option `-fa`, which had no effect any more, is removed.
 - The date of the file is shown next to its size.
 - Fixed: crash on WAV files with an `inst` chunk; other RIFF chunks with an odd size ended the parsing early.
 - About 2,300 lines of unused and duplicate code removed.
@@ -248,6 +249,7 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 | `-wo` / `-wx` | Rewriting: no OpenDML index (`indx`/`ix##`, only up to one RIFF segment) / no `idx1` |
 | `-ws####` | Rewriting: maximum RIFF segment size in MiB (`1024`) |
 | `-wa` | Rewriting: `JUNK` so that the first `movi` chunk starts at a multiple of 2048 |
+| `-wn` | Rewriting AVI: ignore an index with out-of-sequence or duplicate frames and keep the order of `movi` (default: such files are not written) |
 | `-wc` | Rewriting: write through the file cache (default: unbuffered from 64 MiB on), for network drives or when the output is read again at once |
 | `-wm` | Rewriting MP4/MOV: `moov` at the end of the file (default: first, 'faststart') |
 | `-wi##` | Rewriting MP4/MOV: chunk duration in 1/10 s (`5`) |
@@ -278,6 +280,10 @@ order, all headers and indexes are generated from the parsed data:
 Every changed header field is listed with its old and new value. The output is planned completely before
 writing and then written strictly sequentially through a background writer thread (4 x 4 MiB buffers,
 unbuffered for large files, preallocated). Rewriting needs the complete parse (no `-p`, no `-c`).
+
+If the index plays the chunks in another order than they are stored in `movi`, or some of them more than once,
+the file is not written, because this order would get lost. `-wn` writes it in the order of `movi`, for example
+when only the index is damaged.
 
 ```
 avimaster -o broken.avi fixed.avi
