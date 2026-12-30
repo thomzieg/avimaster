@@ -29,4 +29,7 @@ const char* MatroskaCodecIdName( std::string_view sCodecId );
 // MPEG-4 Systems DecoderConfigDescriptor objectTypeIndication (MP4RA)
 const char* Mp4ObjectTypeName( unsigned nObjectType );
 
+// 'mdhd' and QuickTime text language: Macintosh language code (below 0x400) or packed ISO 639-2/T (3 x 5 bits), "unknown" for others
+std::string QuickTimeLanguageName( WORD nLanguage );
+
 } // namespace codec

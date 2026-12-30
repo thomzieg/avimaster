@@ -29,7 +29,6 @@ protected:
 	bool ReadMinfChunk( int hti, DWORD nParentSize );
 	bool ReadStblChunk( int hti, DWORD nParentSize );
 	bool ReadUdtaChunk( int hti, DWORD nParentSize );
-	bool ReadImapChunk( int hti, DWORD nParentSize );
 	bool ReadGmhdChunk( int hti, DWORD nParentSize );
 
 	bool ReadFtypChunk( int hti, DWORD nChunkSize );
@@ -209,6 +208,29 @@ protected:
 	void Box_ID32( int hti, CBoxReader& r );
 	void Box_elng( int hti, CBoxReader& r );
 	void Box_tcmi( int hti, CBoxReader& r );
+	// QuickTime reference movies, compressed movie, clipping, preload settings, ...
+	void Box_dref( int hti, CBoxReader& r );
+	void Box_rdrf( int hti, CBoxReader& r );
+	void Box_rmqu( int hti, CBoxReader& r );
+	void Box_rmcs( int hti, CBoxReader& r );
+	void Box_rmvc( int hti, CBoxReader& r );
+	void Box_rmcd( int hti, CBoxReader& r );
+	void Box_rmdr( int hti, CBoxReader& r );
+	void Box_rmla( int hti, CBoxReader& r );
+	void Box_rmag( int hti, CBoxReader& r );
+	void Box_dcom( int hti, CBoxReader& r );
+	void Box_cmvd( int hti, CBoxReader& r ); // decompresses and parses the movie
+	void Box_crgn( int hti, CBoxReader& r );
+	void Box_kmat( int hti, CBoxReader& r );
+	void Box_load( int hti, CBoxReader& r );
+	void Box_ctab( int hti, CBoxReader& r );
+	void Box_tapt( int hti, CBoxReader& r ); // 'clef', 'prof', 'enof'
+	void Box_imap( int hti, CBoxReader& r );
+	void Box_hmhd( int hti, CBoxReader& r );
+	void Box_xml( int hti, CBoxReader& r );
+	void Box_bxml( int hti, CBoxReader& r );
+	void Box_ptv( int hti, CBoxReader& r );
+	void DataReference( int hti, FOURCC fccType, DWORD nFlags, CBoxReader& r ) const;
 	std::string ImageFileKind() const;
 	void XmlText( int hti, const std::string& sName, const BYTE* p, DWORD n ) const;
 	void DecodeExif( int hti, const BYTE* p, DWORD n ) const;
@@ -328,6 +350,8 @@ protected:
 	// state for decoding
 	FOURCC m_fccHandler = 0; // handler of the current track ('vide', 'soun', ...) for the sample descriptions
 	DWORD m_nCurrentTrackID = 0; // from 'tkhd', for 'tenc'
+	FOURCC m_fccMovieCompression = 0; // 'dcom' of the compressed movie
+	bool m_bCompressedMovie = false; // parsing a decompressed 'moov'
 	std::map<DWORD, BYTE> m_mIVSize; // per sample IV size from 'tenc', by track ID
 	FOURCC m_fccSampleEntry = 0; // format of the sample description being decoded
 	BYTE m_nStsdVersion = 0; // version of the current 'stsd', QuickTime sound descriptions only in version 0

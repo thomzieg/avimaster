@@ -311,4 +311,35 @@ const char* Mp4ObjectTypeName( unsigned n )
 	}
 }
 
+// -------------------------------------------------------------------------------------------------------------------------
+// QuickTime languages (Script.h lang... constants, QTFF "Language Code Values")
+
+std::string QuickTimeLanguageName( WORD nLanguage )
+{
+	static constexpr const char* s_aMac0[] = {
+		"English", "French", "German", "Italian", "Dutch", "Swedish", "Spanish", "Danish", "Portuguese", "Norwegian", "Hebrew", "Japanese",
+		"Arabic", "Finnish", "Greek", "Icelandic", "Maltese", "Turkish", "Croatian", "Traditional Chinese", "Urdu", "Hindi", "Thai", "Korean",
+		"Lithuanian", "Polish", "Hungarian", "Estonian", "Latvian", "Sami", "Faroese", "Farsi", "Russian", "Simplified Chinese", "Flemish",
+		"Irish", "Albanian", "Romanian", "Czech", "Slovak", "Slovenian", "Yiddish", "Serbian", "Macedonian", "Bulgarian", "Ukrainian",
+		"Belarusian", "Uzbek", "Kazakh", "Azerbaijani (Cyrillic)", "Azerbaijani (Arabic)", "Armenian", "Georgian", "Moldavian", "Kirghiz",
+		"Tajik", "Turkmen", "Mongolian", "Mongolian (Cyrillic)", "Pashto", "Kurdish", "Kashmiri", "Sindhi", "Tibetan", "Nepali", "Sanskrit",
+		"Marathi", "Bengali", "Assamese", "Gujarati", "Punjabi", "Oriya", "Malayalam", "Kannada", "Tamil", "Telugu", "Sinhalese", "Burmese",
+		"Khmer", "Lao", "Vietnamese", "Indonesian", "Tagalog", "Malay (Roman)", "Malay (Arabic)", "Amharic", "Tigrinya", "Oromo", "Somali",
+		"Swahili", "Kinyarwanda", "Rundi", "Nyanja", "Malagasy", "Esperanto",
+	};
+	static constexpr const char* s_aMac128[] = {
+		"Welsh", "Basque", "Catalan", "Latin", "Quechua", "Guarani", "Aymara", "Tatar", "Uighur", "Dzongkha", "Javanese",
+	};
+	if ( nLanguage < std::size( s_aMac0 ) )
+		return s_aMac0[nLanguage];
+	if ( nLanguage >= 128 && nLanguage - 128u < std::size( s_aMac128 ) )
+		return s_aMac128[nLanguage - 128];
+	if ( nLanguage == 0x7fff )
+		return "unspecified";
+	std::string s;
+	for ( int i = 2; i >= 0; --i )
+		s += static_cast<char>( (nLanguage >> (5 * i) & 0x1f) + 0x60 );
+	return nLanguage < 0x400 || nLanguage > 0x7fff || s.find_first_not_of( "abcdefghijklmnopqrstuvwxyz" ) != std::string::npos ? "unknown" : s;
+}
+
 } // namespace codec

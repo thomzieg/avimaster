@@ -264,6 +264,7 @@
     <ClInclude Include="FLVParser.h" />
     <ClInclude Include="Helper.h" />
     <ClInclude Include="ID3Parser.h" />
+    <ClInclude Include="Inflate.h" />
     <ClInclude Include="IOBase.h" />
     <ClInclude Include="IVFParser.h" />
     <ClInclude Include="IOService.h" />

@@ -20,7 +20,7 @@ protected:
 
 	struct DDEFV {
 		DWORD nFieldCount;
-		enum { VDT_INFIX, VDT_POSTFIX, VDT_VIDEOFOURCC, VDT_WAVEFORMATTAG } eType; // One Value or multiple Values, or a lookup in the shared codec name tables (CodecNames.h)
+		enum { VDT_INFIX, VDT_POSTFIX, VDT_VIDEOFOURCC, VDT_WAVEFORMATTAG, VDT_LANGUAGE } eType; // One Value or multiple Values, or a lookup in the shared codec name tables (CodecNames.h)
 		struct DESC {
 			union {
 				DWORD_PTR nValue;
@@ -53,6 +53,7 @@ protected:
 
 	static constexpr DDEFV ddefvVideoFourCC = { 0, DDEFV::VDT_VIDEOFOURCC }; // BITMAPINFOHEADER biCompression / FourCC -> codec::BitmapCompressionName()
 	static constexpr DDEFV ddefvWaveFormatTag = { 0, DDEFV::VDT_WAVEFORMATTAG }; // WAVEFORMATEX wFormatTag -> codec::WaveFormatTagName()
+	static constexpr DDEFV ddefvLanguage = { 0, DDEFV::VDT_LANGUAGE }; // QuickTime / ISO base media language -> codec::QuickTimeLanguageName()
 
 	struct value { value( const std::string& _s ) : dw( 0 ), s( _s ) {} value( DWORD _dw ) : dw( _dw ) {} DWORD dw; std::string s; }; // union geht nicht...
 	typedef std::vector<value> VALUE_STACK;

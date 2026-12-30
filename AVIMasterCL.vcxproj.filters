@@ -197,6 +197,9 @@
     <ClInclude Include="CodecNames.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Inflate.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="IOBase.h">
       <Filter>Header Files</Filter>
     </ClInclude>

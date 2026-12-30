@@ -11,6 +11,13 @@
 #if defined(_WIN32) || defined(_WIN64)
 bool io::Seek( long long n, bool bCount ) 
 { 
+	if ( m_pMemory ) {
+		if ( !SetMemoryPos( m_nMemoryPos + (QWORD)n ) )
+			return false;
+		if ( bCount )
+			m_nTotalBytes += n;
+		return true;
+	}
 	if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_CURRENT ) != 0 )	{
 		if ( bCount )
 			m_nTotalBytes += n;
@@ -20,6 +27,8 @@ bool io::Seek( long long n, bool bCount )
 }
 QWORD io::GetPos() const 
 { 
+	if ( m_pMemory )
+		return m_nMemoryPos;
 	win::LARGE_INTEGER li;
 	li.QuadPart = 0;
 	if ( win::SetFilePointerEx( m_fh, li, &li, FILE_CURRENT ) != 0 )
@@ -27,7 +36,7 @@ QWORD io::GetPos() const
 	Error( false );
 	return 0;
 }
-bool    io::SetPos( QWORD n ) const { return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
+bool    io::SetPos( QWORD n ) const { if ( m_pMemory ) return SetMemoryPos( n ); return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
 bool    io::SetPosStart() const
 { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); } // SetFilePointerEx returns BOOL
 bool    io::SetPosEnd() const
@@ -75,6 +84,17 @@ bool io::Error( bool b )
 
 bool ior::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& n, bool bCount ) 
 {
+	if ( m_pMemory ) {
+		if ( n > m_nMemorySize - m_nMemoryPos ) {
+			n = 0;
+			return false;
+		}
+		memcpy( p, m_pMemory + m_nMemoryPos, n );
+		m_nMemoryPos += n;
+		if ( bCount )
+			m_nTotalBytes += n;
+		return true;
+	}
 DWORD r;
 	if ( win::ReadFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &r ), nullptr ) != 0 && n == r ) {
 		if ( bCount ) 
@@ -132,6 +152,13 @@ bool ior::Open( const std::string& sFilename )
 #else // Linux
 bool io::Seek( __int64 n, bool bCount ) 
 { 
+	if ( m_pMemory ) {
+		if ( !SetMemoryPos( m_nMemoryPos + (QWORD)n ) )
+			return false;
+		if ( bCount )
+			m_nTotalBytes += n;
+		return true;
+	}
 	if ( fseeko64( m_fh, n, SEEK_CUR ) >= 0 ) {
 		if ( bCount )
 			m_nTotalBytes += n;
@@ -139,14 +166,25 @@ bool io::Seek( __int64 n, bool bCount )
 	}
 	return Error( false ); 
 }
-QWORD io::GetPos() const { return ftello64( m_fh ); }
-bool    io::SetPos( QWORD n ) { return Error( fseeko64( m_fh, n, SEEK_SET ) == 0 ); }
+QWORD io::GetPos() const { if ( m_pMemory ) return m_nMemoryPos; return ftello64( m_fh ); }
+bool    io::SetPos( QWORD n ) const { if ( m_pMemory ) return SetMemoryPos( n ); return Error( fseeko64( m_fh, n, SEEK_SET ) == 0 ); }
 bool    io::SetPosStart() { return Error( fseeko64( m_fh, 0, SEEK_SET ) == 0 ); }
 bool    io::SetPosEnd() { return Error( fseeko64( m_fh, 0, SEEK_END ) == 0 ); }
 bool    io::Close() { m_bOpen = false; return Error( fclose( m_fh ) == 0 ); }
 QWORD io::GetFileSize() const { fpos64_t p; fgetpos64( m_fh, &p ); fseeko64( m_fh, 0, SEEK_END ); __int64 s = ftello64( m_fh ); fsetpos64( m_fh, &p ); return s; } // TODO error handling
 bool    ior::Read( void *p, DWORD& n, bool bCount ) 
 { 
+	if ( m_pMemory ) {
+		if ( n > m_nMemorySize - m_nMemoryPos ) {
+			n = 0;
+			return false;
+		}
+		memcpy( p, m_pMemory + m_nMemoryPos, n );
+		m_nMemoryPos += n;
+		if ( bCount )
+			m_nTotalBytes += n;
+		return true;
+	}
 	DWORD r;
 	if ( (r = (DWORD)fread( p, 1, n, m_fh )) == n ) {
 		if ( bCount )

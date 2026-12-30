@@ -126,12 +126,6 @@ int htitmp;
 			if (!ReadMetaChunk(hti, (DWORD)nPayload))
 				return false;
 			break;
-		case FCC('xml '): // TODO MP4 MPEG 7 Meta Data
-		case FCC('bxml'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, nAtomPos, "MP4 MPEG-7 Atom", FCCToString( fcc ), nQSize );
-			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
-				return false;
-			break;
 		case FCC('ABCA'): // TODO 
 			htitmp = OSNodeCreate(hti, nAtomPos, "??? Atom", FCCToString( fcc ), nQSize);
 			if (nPayload > 0 && !ReadSeekFwdDump(nPayload, htitmp))
@@ -207,147 +201,6 @@ int htitmp;
 			if ( !ReadUdtaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('mdra'): // TODO Movie Data Reference
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Movie Data reference", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-#if 0 
-  * 8+ bytes QUICKTIME movie data reference atom
-       = long unsigned offset + long ASCII text string 'mdra'
-    - if this is used no other atoms or boxes should be present at this level
-
-      * 8+ bytes data reference atom
-          = long unsigned offset + long ASCII text string 'dref'
-        -> 4 bytes reference type name = long ASCII text string
-             - types are file alias = 'alis' ; resource alias = 'rsrc' ;
-             - types are url c string = 'url '
-        -> 4 bytes reference version/flags
-            = byte hex version (current = 0) + 24-bit hex flags
-          - some flags are external data = 0x000000 ; internal data = 0x000001
-        -> mac os file alias record structure
-        OR
-        -> mac os file alias record structure plus resource info
-        OR
-        -> url c string = ASCII text string
-        -> 1 byte url c string end = byte value set to zero
-#endif
-		case FCC('cmov'): // TODO Compressed Movie 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Compressed Movie", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-#if 0
-  * 8+ bytes QUICKTIME compressed moov atom
-       = long unsigned offset + long ASCII text string 'cmov'
-    - if this is used no other atoms should be present
-       as this is for an entire compressed movie resource
-
-      * 8+ bytes data compression atom
-          = long unsigned offset + long ASCII text string 'dcom'
-        -> 4 bytes compression code = long ASCII text string
-          - compression codes are Deflate = 'zlib' ; Apple Compression = 'adec'
-
-      * 8+ bytes compressed moov data atom
-          = long unsigned offset + long ASCII text string 'cmvd'
-        -> 4 bytes uncompressed size = long unsigned value
-        -> entire compressed movie 'moov' resource = hex dump
-#endif
-		case FCC('rmra'): // TODO QUICKTIME reference movie record
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Reference Movie Record", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-#if 0
-   * 8+ bytes QUICKTIME reference movie record atom
-       = long unsigned offset + long ASCII text string 'rmra'
-    - if this atom is used it must come first within the movie resource box
-
-      * 8+ bytes reference movie descriptor atom
-          = long unsigned offset + long ASCII text string 'rmda'
-
-         * 8+ bytes reference movie data reference atom
-             = long unsigned offset + long ASCII text string 'rdrf'
-           -> 4 bytes reference version/flags
-               = byte hex version (current = 0) + 24-bit hex flags
-             - some flags are external data = 0x000000 ; internal data = 0x000001
-           -> 4 bytes reference type name = long ASCII text string (if internal = 0)
-             - types are file alias = 'alis' ; resource alias = 'rsrc' ;
-             - types are url c string = 'url '
-           -> 4+ bytes reference data = long unsigned length
-           -> mac os file alias record structure
-           OR
-           -> mac os file alias record structure plus resource info
-           OR
-           -> url c string = ASCII text string
-           -> 1 byte url c string end = byte value set to zero
-
-         * 8+ bytes optional reference movie quality atom
-             = long unsigned offset + long ASCII text string 'rmqu'
-           -> 4 bytes queue position = long unsigned value from 100 to 0
-
-         * 8+ bytes optional reference movie cpu rating atom
-             = long unsigned offset + long ASCII text string 'rmcs'
-           -> 4 bytes reserved flag = byte hex version + 24-bit hex flags (current = 0)
-           -> 2 bytes speed rating = short unsigned value from 500 to 100
-
-         * 8+ bytes optional reference movie version check atom
-             = long unsigned offset + long ASCII text string 'rmvc'
-           -> 4 bytes flags = byte hex version + 24-bit hex flags (current = 0)
-           -> 4 bytes gestalt selector = long ASCII text string
-               (eg. quicktime = 'qtim')
-
-           -> 4 bytes gestalt min value = long hex value
-               (eg. QT 3.02 mac file version = 0x03028000)
-           -> 4 bytes gestalt no value = long value set to zero
-           OR
-           -> 4 bytes gestalt value mask = long hex mask
-           -> 4 bytes gestalt value = long hex value
-
-           -> 2 bytes gestalt check type = short unsigned value
-               (min value = 0 or mask = 1)
-
-         * 8+ bytes optional reference movie component check atom
-             = long unsigned offset + long ASCII text string 'rmcd'
-           -> 4 bytes flags = byte hex version + 24-bit hex flags (current = 0)
-           -> 8 bytes component type/subtype
-               = long ASCII text string + long ASCII text string
-               (eg. Timecode Media Handler = 'mhlrtmcd')
-           -> 4 bytes component manufacturer = long ASCII text string
-               (eg. Apple = 'appl' or 0)
-           -> 4 bytes component flags = long hex flags (none = 0)
-           -> 4 bytes component flags mask = long hex mask (none = 0)
-           -> 4 bytes component min version = long hex value (none = 0)
-
-         * 8+ bytes optional reference movie data rate atom
-             = long unsigned offset + long ASCII text string 'rmdr'
-           -> 4 bytes flags = byte hex version + 24-bit hex flags (current = 0)
-           -> 4 bytes data rate = long integer bit rate value
-             - common analog modem rates are 1400; 2800; 3300; 5600
-             - common broadband rates are 5600; 11200; 25600; 38400; 51200; 76800; 100000
-             - common high end broadband rates are T1 = 150000; no limit/LAN = 0x7FFFFFFF
-
-         * 8+ bytes optional reference movie language atom
-             = long unsigned offset + long ASCII text string 'rmla'
-           -> 4 bytes flags = byte hex version + 24-bit hex flags (current = 0)
-           -> 2 bytes mac language = short unsigned language value (english = 0)
-
-         * 8+ bytes optional reference movie alternate group atom
-             = long unsigned offset + long ASCII text string 'rmag'
-             (structure was not provided in MoviesFormat.h of the 4.1.2 win32 sdk)
-           -> 4 bytes flags = long value set to zero
-           -> 2 bytes alternate/other = short integer track id value (none = 0)
-#endif
-		case FCC('clip'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Clipping", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('ctab'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Color Table", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
 		case FCC('iods'): 
 			if ( !ReadIodsChunk( hti, nSize - 8 ) ) 
 				return false;
@@ -647,56 +500,10 @@ int htitmp;
 			if ( !ReadEdtsChunk( hti, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('clip'): // TODO
-		case FCC('matt'): // includes 'kmat'
-		case FCC('load'):
-#if 0
-      * 8+ bytes QUICKTIME preload atom
-          = long unsigned offset + long ASCII text string 'load'
-        -> 8 bytes preload time
-            = long unsigned start time + long unsigned time length (in time units)
-        -> 4 bytes flags = long integer value
-          - flags are PreloadAlways = 1 or TrackEnabledPreload = 2
-        -> 4 bytes default hints flags = long hex data play options
-          - flags are KeepInBuffer = 0x00000004 ; HighQuality = 0x00000100 ;
-          - flags are SingleFieldPlayback = 0x00100000
-          - flags are DeinterlaceFields = 0x04000000
-
-#endif
-		case FCC('tref'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Track Reference", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break; 
-		case FCC('tapt'):
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "Track Aperture Mode Dimensions Atom", fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
-				return false;
-			break;
-#if 0
-      * 8+ bytes optional track references box
-          = long unsigned offset + long ASCII text string 'tref'
-
-         * 8+ bytes type of reference box
-             = long unsigned offset + long ASCII text string
-          -> vers. 1 box type is stream hint = 'hint'
-          -> vers. 2 box types are other dependency = 'dpnd' ; IPI declarations = 'ipir'
-          -> vers. 2 box types are elementary stream = 'mpod' ;
-          -> vers. 2 box types are synchronization (video/audio) = 'sync
-          -> QUICKTIME atom types are timecode = 'tmcd'; chapterlist = 'chap'
-          -> QUICKTIME atom types are transcript (text) = 'scpt'
-          -> QUICKTIME atom types are non-primary source (used in other track) = 'ssrc'
-           -> 4+ bytes Track IDs = long integer track numbers (Disabled Track ID = 0)
-#endif
 		case FCC('meta'): // track meta box (e.g. HEIF image sequences, Final Cut Pro 'mdta' metadata)
 			if ( !ReadMetaChunk( hti, nSize - 8 ) )
 				return false;
 			break;
-		case FCC('imap'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input Map", fcc, nSize );
-			if ( !ReadImapChunk( htitmp, nSize - 8 ) ) 
-				return false;
-			break; 
 		case FCC('free'):
 		case FCC('skip'):
 		case FCC('wide'):
@@ -844,11 +651,6 @@ int htitmp;
 			if ( !ReadDinfChunk( hti, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('hmhd'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Hint Media Header", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
 		case FCC('gmhd'): 
 			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Base Media Information Header", fcc, nSize );
 			if ( !ReadGmhdChunk( htitmp, nSize - 8 ) ) 
@@ -863,9 +665,8 @@ int htitmp;
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) ) // TODO
 				return false;
 			break;
-		case FCC('nmhd'): // TODO
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "MP4 Null Media Header", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
+		case FCC('nmhd'):
+			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
 				return false;
 			m_bMP4 = true;
 			break;
@@ -1327,92 +1128,6 @@ bool CMOVParser::ReadTkhdChunk( int hti, DWORD nChunkSize )
 	}
 }
 
-bool CMOVParser::ReadImapChunk( int hti, DWORD nParentSize )
-{ 
-#if 0
-     * 8+ bytes QUICKTIME non-primary source input map atom
-          = long unsigned offset + long ASCII text string 'imap'
-
-         * 8+ bytes input atom
-             = long unsigned offset + long ASCII text string 0x0000 + 'in'
-           -> 4 bytes atom ID = long integer atom reference (first ID = 1)
-           -> 2 bytes reserved = short value set to zero
-           -> 2 bytes number of internal atoms = short unsigned count
-           -> 4 bytes reserved = long value set to zero
-
-            * 8+ bytes input type atom
-                = 32-bit integer unsigned + long ASCII text string 0x0000 + 'ty'
-              -> 4 bytes type modifier name = long integer value
-                -> name values are matrix = 1 ; clip = 2 ;
-                -> name values are volume = 3; audio balance = 4
-                -> name values are graphics mode = 5; matrix object = 6
-                -> name values are graphics mode object = 7; image type = 'vide'
-
-            * 8+ bytes object ID atom
-                = long unsigned offset + long ASCII text string 'obid'
-              -> 4 bytes object ID = long integer value
-
-#endif
-FOURCC fcc;
-DWORD nSize;
-int htitmp;
-
-	while ( nParentSize >= 8 ) {
-		if ( GetReadTotalBytes() >= GetReadFileSize() )
-			return false;
-		if ( !ReadSizeType( nSize, fcc, hti ) )
-			return false;
-		if ( nSize < 8 ) { // size 0 (to end of file) is only allowed on top level, 1 (64-bit size) not for these atoms
-			if ( !SkipInvalidAtom( hti, fcc, nSize, nParentSize ) )
-				return false;
-			break;
-		}
-		if ( nSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
-			if ( !Settings.bForceChunkSize )
-				nSize = nParentSize;
-			else 
-				nParentSize = nSize;
-		}
-		nParentSize -= nSize;
-		if ( IsIsoBox( fcc ) ) { // ISO 14496-12 boxes, see MOVParserBoxes.cpp
-			if ( !ReadIsoBox( hti, fcc, GetReadPos() - 8, 8, nSize - 8 ) )
-				return false;
-			continue;
-		}
-		switch ( fcc ) {
-		case FCC('  in'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('  ty'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Input Type", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		case FCC('obid'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "obid???", fcc, nSize ); // TODO
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
-			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
-			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-		}
-	}
-	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
-		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
-			return false;
-	}
-	return true;
-}
-
 bool CMOVParser::ReadEdtsChunk( int hti, DWORD nChunkSize )
 { // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_3.html#//apple_ref/doc/uid/TP40000939-CH204-25579
 	PeekAtom( FCC('edts'), nChunkSize );
@@ -1421,21 +1136,6 @@ bool CMOVParser::ReadEdtsChunk( int hti, DWORD nChunkSize )
 
 bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 {
-// TODO http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap4/chapter_5_section_2.html#//apple_ref/doc/uid/TP40000939-CH206-BBCBIICE
-	static constexpr DDEFV ddefv1 = {
-		10, DDEFV::VDT_INFIX,
-		0, "English", DDEFV::DESC::VDTV_VALUE,
-		1, "French", DDEFV::DESC::VDTV_VALUE,
-		2, "German", DDEFV::DESC::VDTV_VALUE,
-		3, "Italian", DDEFV::DESC::VDTV_VALUE,
-		4, "Dutch", DDEFV::DESC::VDTV_VALUE,
-		5, "Swedish", DDEFV::DESC::VDTV_VALUE,
-		6, "Spanish", DDEFV::DESC::VDTV_VALUE,
-		7, "Danish", DDEFV::DESC::VDTV_VALUE,
-		8, "Portuguese", DDEFV::DESC::VDTV_VALUE,
-		9, "Norwegian", DDEFV::DESC::VDTV_VALUE,
-		// ...
-	};
 	PeekAtom( FCC('mdhd'), nChunkSize );
 	BYTE nVersion;
 	if ( !PeekVersion( nVersion ) )
@@ -1449,13 +1149,7 @@ bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 			DDEF::DESC::DT_APPLEDATE1904, 0, 3, "ModificationTime", nullptr, nullptr, 
 			DDEF::DESC::DT_DWORD, 0, 3, "Time Scale", nullptr, nullptr, 
 			DDEF::DESC::DT_DWORD, 0, 3, "Duration", nullptr, nullptr, 
-			DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefv1, nullptr, 
-	#if 0
-			   -> 1/8 byte ISO language padding = 1-bit value set to 0
-			   -> 1 7/8 bytes content language = 3 * 5-bits ISO 639-2 language code less 0x60
-				 - example code for english = 0x15C7
-			   -> 2 bytes QUICKTIME quality = short integer playback quality value (normal = 0)
-	#endif
+			DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefvLanguage, nullptr, 
 			DDEF::DESC::DT_WORD, 0, 3, "Quality", nullptr, nullptr, 
 		};
 		return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
@@ -1468,13 +1162,7 @@ bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 			DDEF::DESC::DT_APPLEDATE1904_64, 0, 3, "ModificationTime", nullptr, nullptr,
 			DDEF::DESC::DT_DWORD, 0, 3, "TimeScale", nullptr, nullptr, 
 			DDEF::DESC::DT_QWORD, 0, 3, "Duration", nullptr, nullptr, 
-			DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefv1, nullptr, 
-	#if 0
-			   -> 1/8 byte ISO language padding = 1-bit value set to 0
-			   -> 1 7/8 bytes content language = 3 * 5-bits ISO 639-2 language code less 0x60
-				 - example code for english = 0x15C7
-			   -> 2 bytes QUICKTIME quality = short integer playback quality value (normal = 0)
-	#endif
+			DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefvLanguage, nullptr, 
 			DDEF::DESC::DT_WORD, 0, 3, "Quality", nullptr, nullptr, 
 		};
 		return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
@@ -2106,7 +1794,7 @@ int htitmp;
 				4, nullptr, nullptr, 4, 0,
 				DDEF::DESC::DT_LOOP, 0, 3, "Texts", nullptr, nullptr, // Anzahl der Loops implizit, funktioniert das?
 				DDEF::DESC::DT_WORD, 0, 3, "Length", nullptr, nullptr, 
-				DDEF::DESC::DT_WORD, 0, 3, "Language", nullptr, nullptr, // TODO
+				DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefvLanguage, nullptr,
 				DDEF::DESC::DT_MBCSSTRING, -2, 3, "Text", nullptr, nullptr, 
 			};
 			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Text International", FccText( fcc ), nSize );
@@ -2137,25 +1825,40 @@ int htitmp;
 				return false;
 			break; }
 		case FCC('LOOP'): {
+			static constexpr DDEFV ddefv = {
+				2, DDEFV::VDT_INFIX,
+				0, "Normal Looping", DDEFV::DESC::VDTV_VALUE,
+				1, "Palindromic Looping (forward and backward)", DDEFV::DESC::VDTV_VALUE,
+			};
 			static constexpr DDEF ddef = {
 				1, "Loop", "'LOOP'", 4, 4, 
-				DDEF::DESC::DT_DWORD, 0, 3, "Indicator", nullptr, nullptr, // TODO Values are 0 for normal looping, 1 for palindromic looping
+				DDEF::DESC::DT_DWORD, 0, 3, "Indicator", &ddefv, nullptr,
 			};
 			if ( Dump( hti, 8, nSize, &ddef ) != nSize - 8 )
 				return false;
 			break; }
 		case FCC('SelO'): {
+			static constexpr DDEFV ddefv = {
+				2, DDEFV::VDT_INFIX,
+				0, "play the whole Movie", DDEFV::DESC::VDTV_VALUE,
+				1, "play only the Selection", DDEFV::DESC::VDTV_VALUE,
+			};
 			static constexpr DDEF ddef = {
 				1, "Selection Only", "'SelO'", 1, 1, 
-				DDEF::DESC::DT_BYTE, 0, 3, "Indicator", nullptr, nullptr, // TODO Byte indicating that only the selected area of the movie should be played.
+				DDEF::DESC::DT_BYTE, 0, 3, "Indicator", &ddefv, nullptr,
 			};
 			if ( Dump( hti, 8, nSize, &ddef ) != nSize - 8 )
 				return false;
 			break; }
 		case FCC('AllF'): {
+			static constexpr DDEFV ddefv = {
+				2, DDEFV::VDT_INFIX,
+				0, "Frames may be dropped", DDEFV::DESC::VDTV_VALUE,
+				1, "play all Frames, regardless of timing", DDEFV::DESC::VDTV_VALUE,
+			};
 			static constexpr DDEF ddef = {
 				1, "All Frames", "'AllF'", 1, 1, 
-				DDEF::DESC::DT_BYTE, 0, 3, "Indicator", nullptr, nullptr, // TODO Byte indicating that all frames of video should be played, regardless of timing.
+				DDEF::DESC::DT_BYTE, 0, 3, "Indicator", &ddefv, nullptr,
 			};
 			if ( Dump( hti, 8, nSize, &ddef ) != nSize - 8 )
 				return false;
@@ -2169,28 +1872,6 @@ int htitmp;
 			if (nSize > 8 && !ReadSeekFwdDump((DWORD)nSize - 8, htitmp))
 				return false;
 			break; 
-		case FCC('ptv '): // TODO "Print to Video" == Fullscreen
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Print To Video", fcc, nSize );
-			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
-				return false;
-			break;
-#if 0
-Display size 
-A 16-bit little-endian (!!!) integer indicating the display size for the movie: 0 indicates that the movie should be played at its normal size; 1 indicates that the movie should be played at double size; 2 indicates that the movie should be played at half size; 3 indicates that the movie should be scaled to fill the screen; 4 indicates that the movie should be played at its current size (this last value is normally used when the print to video atom is inserted transiently and the movie has been temporarily resized).
-
-Reserved1 
-A 16-bit integer whose value should be 0.
-
-Reserved2 
-A 16-bit integer whose value should be 0.
-
-Slide show 
-An 8-bit boolean whose value is 1 for a slide show. In slide show mode, the movie advances one frame each time the right-arrow key is pressed. Audio is muted.
-
-Play on open 
-An 8-bit boolean whose value is normally 1, indicating that the movie should play when opened. Since there is no visible controller in full-screen mode, applications should always set this field to 1 to prevent user confusion.
-
-#endif
 		case FCC('name'):
 		case FCC('hnti'):
 		case FCC('hinf'):

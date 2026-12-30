@@ -149,6 +149,8 @@ protected:
 	void ReadAddTotalBytes( QWORD n ) const { io.ior.AddTotalBytes( n ); }
 	bool ReadN( void* p, DWORD n ) const { return io.ior.ReadN( p, n ); }
 	const std::string& GetReadFileName() const { return io.ior.GetFileName(); }
+	void ReadFromMemory( const BYTE* p, QWORD n ) const { io.ior.ReadFromMemory( p, n ); }
+	void ReadFromFile() const { io.ior.ReadFromFile(); }
 
 inline DWORD Align( DWORD& n ) const { if (io.m_bAligned ) n += (n & 0x01); return n; }
 	inline DWORD Aligned( DWORD n ) const { return (io.m_bAligned ? n + (n & 0x01) : n); }

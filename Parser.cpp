@@ -80,6 +80,11 @@ template<typename T> std::string& CParser::Values( bool bInfix, int hti, T t, st
 		}
 		return s;
 	}
+	if ( ddefv->eType == DDEFV::VDT_LANGUAGE ) {
+		if ( bInfix )
+			s += " (" + codec::QuickTimeLanguageName( (WORD)t ) + ")";
+		return s;
+	}
 	if ( ddefv->eType == DDEFV::VDT_INFIX ) {
 		if ( !bInfix )
 			return s;

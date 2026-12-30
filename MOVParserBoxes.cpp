@@ -16,6 +16,7 @@
 #include "CodecVPx.h"
 #include "CodecMpegVideo.h"
 #include "CodecVC1.h"
+#include "Inflate.h"
 
 #include <cstring>
 #include <ctime>
@@ -677,6 +678,7 @@ struct CMOVIsoBoxDesc {
 		{ FCC('kind'), "Track Kind", EBoxKind::BK_LEAF, &P::Box_kind, false },
 		{ FCC('XMP_'), "XMP Metadata", EBoxKind::BK_LEAF, &P::Box_xmp, false },
 		{ FCC('sthd'), "Subtitle Media Header", EBoxKind::BK_LEAF, &P::Box_fullbox, true },
+		{ FCC('nmhd'), "MP4 Null Media Header", EBoxKind::BK_LEAF, &P::Box_fullbox, false },
 		{ FCC('pdin'), "Progressive Download Information", EBoxKind::BK_LEAF, &P::Box_pdin, true },
 		// QuickTime base media information ('gmhd' children), free space, Smooth Streaming, further extensions
 		{ FCC('tmcd'), "Timecode Media Information", EBoxKind::BK_CONTAINER, nullptr, false },
@@ -695,6 +697,37 @@ struct CMOVIsoBoxDesc {
 		{ FCC('dvc1'), "VC-1 Configuration", EBoxKind::BK_LEAF, &P::Box_dvc1, false },
 		{ FCC('taic'), "TAI Clock Information", EBoxKind::BK_LEAF, &P::Box_taic, false },
 		{ FCC('chrm'), "Chroma Information (QuickTime, undocumented)", EBoxKind::BK_LEAF, &P::Box_hex, false },
+		// QuickTime: reference movies, compressed movie, clipping, preload settings, color table, ...
+		{ FCC('mdra'), "Movie Data Reference", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('dref'), "Data References", EBoxKind::BK_LEAF, &P::Box_dref, false },
+		{ FCC('rmra'), "Reference Movie", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('rmda'), "Reference Movie Descriptor", EBoxKind::BK_CONTAINER, nullptr, false },
+		{ FCC('rdrf'), "Data Reference", EBoxKind::BK_LEAF, &P::Box_rdrf, false },
+		{ FCC('rmqu'), "Quality", EBoxKind::BK_LEAF, &P::Box_rmqu, false },
+		{ FCC('rmcs'), "CPU Speed", EBoxKind::BK_LEAF, &P::Box_rmcs, false },
+		{ FCC('rmvc'), "Version Check", EBoxKind::BK_LEAF, &P::Box_rmvc, false },
+		{ FCC('rmcd'), "Component Check", EBoxKind::BK_LEAF, &P::Box_rmcd, false },
+		{ FCC('rmdr'), "Data Rate", EBoxKind::BK_LEAF, &P::Box_rmdr, false },
+		{ FCC('rmla'), "Language", EBoxKind::BK_LEAF, &P::Box_rmla, false },
+		{ FCC('rmag'), "Alternate Group", EBoxKind::BK_LEAF, &P::Box_rmag, false },
+		{ FCC('cmov'), "Compressed Movie", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('dcom'), "Data Compression", EBoxKind::BK_LEAF, &P::Box_dcom, false },
+		{ FCC('cmvd'), "Compressed Movie Data", EBoxKind::BK_LEAF, &P::Box_cmvd, false },
+		{ FCC('clip'), "Clipping", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('crgn'), "Clipping Region", EBoxKind::BK_LEAF, &P::Box_crgn, false },
+		{ FCC('matt'), "Track Matte", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('kmat'), "Compressed Matte", EBoxKind::BK_LEAF, &P::Box_kmat, false },
+		{ FCC('load'), "Track Load Settings", EBoxKind::BK_LEAF, &P::Box_load, true },
+		{ FCC('ctab'), "Color Table", EBoxKind::BK_LEAF, &P::Box_ctab, true },
+		{ FCC('hmhd'), "Hint Media Header", EBoxKind::BK_LEAF, &P::Box_hmhd, true },
+		{ FCC('tapt'), "Track Aperture Mode Dimensions", EBoxKind::BK_CONTAINER, nullptr, true },
+		{ FCC('clef'), "Clean Aperture Dimensions", EBoxKind::BK_LEAF, &P::Box_tapt, false },
+		{ FCC('prof'), "Production Aperture Dimensions", EBoxKind::BK_LEAF, &P::Box_tapt, false },
+		{ FCC('enof'), "Encoded Pixels Dimensions", EBoxKind::BK_LEAF, &P::Box_tapt, false },
+		{ FCC('imap'), "Input Map (non-primary Sources)", EBoxKind::BK_LEAF, &P::Box_imap, true },
+		{ FCC('ptv '), "Print To Video", EBoxKind::BK_LEAF, &P::Box_ptv, false },
+		{ FCC('xml '), "XML Metadata", EBoxKind::BK_LEAF, &P::Box_xml, true },
+		{ FCC('bxml'), "Binary XML Metadata", EBoxKind::BK_LEAF, &P::Box_bxml, true },
 		{ FCC('bmdc'), "Blackmagic Design Camera Information (private)", EBoxKind::BK_LEAF, &P::Box_hex, false },
 	};
 	for ( const auto& box : boxes )
@@ -4331,7 +4364,7 @@ void CMOVParser::DecodeCamm( int hti, const BYTE* p, DWORD n ) const
 /*static*/ bool CMOVParser::IsUdtaIsoBox( FOURCC fcc )
 {
 	return fcc == FCC('chpl') || fcc == FCC('loci') || fcc == FCC_XYZ || fcc == FCC('yrrc') || fcc == FCC('albm') || fcc == FCC('kind')
-		|| fcc == FCC('XMP_') || fcc == FCC('ludt') || fcc == FCC('uuid');
+		|| fcc == FCC('XMP_') || fcc == FCC('ludt') || fcc == FCC('uuid') || fcc == FCC('ptv ');
 }
 
 void CMOVParser::BeginTrack()
@@ -5740,4 +5773,318 @@ void CMOVParser::Box_tcmi( int hti, CBoxReader& r )
 		const BYTE nLen = r.U8();
 		Value( hti, 3, "FontName", "\"" + Utf8( r.String( std::min<DWORD>( nLen, r.Remaining() ) ) ) + "\"" );
 	}
+}
+
+// =========================================================================================================================
+// QuickTime atoms (QTFF, MoviesFormat.h)
+
+static std::string DataRefTypeText( FOURCC fcc )
+{
+	const char* s = fcc == FCC('alis') ? "Mac OS file alias" : fcc == FCC('rsrc') ? "Mac OS file alias with resource" : fcc == FCC('url ') ? "URL" : fcc == FCC('urn ') ? "URN" : nullptr;
+	return FccText( fcc ) + (s ? " (" + std::string( s ) + ")" : std::string());
+}
+
+void CMOVParser::DataReference( int hti, FOURCC fccType, DWORD nFlags, CBoxReader& r ) const
+{
+	if ( fccType == FCC('url ') || fccType == FCC('urn ') ) {
+		if ( r.Remaining() > 0 )
+			Value( hti, 2, fccType == FCC('url ') ? "URL" : "URN", "\"" + Utf8( r.CString() ) + "\"" );
+		if ( r.Remaining() > 0 && fccType == FCC('urn ') )
+			Value( hti, 2, "URL", "\"" + Utf8( r.CString() ) + "\"" );
+	}
+	else if ( r.Remaining() > 0 )
+		HexValue( hti, 3, "Data", r, r.Remaining() );
+	else if ( (nFlags & 1) == 0 )
+		OSNodeCreateAlert( hti, MOV_WARNING, "Data Reference without Data!" );
+}
+
+void CMOVParser::Box_dref( int hti, CBoxReader& r ) // in 'mdra', the 'dref' in 'dinf' is dumped by ReadDinfChunk()
+{
+	FOURCC fccType = 0;
+	if ( r.Has( 4 ) )
+		memcpy( &fccType, r.Data(), sizeof( fccType ) );
+	if ( fccType == FCC('alis') || fccType == FCC('rsrc') || fccType == FCC('url ') ) { // one reference without entry header
+		Value( hti, 2, "ReferenceType", DataRefTypeText( r.Fcc() ) );
+		BYTE v; DWORD f;
+		DecodeFullBoxHeader( hti, r, v, f );
+		DataReference( hti, fccType, f, r );
+		return;
+	}
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	const DWORD nCount = r.U32();
+	Value( hti, 3, "EntryCount", Num( nCount ) );
+	for ( DWORD i = 0; i < nCount && r.Remaining() >= 12; ++i ) {
+		const QWORD nPos = r.FilePos();
+		const DWORD nSize = r.U32();
+		const FOURCC fcc = r.Fcc();
+		if ( nSize < 12 || nSize - 8 > r.Remaining() ) {
+			OSNodeCreateAlert( hti, MOV_ERROR, "Invalid Box Size " + Num( nSize ) + " for " + FccText( fcc ) + "!" );
+			break;
+		}
+		CBoxReader e = r.Sub( nSize - 8 );
+		const int h = OSNodeCreate( hti, nPos, "Data Reference: " + DataRefTypeText( fcc ), FccText( fcc ), (QWORD)nSize );
+		DecodeFullBoxHeader( h, e, v, f );
+		DataReference( h, fcc, f, e );
+	}
+}
+
+void CMOVParser::Box_rdrf( int hti, CBoxReader& r )
+{
+	const DWORD nFlags = r.U32();
+	Value( hti, 2, "Flags", Hex( nFlags, 8 ) + ((nFlags & 1) ? " (movie is in this file)" : "") );
+	const FOURCC fccType = r.Fcc();
+	Value( hti, 2, "ReferenceType", DataRefTypeText( fccType ) );
+	const DWORD nSize = r.U32();
+	Value( hti, 3, "DataSize", Num( nSize ) );
+	CBoxReader d = r.Sub( nSize );
+	DataReference( hti, fccType, nFlags, d );
+}
+
+void CMOVParser::Box_rmqu( int hti, CBoxReader& r )
+{
+	Value( hti, 2, "Quality", Num( r.U32() ) + " (the movie with the highest value is preferred)" );
+}
+
+void CMOVParser::Box_rmcs( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 2, "CPUSpeed", Num( r.U16() ) + " (100 slowest .. 500 fastest)" );
+}
+
+void CMOVParser::Box_rmvc( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 2, "SoftwarePackage", FccText( r.Fcc() ) );
+	const DWORD n1 = r.U32(), n2 = r.U32();
+	const WORD nCheck = r.U16();
+	if ( nCheck == 1 )
+		Value( hti, 2, "Check", "1 (version & " + Hex( n2, 8 ) + " == " + Hex( n1, 8 ) + ")" );
+	else {
+		Value( hti, 2, "Check", Num( nCheck ) + (nCheck == 0 ? " (minimum version " + Hex( n1, 8 ) + ")" : std::string( " (unknown), version " ) + Hex( n1, 8 )) );
+		Value( hti, 3, "Mask", Hex( n2, 8 ) );
+	}
+}
+
+void CMOVParser::Box_rmcd( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 2, "ComponentType", FccText( r.Fcc() ) );
+	Value( hti, 2, "ComponentSubtype", FccText( r.Fcc() ) );
+	const FOURCC fcc = r.Fcc();
+	Value( hti, 2, "ComponentManufacturer", fcc ? FccText( fcc ) : "0 (any)" );
+	Value( hti, 3, "ComponentFlags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "ComponentFlagsMask", Hex( r.U32(), 8 ) );
+	Value( hti, 2, "MinimumVersion", Hex( r.U32(), 8 ) );
+}
+
+void CMOVParser::Box_rmdr( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	const DWORD nRate = r.U32(); // in hundreds of bits per second
+	Value( hti, 2, "DataRate", Num( nRate ) + (nRate == 0x7fffffff ? std::string( " (no limit, LAN)" ) : " (" + Num( (QWORD)nRate * 100 ) + " bit/s)") );
+}
+
+void CMOVParser::Box_rmla( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	const WORD nLanguage = r.U16();
+	Value( hti, 2, "Language", Num( nLanguage ) + " (" + codec::QuickTimeLanguageName( nLanguage ) + ")" );
+}
+
+void CMOVParser::Box_rmag( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 2, "AlternateGroup", Num( r.U16() ) );
+}
+
+void CMOVParser::Box_dcom( int hti, CBoxReader& r )
+{
+	m_fccMovieCompression = r.Fcc();
+	Value( hti, 2, "Compression", FccText( m_fccMovieCompression ) + (m_fccMovieCompression == FCC('zlib') ? " (Deflate)" : m_fccMovieCompression == FCC('adec') ? " (Apple Compression)" : "") );
+}
+
+void CMOVParser::Box_cmvd( int hti, CBoxReader& r )
+{
+	const DWORD nSize = r.U32();
+	Value( hti, 2, "UncompressedSize", Num( nSize ) );
+	const DWORD n = r.Remaining();
+	const BYTE* p = r.Bytes( n );
+	if ( m_bCompressedMovie ) {
+		OSNodeCreateAlert( hti, MOV_ERROR, "Compressed Movie inside a Compressed Movie, not decoded!" );
+		return;
+	}
+	if ( m_fccMovieCompression != FCC('zlib') ) {
+		OSNodeCreateAlert( hti, MOV_WARNING, "Compression " + FccText( m_fccMovieCompression ) + " not supported, not decoded!" );
+		return;
+	}
+	std::vector<BYTE> v;
+	const bool bOk = CInflate::Zlib( p, n, MAX_DECODE_BOX_SIZE, v );
+	if ( !bOk )
+		OSNodeCreateAlert( hti, MOV_ERROR, "Compressed Data damaged, " + Num( (QWORD)v.size() ) + " bytes decompressed!" );
+	else if ( v.size() != nSize )
+		OSNodeCreateAlert( hti, MOV_WARNING, "Uncompressed Size is " + Num( (QWORD)v.size() ) + ", not " + Num( nSize ) + "!" );
+	if ( v.size() < 8 || memcmp( v.data() + 4, "moov", 4 ) != 0 ) {
+		OSNodeCreateAlert( hti, MOV_ERROR, "Decompressed Data is no 'moov' Atom!" );
+		return;
+	}
+	const DWORD nMovie = MovBE32( v.data() );
+	if ( nMovie != v.size() )
+		OSNodeCreateAlert( hti, MOV_WARNING, "Atom Size " + Num( nMovie ) + " differs from the decompressed size " + Num( (QWORD)v.size() ) + "!" );
+	const int h = OSNodeCreate( hti, 0, "Movie (decompressed, positions are relative to its start)", FCC('moov'), v.size() );
+	m_bCompressedMovie = true;
+	ReadFromMemory( v.data(), v.size() );
+	ReadSeek( 8 );
+	if ( !ReadMoovChunk( h, static_cast<DWORD>( std::min<size_t>( std::max<DWORD>( nMovie, 8 ), v.size() ) ) - 8 ) )
+		OSNodeCreateAlert( h, MOV_ERROR, "Decompressed Movie damaged!" );
+	ReadFromFile();
+	m_bCompressedMovie = false;
+}
+
+void CMOVParser::Box_crgn( int hti, CBoxReader& r )
+{
+	const WORD nSize = r.U16();
+	Value( hti, 3, "RegionSize", Num( nSize ) );
+	const short nTop = r.S16(), nLeft = r.S16(), nBottom = r.S16(), nRight = r.S16();
+	Value( hti, 2, "Boundary", "left " + Num( nLeft ) + ", top " + Num( nTop ) + ", right " + Num( nRight ) + ", bottom " + Num( nBottom ) );
+	if ( r.Remaining() > 0 )
+		HexValue( hti, 3, "RegionData", r, r.Remaining() );
+}
+
+void CMOVParser::Box_kmat( int hti, CBoxReader& r )
+{
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	HexValue( hti, 3, "MatteImageDescriptionAndData", r, r.Remaining() );
+}
+
+void CMOVParser::Box_load( int hti, CBoxReader& r )
+{
+	Value( hti, 2, "PreloadStartTime", Num( r.U32() ) );
+	const DWORD nDuration = r.U32();
+	Value( hti, 2, "PreloadDuration", nDuration == 0xffffffff ? "to the end of the track" : Num( nDuration ) );
+	const DWORD nFlags = r.U32();
+	Value( hti, 2, "PreloadFlags", Num( nFlags ) + (nFlags == 1 ? " (always)" : nFlags == 2 ? " (only if the track is enabled)" : "") );
+	const DWORD nHints = r.U32();
+	std::string s;
+	for ( const auto& [nBit, sName] : { std::pair<DWORD, const char*>{ 0x4, "keep in buffer" }, { 0x100, "high quality" }, { 0x100000, "single field playback" }, { 0x4000000, "deinterlace fields" } } )
+		if ( nHints & nBit )
+			s += (s.empty() ? "" : ", ") + std::string( sName );
+	Value( hti, 2, "DefaultHints", Hex( nHints, 8 ) + (s.empty() ? s : " (" + s + ")") );
+}
+
+void CMOVParser::Box_ctab( int hti, CBoxReader& r )
+{
+	Value( hti, 3, "Seed", Num( r.U32() ) );
+	Value( hti, 3, "Flags", Hex( r.U16(), 4 ) );
+	const DWORD nCount = (DWORD)r.U16() + 1; // stored: index of the last entry
+	Value( hti, 2, "Colors", Num( nCount ) );
+	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
+		const WORD nIndex = r.U16(), nRed = r.U16(), nGreen = r.U16(), nBlue = r.U16();
+		if ( !r.Overrun() && ShowEntry( i ) )
+			OSNodeCreateValue( hti, "Color #" + Num( i ) + ": value " + Num( nIndex ) + ", RGB " + Hex( nRed, 4 ) + "," + Hex( nGreen, 4 ) + "," + Hex( nBlue, 4 ) );
+	}
+	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
+}
+
+void CMOVParser::Box_tapt( int hti, CBoxReader& r ) // 'clef', 'prof', 'enof'
+{
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	const DWORD nWidth = r.U32(), nHeight = r.U32();
+	Value( hti, 2, "Dimensions", Fixed16_16( nWidth ) + " x " + Fixed16_16( nHeight ) );
+}
+
+static const char* InputTypeName( DWORD n )
+{
+	static constexpr const char* s_a[] = { "?", "matrix", "clip", "volume", "audio balance", "graphics mode", "matrix object", "graphics mode object" };
+	return n == 0x76696465 ? "image, 'vide'" : n < std::size( s_a ) ? s_a[n] : "?";
+}
+
+void CMOVParser::Box_imap( int hti, CBoxReader& r ) // QT atom containers: '\0\0in' with the children '\0\0ty' and 'obid'
+{
+	auto Header = [&]( CBoxReader& p, int h, QWORD& nPos, DWORD& nSize, FOURCC& fcc, DWORD nMin ) {
+		nPos = p.FilePos();
+		nSize = p.U32();
+		fcc = p.Fcc();
+		if ( nSize >= nMin && nSize - 8 <= p.Remaining() )
+			return true;
+		OSNodeCreateAlert( h, MOV_ERROR, "Invalid Atom Size " + Num( nSize ) + " for " + FccText( fcc ) + "!" );
+		HexValue( h, 3, "Rest", p, p.Remaining() );
+		return false;
+	};
+	auto Is = []( FOURCC fcc, char c1, char c2 ) { // the leading characters are zeros
+		const BYTE* p = reinterpret_cast<const BYTE*>( &fcc );
+		return p[0] == 0 && p[1] == 0 && p[2] == (BYTE)c1 && p[3] == (BYTE)c2;
+	};
+	QWORD nPos; DWORD nSize; FOURCC fcc;
+	while ( r.Remaining() >= 8 && Header( r, hti, nPos, nSize, fcc, 8 ) ) {
+		CBoxReader e = r.Sub( nSize - 8 );
+		if ( !Is( fcc, 'i', 'n' ) ) {
+			const int h = OSNodeCreate( hti, nPos, "??? Atom", FccText( fcc ), (QWORD)nSize );
+			HexValue( h, 3, "Data", e, e.Remaining() );
+			continue;
+		}
+		const int h = OSNodeCreate( hti, nPos, "Input", "'in'", (QWORD)nSize );
+		Value( h, 2, "AtomID", Num( e.U32() ) );
+		e.Skip( 2 ); // reserved
+		const WORD nChildren = e.U16();
+		Value( h, 3, "ChildCount", Num( nChildren ) );
+		e.Skip( 4 ); // reserved
+		while ( e.Remaining() >= 8 && Header( e, h, nPos, nSize, fcc, 8 ) ) {
+			CBoxReader c = e.Sub( nSize - 8 );
+			if ( Is( fcc, 't', 'y' ) && c.Remaining() == 4 ) {
+				const DWORD n = c.U32();
+				Value( h, 2, "InputType", Num( n ) + " (" + InputTypeName( n ) + ")" );
+			}
+			else if ( fcc == FCC('obid') && c.Remaining() == 4 )
+				Value( h, 2, "ObjectID", Num( c.U32() ) );
+			else
+				HexValue( h, 3, "Atom " + FccText( fcc ), c, c.Remaining() );
+		}
+		if ( e.Overrun() )
+			OSNodeCreateAlert( h, MOV_ERROR, "Atom too short, data missing!" );
+	}
+}
+
+void CMOVParser::Box_hmhd( int hti, CBoxReader& r )
+{
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	Value( hti, 2, "MaxPDUSize", Num( r.U16() ) );
+	Value( hti, 2, "AvgPDUSize", Num( r.U16() ) );
+	Value( hti, 2, "MaxBitrate", Num( r.U32() ) );
+	Value( hti, 2, "AvgBitrate", Num( r.U32() ) );
+	Value( hti, 3, "Reserved", Num( r.U32() ) );
+}
+
+void CMOVParser::Box_xml( int hti, CBoxReader& r )
+{
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	DWORD n = r.Remaining();
+	const BYTE* p = r.Bytes( n );
+	while ( n > 0 && p[n - 1] == 0 ) // zero terminated string
+		--n;
+	XmlText( hti, "XML", p, n );
+}
+
+void CMOVParser::Box_bxml( int hti, CBoxReader& r )
+{
+	BYTE v; DWORD f;
+	DecodeFullBoxHeader( hti, r, v, f );
+	HexValue( hti, 3, "BinaryXML", r, r.Remaining() );
+}
+
+void CMOVParser::Box_ptv( int hti, CBoxReader& r ) // print to video (full screen mode)
+{
+	static constexpr const char* s_aSize[] = { "normal", "double", "half", "full screen", "current" };
+	WORD nSize = r.U8(); // this field is little endian
+	nSize = static_cast<WORD>( nSize | r.U8() << 8 );
+	Value( hti, 2, "DisplaySize", Num( nSize ) + " (" + (nSize < std::size( s_aSize ) ? s_aSize[nSize] : "unknown") + ")" );
+	Value( hti, 3, "Reserved1", Num( r.U16() ) );
+	Value( hti, 3, "Reserved2", Num( r.U16() ) );
+	const BYTE nSlideShow = r.U8(), nPlay = r.U8();
+	Value( hti, 2, "SlideShow", Num( nSlideShow ) + (nSlideShow ? " (yes)" : " (no)") );
+	Value( hti, 2, "PlayOnOpen", Num( nPlay ) + (nPlay ? " (yes)" : " (no)") );
 }
