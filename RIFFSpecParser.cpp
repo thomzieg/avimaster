@@ -1038,7 +1038,7 @@ bool CRIFFSpecParser::RIFFDumpWaveSmplChunk( int hti, DWORD nSize )
 bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
 {
 	static constexpr DDEF ddef = {
-		8, "WAVE Instrument Chunk", "'inst'", 7, 7,
+		7, "WAVE Instrument Chunk", "'inst'", 7, 7,
 		{
 			DDEF::DESC::DT_BYTE, 0, 2, "UnshiftedNote", nullptr, nullptr,
 			DDEF::DESC::DT_SBYTE, 0, 2, "FineTune", nullptr, nullptr,

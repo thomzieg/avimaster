@@ -209,7 +209,7 @@ bool CASFParser::DumpIndexObject( int hti, DWORD nSize )
 		3, "Nearest Past Cleanpoint (standard)", DDEFV::DESC::VDTV_VALUE,
 	};
 	static constexpr DDEF ddef = {
-		12, "Index", "{d6e229d3-35da-11d1-9034-00a0c90349be}", 26, 0,
+		14, "Index", "{d6e229d3-35da-11d1-9034-00a0c90349be}", 26, 0,
 		DDEF::DESC::DT_DWORD, 0, 3, "IndexEntryTimeInterval", nullptr, nullptr,
 		DDEF::DESC::DT_WORD, 0, 3, "IndexSpecifiersCount", nullptr, nullptr,
 		DDEF::DESC::DT_DWORD, 0, 2, "IndexBlocksCount", nullptr, nullptr,

@@ -207,7 +207,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSiz
 	}
 	if ( nChunkSize < nSize )
 		nChunkSize = nSize;
-	DWORD nRead = Aligned( nSize ) - nFilePosOffset;
+	DWORD nRead = nSize - nFilePosOffset;
 	const QWORD nLeft = (GetReadPos() < GetReadFileSize() ? GetReadFileSize() - GetReadPos() : 0);
 	if ( nRead > nLeft ) { // never allocate more than the file can deliver, the structure is dumped as far as present
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Structure exceeds the File by " + ToString( nRead - nLeft ) + " Bytes, File may be truncated!" );
@@ -218,7 +218,10 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, DWORD nSize, DWORD nChunkSiz
 	std::vector<BYTE> v( (size_t)nRead + 1 );
 	if ( !ReadBytes( v.data(), nRead, hti ) )
 		return 0;
-	return Dump( hti, nFilePosOffset + nRead, v.data(), nRead, std::max( Aligned( nChunkSize ), nFilePosOffset + nRead ), ddef, nMaxCount );
+	const DWORD n = Dump( hti, nFilePosOffset + nRead, v.data(), nRead, std::max( Aligned( nChunkSize ), nFilePosOffset + nRead ), ddef, nMaxCount );
+	if ( Aligned( nSize ) > nSize && GetReadPos() < GetReadFileSize() ) // the padding byte is not part of the data
+		ReadSeekFwdDump( 1 );
+	return n;
 }
 
 DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, DWORD nChunkSize, const DDEF* ddef, DWORD nMaxCount ) const
