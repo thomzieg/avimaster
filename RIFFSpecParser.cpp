@@ -422,7 +422,7 @@ int htitmp;
 
 	switch( fcc2 ) {
 	case FCC('WAVE'):
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF WAVE Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF WAVE Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		m_sType = ".WAV (Wave)";
 		{
 			m_w = WAVSTATE();
@@ -430,11 +430,11 @@ int htitmp;
 			WaveFinish( htitmp );
 			return e; }
 	case FCC('RMID'):
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Midi Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Midi Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		m_sType = ".MID (Midi)";
 		return RIFFReadMidiChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('AIFF'):
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio Interchange File Format Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio Interchange File Format Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		m_sType = "AIFF (Audio Interchange)";
 		{
 			m_a = AIFFSTATE();
@@ -442,7 +442,7 @@ int htitmp;
 			AiffFinish( htitmp );
 			return e; }
 	case FCC('AIFC'):
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio Interchange File Format - Compressed Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio Interchange File Format - Compressed Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		m_sType = "AIFC (Audio Interchange Compressed)";
 		{
 			m_a = AIFFSTATE();
@@ -451,20 +451,20 @@ int htitmp;
 			AiffFinish( htitmp );
 			return e; }
 	case FCC('8SVX'):
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio 8-bit Sampled Sound Format Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Audio 8-bit Sampled Sound Format Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		m_sType = "8SVX (8-Bit Sampled Sound)";
 		return RIFFReadAiffChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('    '): 
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Interchange File Format Bag Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "Interchange File Format Bag Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		return RIFFReadAiffChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('FORC'): // MS Force Feedback Direct Input, seltsames Format...
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF MS DirectInput Force Feedback Effect Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF MS DirectInput Force Feedback Effect Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_FATAL, "This is not a standard RIFF File Format!" );
 		if ( !ReadSeekFwdDump( 16, htitmp ) ) // Skip strange bytes ???
 			return CRIFFParser::ERET::ER_EOF;
 		return RIFFReadGenericChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	default:
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Unknown Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Unknown Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		return RIFFReadGenericChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	}
 }
@@ -487,7 +487,7 @@ const auto FlushBadTokens = [&]() {
 	nBadBytes = 0;
 };
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() ) {
 			FlushBadTokens();
 			return CRIFFParser::ERET::ER_EOF;
@@ -504,20 +504,20 @@ const auto FlushBadTokens = [&]() {
 		bool bFromDs64 = (nSize64 != nSize);
 		m_w.bPrevOdd = (nSize64 & 1) != 0;
 		m_w.fccPrev = fcc;
-		m_w.nPrevPos = GetReadPos() - 8;
-		if ( nSize64 > nParentSize - 8 /*fcc size*/ || Aligned64( nSize64 ) > nParentSize - 8 /*fcc size*/ ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
+		m_w.nPrevPos = GetReadPos() - RIFF_CHUNKHEADERSIZE;
+		if ( nSize64 > nParentSize - RIFF_CHUNKHEADERSIZE || Aligned64( nSize64 ) > nParentSize - RIFF_CHUNKHEADERSIZE ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
 			// truncated file: the parent ends at the end of the file and the size was already reported as exceeding the file by ReadSize()
-			const bool bTruncated = !bFromDs64 && !(m_bRF64 && nSize == 0xFFFFFFFF) && !IsNetworkByteorder() && GetReadPos() + nSize64 > GetReadFileSize() && GetReadPos() - 8 + nParentSize >= GetReadFileSize();
+			const bool bTruncated = !bFromDs64 && !(m_bRF64 && nSize == 0xFFFFFFFF) && !IsNetworkByteorder() && GetReadPos() + nSize64 > GetReadFileSize() && GetReadPos() - RIFF_CHUNKHEADERSIZE + nParentSize >= GetReadFileSize();
 			if ( !bTruncated )
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize || nSize64 > (fcc == FCC('data') ? 0xFFFFFFFFFFFFFFF0ull : 0xFFFFFFF0ull) ) // forced size must not wrap
-				nSize64 = nParentSize - 8 /*fcc size*/;
+				nSize64 = nParentSize - RIFF_CHUNKHEADERSIZE;
 			else
-				nParentSize = Aligned64( nSize64 ) + 8;
+				nParentSize = Aligned64( nSize64 ) + RIFF_CHUNKHEADERSIZE;
 		}
-		nParentSize -= std::min<QWORD>( nParentSize, Aligned64( nSize64 ) + 8 /*fcc size*/ );
+		nParentSize -= std::min<QWORD>( nParentSize, Aligned64( nSize64 ) + RIFF_CHUNKHEADERSIZE );
 		if ( fcc != FCC('data') && nSize64 > 0xFFFFFFF0ull ) { // only 'data' may exceed 32 bit (RF64)
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize64 + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize64 + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Chunk too large, skipped!" );
 			if ( !ReadSeekFwdDump( Aligned64( nSize64 ), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
@@ -534,7 +534,7 @@ const auto FlushBadTokens = [&]() {
 		switch ( fcc ) {
 		case FCC('LIST'):
 			if ( nSize < 4 /*fcc*/ ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Token Size too small!" );
 				if ( nSize > 0 && !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
@@ -542,7 +542,7 @@ const auto FlushBadTokens = [&]() {
 			}
 			nSize -= 4 /*fcc*/;
 			if ( bLowerList ) // before the list is decoded: the decoders return at the end of the file
-				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "Non-standard lowercase chunk id 'list' at " + ToString( GetReadPos() - 8 ) + ", decoded as 'LIST'" );
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "Non-standard lowercase chunk id 'list' at " + ToString( GetReadPos() - RIFF_CHUNKHEADERSIZE ) + ", decoded as 'LIST'" );
 			if ( !ReadType( fcc, hti ) )
 				return CRIFFParser::ERET::ER_EOF;
 
@@ -573,12 +573,12 @@ const auto FlushBadTokens = [&]() {
 					return CRIFFParser::ERET::ER_EOF;
 				if ( !ReadAlign( nSize ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			}
 			break;
 		case FCC('fmt '):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE StreamFormat Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE StreamFormat Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			p = new BYTE[std::max<DWORD>( nSize, 64 /*>= largest fixed WAVEFORMAT struct*/ ) + 1](); // zero-padded: header fields beyond nSize read as 0
 			if ( !ReadBytes( p, Aligned( nSize ), htitmp ) ) {
 				delete[] p;
@@ -616,7 +616,7 @@ const auto FlushBadTokens = [&]() {
 			break;
 		case FCC('wavu'): // ???
 		case FCC('alia'): // ???
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE ??? Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE ??? Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break;
@@ -625,7 +625,7 @@ const auto FlushBadTokens = [&]() {
 				return CRIFFParser::ERET::ER_EOF;
 			break;
 		case FCC('data'): // Data Chunk
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE Data Chunk", fcc, nSize64 + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE Data Chunk", fcc, nSize64 + RIFF_CHUNKHEADERSIZE );
 			if ( bFromDs64 )
 				OSNodeCreateValue( htitmp, "Size from 'ds64': " + ToString( nSize64 ) );
 			WaveNoteData( GetReadPos(), nSize64 );
@@ -637,7 +637,7 @@ const auto FlushBadTokens = [&]() {
 				return CRIFFParser::ERET::ER_EOF;
 			break;
 		case FCC('mpeg'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE EBU MPEG-extension data Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE EBU MPEG-extension data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( nSize, htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break;
@@ -665,23 +665,23 @@ const auto FlushBadTokens = [&]() {
 				default:
 					if ( nBadTokens > 0 && !ISFCC_ALNUM( fcc ) ) { // garbage continues, counted only
 						++nBadTokens;
-						nBadBytes += Aligned( nSize ) + 8ull;
-						m_nJunkSize += nSize + 8;
+						nBadBytes += (QWORD)Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
+						m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 						if ( !ReadSeekFwdDump( Aligned( nSize ) ) ) {
 							FlushBadTokens();
 							return CRIFFParser::ERET::ER_EOF;
 						}
 						break;
 					}
-					htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+					htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 					if ( !ISFCC_ALNUM( fcc ) ) { // garbage: following garbage tokens are aggregated
 						nBadTokens = 1;
-						nBadBytes = Aligned( nSize ) + 8ull;
+						nBadBytes = (QWORD)Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 					}
 					if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 						return CRIFFParser::ERET::ER_EOF;
-					m_nJunkSize += nSize + 8;
+					m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				}
 			}
 			break;
@@ -702,19 +702,19 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadWaveAdtlChunk( int hti, DWORD nParent
 FOURCC fcc;
 DWORD nSize;
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( nSize > nParentSize - 8 /*fcc size*/ || Aligned( nSize ) > nParentSize - 8 /*fcc size*/ ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
+		if ( nSize > nParentSize - RIFF_CHUNKHEADERSIZE || Aligned( nSize ) > nParentSize - RIFF_CHUNKHEADERSIZE ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize || nSize > 0xFFFFFFF0 ) // forced size must not wrap
-				nSize = nParentSize - 8 /*fcc size*/;
+				nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + 8 /*fcc size*/ );
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
 
 		switch ( fcc ) {
 		case FCC('note'): // Note Chunk 
@@ -735,11 +735,11 @@ DWORD nSize;
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		default:
-			int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+			int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		}
 	}
@@ -757,23 +757,23 @@ FOURCC fcc;
 DWORD nSize;
 int htitmp;
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( nSize > nParentSize - 8 /*fcc size*/ || Aligned( nSize ) > nParentSize - 8 /*fcc size*/ ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
+		if ( nSize > nParentSize - RIFF_CHUNKHEADERSIZE || Aligned( nSize ) > nParentSize - RIFF_CHUNKHEADERSIZE ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize || nSize > 0xFFFFFFF0 ) // forced size must not wrap
-				nSize = nParentSize - 8 /*fcc size*/;
+				nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + 8 /*fcc size*/ );
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
 
 		switch ( fcc ) {
 		case FCC('data'): // Data Chunk
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE Data Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE Data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( nSize /*+ (nSize & 0x01)*/, (Settings.nVerbosity >= 5 ? htitmp : 0) ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break;
@@ -782,11 +782,11 @@ int htitmp;
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( !ReadSeekFwdDump( nSize /*+ (nSize & 0x01)*/, htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		}
 	}
@@ -813,7 +813,7 @@ const auto FlushBadTokens = [&]() {
 	nBadBytes = 0;
 };
 	
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() ) {
 			FlushBadTokens();
 			return CRIFFParser::ERET::ER_EOF;
@@ -824,14 +824,14 @@ const auto FlushBadTokens = [&]() {
 		}
 		if ( nBadTokens > 0 && ISFCC_ALNUM( fcc ) )
 			FlushBadTokens();
-		if ( nSize > nParentSize - 8 /*fcc size*/ || Aligned( nSize ) > nParentSize - 8 /*fcc size*/ ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
+		if ( nSize > nParentSize - RIFF_CHUNKHEADERSIZE || Aligned( nSize ) > nParentSize - RIFF_CHUNKHEADERSIZE ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize || nSize > 0xFFFFFFF0 ) // forced size must not wrap
-				nSize = nParentSize - 8 /*fcc size*/;
+				nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + 8 /*fcc size*/ );
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
 
 		switch ( fcc ) {
 		case FCC('FORM'): // IFF 
@@ -843,7 +843,7 @@ const auto FlushBadTokens = [&]() {
 		case FCC('LIST'): {
 			FOURCC lfcc = fcc;
 			if ( nSize < 4 /*fcc*/ ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", lfcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", lfcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Token Size too small!" );
 				if ( nSize > 0 && !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
@@ -868,12 +868,12 @@ const auto FlushBadTokens = [&]() {
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('VHDR'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "8SVX Header Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "8SVX Header Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('BODY'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "8SVX Body Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "8SVX Body Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
@@ -886,22 +886,22 @@ const auto FlushBadTokens = [&]() {
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('MIDI'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Midi Data Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Midi Data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('AESD'):  
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Audio Recording Chunk", fcc, nSize + 12 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Audio Recording Chunk", fcc, nSize + 12 );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('CHAN'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Channel Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Channel Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('COMT'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Comment Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Comment Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
@@ -952,23 +952,23 @@ const auto FlushBadTokens = [&]() {
 				default:
 					if ( nBadTokens > 0 && !ISFCC_ALNUM( fcc ) ) { // garbage continues, counted only
 						++nBadTokens;
-						nBadBytes += Aligned( nSize ) + 8ull;
-						m_nJunkSize += nSize + 8;
+						nBadBytes += (QWORD)Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
+						m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 						if ( !ReadSeekFwdDump( Aligned( nSize ) ) ) {
 							FlushBadTokens();
 							return CRIFFParser::ERET::ER_EOF;
 						}
 						break;
 					}
-					htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 12 );
+					htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + 12 );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 					if ( !ISFCC_ALNUM( fcc ) ) { // garbage: following garbage tokens are aggregated
 						nBadTokens = 1;
-						nBadBytes = Aligned( nSize ) + 8ull;
+						nBadBytes = (QWORD)Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 					}
 					if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 						return CRIFFParser::ERET::ER_EOF;
-					m_nJunkSize += nSize + 8;
+					m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				}
 				break;
 			}
@@ -1009,7 +1009,7 @@ bool CRIFFSpecParser::RIFFDumpWavePlstChunk( int hti, DWORD nSize )
 			//		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveSmplChunk( int hti, DWORD nSize )
@@ -1070,7 +1070,7 @@ bool CRIFFSpecParser::RIFFDumpWaveSmplChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_BYTES, -9, 3, "Data", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
@@ -1098,7 +1098,7 @@ bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_BYTE, 0, 2, "HighVelocity", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveCue_Chunk( int hti, DWORD nSize ) 
@@ -1130,7 +1130,7 @@ bool CRIFFSpecParser::RIFFDumpWaveCue_Chunk( int hti, DWORD nSize )
 			//		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveLtxtChunk( int hti, DWORD nSize )
@@ -1160,7 +1160,7 @@ bool CRIFFSpecParser::RIFFDumpWaveLtxtChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_MBCSSTRING, 0, 3, "Text", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveLablChunk( int hti, DWORD nSize ) 
@@ -1178,7 +1178,7 @@ bool CRIFFSpecParser::RIFFDumpWaveLablChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_MBCSSTRING, 0, 3, "Text", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpAiffFverChunk( int hti, DWORD nSize ) 
@@ -1193,7 +1193,7 @@ bool CRIFFSpecParser::RIFFDumpAiffFverChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_DWORD, DDEF::DESC::DTL_HEX, 3, "FileVersion", &ddefv1, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpAiffApplChunk( int hti, DWORD nSize ) 
@@ -1204,7 +1204,7 @@ bool CRIFFSpecParser::RIFFDumpAiffApplChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_FCC, DDEF::DESC::DTL_HEX, 3, "ApplicationSignature", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveSlntChunk( int hti, DWORD nSize ) 
@@ -1215,7 +1215,7 @@ bool CRIFFSpecParser::RIFFDumpWaveSlntChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_DWORD, 0, 3, "Samples", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveFactChunk( int hti, DWORD nSize ) 
@@ -1226,7 +1226,7 @@ bool CRIFFSpecParser::RIFFDumpWaveFactChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_DWORD, 0, 3, "SampleLength", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveNoteChunk( int hti, DWORD nSize ) 
@@ -1244,7 +1244,7 @@ bool CRIFFSpecParser::RIFFDumpWaveNoteChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_MBCSSTRING, 0, 3, "Text", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveWsmpChunk( int hti, DWORD nSize ) 
@@ -1299,7 +1299,7 @@ bool CRIFFSpecParser::RIFFDumpWaveWsmpChunk( int hti, DWORD nSize )
 			//		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveFileChunk( int hti, DWORD nSize ) 
@@ -1319,7 +1319,7 @@ bool CRIFFSpecParser::RIFFDumpWaveFileChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_BYTES, 0, 3, "FileData", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveMarkChunk( int hti, DWORD nSize )
@@ -1347,7 +1347,7 @@ bool CRIFFSpecParser::RIFFDumpWaveMarkChunk( int hti, DWORD nSize )
 			//		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveWavhChunk( int hti, DWORD nSize )
@@ -1375,7 +1375,7 @@ bool CRIFFSpecParser::RIFFDumpWaveWavhChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_DWORD, 0, 3, "Flags", &ddefv1, nullptr,
 		}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpWaveBextChunk( int hti, DWORD nSize ) 
@@ -1416,7 +1416,7 @@ bool CRIFFSpecParser::RIFFDumpWaveBextChunk( int hti, DWORD nSize )
 			DDEF::DESC::DT_END, 0, 4, "", nullptr, nullptr,
 		}
 	};
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE EBU BWF Chunk", FCC('bext'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE EBU BWF Chunk", FCC('bext'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -1504,13 +1504,13 @@ bool CRIFFSpecParser::RIFFDumpWaveCartChunk( int hti, DWORD nSize )
 		DDEF::DESC::DT_MBCSSTRING, 1024, 3, "URL", nullptr, nullptr,
 		DDEF::DESC::DT_MBCSSTRING, 0, 3, "TagText", nullptr, nullptr,}
 	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
+	return (Dump( hti, RIFF_CHUNKHEADERSIZE, nSize + RIFF_CHUNKHEADERSIZE, &ddef ) == nSize);
 }
 
 bool CRIFFSpecParser::RIFFDumpAiffCommChunk( int hti, DWORD nSize )
 {
 	// WORD numChannels, DWORD numSampleFrames, WORD sampleSize, 80 bit extended sampleRate, AIFC: FOURCC compressionType, pstring compressionName
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Common Chunk", FCC('COMM'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Common Chunk", FCC('COMM'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -1566,7 +1566,7 @@ bool CRIFFSpecParser::RIFFDumpAiffCommChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpMidiMthdChunk( int hti, DWORD nSize ) const
 {
-	hti = OSNodeCreate( hti, GetReadPos() - 8, "Midi Header", FCC('MThd'), nSize + 8 );
+	hti = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "Midi Header", FCC('MThd'), nSize + RIFF_CHUNKHEADERSIZE );
 	BYTE* buffer = new BYTE[std::max<DWORD>( nSize, (DWORD)sizeof( RIFFMidiMthdChunk ) )](); // zero-padded if nSize < sizeof( RIFFMidiMthdChunk )
 	if ( !ReadBytes( buffer, nSize /*+ (nSize & 0x01)*/, hti ) ) {
 		delete[] buffer;
@@ -1607,26 +1607,26 @@ FOURCC fcc;
 DWORD nSize;
 int htitmp;
 	
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( nSize /*+ (nSize & 0x01)*/ > nParentSize - 8 /*fcc size*/ ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
+		if ( nSize /*+ (nSize & 0x01)*/ > nParentSize - RIFF_CHUNKHEADERSIZE ) { // nParentSize >= 8, no wrap for nSize near 0xFFFFFFFF
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
 			if ( !Settings.bForceChunkSize || nSize > 0xFFFFFFF0 ) // forced size must not wrap
-				nSize = nParentSize - 8 /*fcc size*/;
+				nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + 8 /*fcc size*/ );
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
 
 		switch ( fcc ) {
 		case FCC('data'): { // seen with 'RMID', the midi-data is network ordered packaged into 'data' chunk
 			bool bAligned = IsAligned();
 			bool bNetworkByteorder = IsNetworkByteorder();
 			SetParams( false, true );
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "RMID Data Chunk", fcc, nSize + 8, fcc );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RMID Data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE, fcc );
 			if ( RIFFReadMidiChunk( htitmp, nSize, nSegmentCount ) == CRIFFParser::ERET::ER_EOF ) // Recursion!!!
 				return CRIFFParser::ERET::ER_EOF;
 			SetParams( bAligned, bNetworkByteorder );
@@ -1640,7 +1640,7 @@ int htitmp;
 		case FCC('LIST'): {
 			FOURCC lfcc = fcc;
 			if ( nSize < 4 /*fcc*/ ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", lfcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", lfcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Token Size too small!" );
 				if ( nSize > 0 && !ReadSeekFwdDump( Aligned( nSize ), htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
@@ -1649,7 +1649,7 @@ int htitmp;
 			nSize -= 4 /*fcc*/;
 			if ( !ReadType( fcc, hti ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF List", lfcc, nSize + 8, fcc );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF List", lfcc, nSize + RIFF_CHUNKHEADERSIZE, fcc );
 			if ( RIFFReadGenericChunk( htitmp, nSize, nSegmentCount ) == CRIFFParser::ERET::ER_EOF ) // Recursion!!!
 				return CRIFFParser::ERET::ER_EOF;
 //			if ( !ReadAlign( nSize ) ) ???
@@ -1660,7 +1660,7 @@ int htitmp;
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('MTrk'): 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Midi Track Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "Midi Track Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( nSize /*+ (nSize & 0x01)*/, htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
@@ -1671,11 +1671,11 @@ int htitmp;
 			case CRIFFParser::ERET::ER_EOF:
 				return CRIFFParser::ERET::ER_EOF;
 			default:
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 				if ( !ReadSeekFwdDump( nSize /*+ (nSize & 0x01)*/, htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			}
 			break;
 		}
@@ -1716,7 +1716,7 @@ int htitmp;
 bool bFlagRiff = false;
 bool bTrailing = false;
 
-	while ( GetReadFileSize() > 8 && GetReadTotalBytes() < GetReadFileSize() - 8 ) { 
+	while ( GetReadFileSize() > RIFF_CHUNKHEADERSIZE && GetReadTotalBytes() < GetReadFileSize() - RIFF_CHUNKHEADERSIZE ) { 
 		OSStatsSet( GetReadPos() );
 		if ( !bTrailing && m_nFormEnd > 0 && GetReadPos() >= m_nFormEnd && GetReadPos() < GetReadFileSize() ) { // data after the first form
 			bTrailing = true;
@@ -1795,10 +1795,10 @@ bool bTrailing = false;
 				nSize = (DWORD)(GetReadFileSize() - GetReadTotalBytes());
 			}
 			if ( fcc == FCC('JUNK') ) {
-				m_nJunkSize += nSize + 8;
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "RIFF Junk", fcc, nSize + 8 );
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RIFF Junk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			} else {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
 				m_nJunkSize += GetReadFileSize() - GetReadTotalBytes();
 			}
@@ -2162,7 +2162,7 @@ bool CRIFFSpecParser::ReadChunkData( int hti, DWORD nSize, std::vector<BYTE>& v 
 
 CRIFFParser::ERET CRIFFSpecParser::RIFFReadRF64Chunk( int hti, DWORD nSizeRaw, FOURCC fcc, WORD& nSegmentCount )
 {
-	const QWORD nStart = GetReadPos() - 8;
+	const QWORD nStart = GetReadPos() - RIFF_CHUNKHEADERSIZE;
 	FOURCC fcc2;
 	if ( !ReadType( fcc2, hti ) )
 		return CRIFFParser::ERET::ER_EOF;
@@ -2175,7 +2175,7 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadRF64Chunk( int hti, DWORD nSizeRaw, F
 	FOURCC fccDs = 0;
 	DWORD nDs64Size = 0;
 	QWORD nRead = 4; // form type
-	if ( GetReadFileSize() - GetReadPos() >= 8 ) {
+	if ( GetReadFileSize() - GetReadPos() >= RIFF_CHUNKHEADERSIZE ) {
 		if ( !ReadType( fccDs, hti ) || !ReadBytes( &nDs64Size, sizeof( nDs64Size ), hti ) )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( fccDs == FCC('ds64') ) {
@@ -2189,25 +2189,25 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadRF64Chunk( int hti, DWORD nSizeRaw, F
 			DWORD n = nDs64Size;
 			if ( !ReadAlign( n ) )
 				return CRIFFParser::ERET::ER_EOF;
-			nRead += 8u + Aligned64( nDs64Size );
+			nRead += RIFF_CHUNKHEADERSIZE + Aligned64( nDs64Size );
 			v.resize( nAvail );
 		} else {
-			ReadSeek( -8 );
+			ReadSeek( -RIFF_CHUNKHEADERSIZE );
 			fccDs = 0;
 		}
 	}
 	QWORD nRiffSize = nSizeRaw;
 	if ( nSizeRaw == 0xFFFFFFFF && m_bDs64 )
 		nRiffSize = m_nDs64RiffSize;
-	int htitmp = OSNodeCreate( hti, nStart, (fcc == FCC('BW64') ? "BW64 WAVE Chunk" : "RF64 WAVE Chunk"), fcc, nRiffSize + 8, fcc2 );
+	int htitmp = OSNodeCreate( hti, nStart, (fcc == FCC('BW64') ? "BW64 WAVE Chunk" : "RF64 WAVE Chunk"), fcc, nRiffSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 	if ( nRiffSize != nSizeRaw )
 		OSNodeCreateValue( htitmp, "RIFF size from 'ds64': " + ToString( nRiffSize ) );
-	if ( nRiffSize > GetReadFileSize() - nStart - 8 ) {
+	if ( nRiffSize > GetReadFileSize() - nStart - RIFF_CHUNKHEADERSIZE ) {
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Wrong Size (" + ToString( nRiffSize ) + ") exceeding File Size detected, corrected!" );
-		nRiffSize = GetReadFileSize() - nStart - 8;
+		nRiffSize = GetReadFileSize() - nStart - RIFF_CHUNKHEADERSIZE;
 	}
 	if ( fccDs == FCC('ds64') )
-		RIFFDumpWaveDs64Chunk( OSNodeCreate( htitmp, nStart + 12, "RF64 Size Chunk", FCC('ds64'), (QWORD)nDs64Size + 8 ), v.data(), (DWORD)v.size() );
+		RIFFDumpWaveDs64Chunk( OSNodeCreate( htitmp, nStart + 12, "RF64 Size Chunk", FCC('ds64'), (QWORD)nDs64Size + RIFF_CHUNKHEADERSIZE ), v.data(), (DWORD)v.size() );
 	else
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Mandatory 'ds64' chunk missing!" );
 	if ( nRiffSize < nRead ) {
@@ -2277,8 +2277,8 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadWaveExtChunks( int hti, DWORD nSize, 
 	switch ( fcc ) {
 	case FCC('ds64'): { // RF64 size chunk at an unexpected position (only allowed as first chunk of 'RF64'/'BW64')
 		std::vector<BYTE> v;
-		const QWORD nPos = GetReadPos() - 8;
-		int htitmp = OSNodeCreate( hti, nPos, "RF64 Size Chunk", fcc, (QWORD)nSize + 8 );
+		const QWORD nPos = GetReadPos() - RIFF_CHUNKHEADERSIZE;
+		int htitmp = OSNodeCreate( hti, nPos, "RF64 Size Chunk", fcc, (QWORD)nSize + RIFF_CHUNKHEADERSIZE );
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, m_bRF64 ? "'ds64' chunk is not the first chunk!" : "'ds64' chunk in a RIFF file!" );
 		if ( !ReadChunkData( htitmp, nSize, v ) )
 			return CRIFFParser::ERET::ER_EOF;
@@ -2363,13 +2363,13 @@ CRIFFParser::ERET CRIFFSpecParser::RIFFReadWaveExtChunks( int hti, DWORD nSize, 
 
 bool CRIFFSpecParser::RIFFDumpNamedChunk( int hti, DWORD nSize, FOURCC fcc, const char* sName ) const
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, sName, fcc, nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, sName, fcc, nSize + RIFF_CHUNKHEADERSIZE );
 	return nSize == 0 || ReadSeekFwdDump( Aligned64( nSize ), htitmp );
 }
 
 bool CRIFFSpecParser::RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc ) const
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "ID3 Tag Chunk", fcc, nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "ID3 Tag Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 	const QWORD nStart = GetReadPos();
 	const QWORD nEnd = nStart + nSize;
 	CID3Parser id3( io );
@@ -2387,7 +2387,7 @@ bool CRIFFSpecParser::RIFFDumpID3Chunk( int hti, DWORD nSize, FOURCC fcc ) const
 
 bool CRIFFSpecParser::RIFFDumpWaveXMLChunk( int hti, DWORD nSize, FOURCC fcc )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, (fcc == FCC('iXML') ? "WAVE iXML Chunk" : "WAVE aXML Chunk"), fcc, nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, (fcc == FCC('iXML') ? "WAVE iXML Chunk" : "WAVE aXML Chunk"), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -2401,7 +2401,7 @@ bool CRIFFSpecParser::RIFFDumpWaveXMLChunk( int hti, DWORD nSize, FOURCC fcc )
 
 bool CRIFFSpecParser::RIFFDumpWaveAcidChunk( int hti, DWORD nSize )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE ACID Loop Chunk", FCC('acid'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE ACID Loop Chunk", FCC('acid'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -2440,7 +2440,7 @@ bool CRIFFSpecParser::RIFFDumpWaveAcidChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveLevlChunk( int hti, DWORD nSize )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE Peak Envelope Chunk", FCC('levl'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE Peak Envelope Chunk", FCC('levl'), nSize + RIFF_CHUNKHEADERSIZE );
 	const DWORD nHeader = std::min<DWORD>( nSize, 120 ); // fixed header, OffsetToPeaks (128) counts the chunk header too
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nHeader, v ) )
@@ -2481,7 +2481,7 @@ bool CRIFFSpecParser::RIFFDumpWaveLevlChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWavePeakChunk( int hti, DWORD nSize )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Peak Chunk", FCC('PEAK'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "Peak Chunk", FCC('PEAK'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -2518,7 +2518,7 @@ bool CRIFFSpecParser::RIFFDumpWavePeakChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveChnaChunk( int hti, DWORD nSize )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE Channel Assignment Chunk", FCC('chna'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE Channel Assignment Chunk", FCC('chna'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -2808,7 +2808,7 @@ void CRIFFSpecParser::WaveFinish( int hti )
 
 bool CRIFFSpecParser::RIFFDumpWaveMextChunk( int hti, DWORD nSize )
 {
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "WAVE MPEG Audio Extension Chunk", FCC('mext'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "WAVE MPEG Audio Extension Chunk", FCC('mext'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -2850,7 +2850,7 @@ bool CRIFFSpecParser::RIFFDumpWaveMextChunk( int hti, DWORD nSize )
 // Dolby metadata chunk (Dolby "dbmd" in BWF): version, then segments id/size/payload/checksum until id 0
 bool CRIFFSpecParser::RIFFDumpWaveDbmdChunk( int hti, DWORD nSize )
 {
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Dolby Metadata Chunk", FCC('dbmd'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "Dolby Metadata Chunk", FCC('dbmd'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -3360,7 +3360,7 @@ void CRIFFSpecParser::AnalyzeCompressed( int hti, QWORD nPos, QWORD nSize, WORD 
 
 bool CRIFFSpecParser::RIFFDumpAiffSsndChunk( int hti, DWORD nSize )
 {
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Sound Data Chunk", FCC('SSND'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Sound Data Chunk", FCC('SSND'), nSize + RIFF_CHUNKHEADERSIZE );
 	if ( nSize < 8 ) {
 		OSNodeCreateAlert( htitmp, RSP_ERR, "Unknown Token Size<!" );
 		return nSize == 0 || ReadSeekFwdDump( Aligned( nSize ), htitmp );
@@ -3391,7 +3391,7 @@ bool CRIFFSpecParser::RIFFDumpAiffSsndChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpAiffMarkChunk( int hti, DWORD nSize )
 {
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Marker Chunk", FCC('MARK'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Marker Chunk", FCC('MARK'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
@@ -3430,7 +3430,7 @@ bool CRIFFSpecParser::RIFFDumpAiffMarkChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpAiffInstChunk( int hti, DWORD nSize )
 {
-	const int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AIFF Instrument Chunk", FCC('INST'), nSize + 8 );
+	const int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Instrument Chunk", FCC('INST'), nSize + RIFF_CHUNKHEADERSIZE );
 	std::vector<BYTE> v;
 	if ( !ReadChunkData( htitmp, nSize, v ) )
 		return false;
