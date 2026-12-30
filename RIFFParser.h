@@ -2,6 +2,9 @@
 
 #include "Parser.h"
 
+// Size of a RIFF chunk header: FOURCC + DWORD size. Signed on purpose, -RIFF_CHUNKHEADERSIZE is used as a seek offset
+static constexpr int RIFF_CHUNKHEADERSIZE = (int)(sizeof( FOURCC ) + sizeof( DWORD ));
+
 #pragma pack(push,1)
 #undef WAVE_FORMAT_PCM
 struct WAVEFORMAT {

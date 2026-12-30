@@ -88,7 +88,7 @@ WORD nSegmentCount = 0;
 int htiorg = hti, htitmp;
 bool bFlagRiff = false;
 
-	while ( GetReadFileSize() > 8 && GetReadTotalBytes() < GetReadFileSize() - 8 ) { 
+	while ( GetReadFileSize() > RIFF_CHUNKHEADERSIZE && GetReadTotalBytes() < GetReadFileSize() - RIFF_CHUNKHEADERSIZE ) { 
 		if ( !ReadType( fcc, hti ) ) 
 			return false; // does not happen
 		if ( Settings.eForce == Settings::EFORCE::EM_FORCERIFFNETWORK || (Settings.eForce == Settings::EFORCE::EM_FORCENONE && fcc == FCC('RIFX')) ) 
@@ -112,7 +112,7 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 		} else if ( ISFCC_VALID( fcc ) ) {
 			if ( !ReadSize( nSize, hti ) ) 
 				return false; 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Spurious Chunk after RIFF Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "Spurious Chunk after RIFF Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if (RIFFReadHandleCommonChunks(htitmp, nSize, fcc) == CRIFFParser::ERET::ER_NOTCONSUMED) {
 				ReadSeekFwdDump(GetReadFileSize() - GetReadTotalBytes(), htitmp);
 				break;
@@ -154,26 +154,26 @@ std::stringstream s;
 	switch( fcc2 ) {
 	case FCC('AVI '):
 		s << "RIFF AVI Chunk, Segment #" << nSegmentCount; 
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		if ( nSegmentCount != 1 || m_bIsAVI )
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
 		m_bIsAVI = true;
-		m_pAVIDesc->m_vRiffSizes.push_back( (QWORD)nChunkSize + 8 );
+		m_pAVIDesc->m_vRiffSizes.push_back( (QWORD)nChunkSize + RIFF_CHUNKHEADERSIZE );
 		return RIFFReadAvi_Chunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('AVIX'):
 		s << "RIFF AVI Chunk, Segment #" << nSegmentCount; 
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		if ( nSegmentCount < 2 || !m_bIsAVI )
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_FATAL, "Unexpected Token!" );
-		m_pAVIDesc->m_vRiffSizes.push_back( (QWORD)nChunkSize + 8 );
+		m_pAVIDesc->m_vRiffSizes.push_back( (QWORD)nChunkSize + RIFF_CHUNKHEADERSIZE );
 		return RIFFReadAvi_Chunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	case FCC('INDX'): // Matrox rt2000.avi uses this
 	case FCC('menu'): // DIVX 6
 		s << "RIFF Unexpected Chunk, Segment #" << nSegmentCount; 
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, s.str(), fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		return RIFFReadAvi_MoviChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount, GetReadPos() - 4 );
 	default:
-		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Unknown Chunk", fcc, nChunkSize + 8, fcc2 );
+		htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF Unknown Chunk", fcc, nChunkSize + RIFF_CHUNKHEADERSIZE, fcc2 );
 		TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc2 ).c_str() );
 		return RIFFReadGenericChunk( htitmp, nChunkSize - 4 /*fcc*/, nSegmentCount );
 	}
@@ -612,19 +612,19 @@ int htitmp;
 QWORD nReadFileMoviPos = 0;
 bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 	
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( (QWORD)nSize + (nSize & 0x1) + 8 /*fcc size*/ > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - 8 ) + ")!" );
+		if ( (QWORD)nSize + (nSize & 0x1) + RIFF_CHUNKHEADERSIZE > nParentSize ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - RIFF_CHUNKHEADERSIZE ) + ")!" );
 			if ( !Settings.bForceChunkSize )
-				nSize = Aligned( nParentSize ) - 8 /*fcc size*/;
+				nSize = Aligned( nParentSize ) - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= Aligned( nSize ) + 8 /*fcc size*/;
+		nParentSize -= Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 
 		switch ( fcc ) {
 		case FCC('LIST'):
@@ -714,16 +714,16 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 					return CRIFFParser::ERET::ER_EOF;
 				break;
 			case FCC('PRMI'):
-				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI Adobe Premiere Info List", FCC('LIST'), nSize + 8, fcc );
+				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI Adobe Premiere Info List", FCC('LIST'), nSize + RIFF_CHUNKHEADERSIZE, fcc );
 				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			case FCC('Tdat'):
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI Adobe Premiere Timecode List", FCC('LIST'), nSize + 12, fcc );
 				if ( RIFFReadGenericChunk( htitmp, nSize, nSegment ) == CRIFFParser::ERET::ER_EOF )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			case FCC('uvio'): // HUFFYUV???
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI \?\?\? List", FCC('LIST'), nSize + 12, fcc );
@@ -734,7 +734,7 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 				if ( RIFFReadGenericChunk( htitmp, nSize, nSegment ) == CRIFFParser::ERET::ER_EOF )
 					return CRIFFParser::ERET::ER_EOF;
 #endif
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			case FCC('DXDT'): 
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI divx \?\?\? List", FCC('LIST'), nSize + 12, fcc );
@@ -745,7 +745,7 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 				if ( RIFFReadGenericChunk( htitmp, nSize, nSegment ) == CRIFFParser::ERET::ER_EOF )
 					return CRIFFParser::ERET::ER_EOF;
 #endif
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			default:
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + 12, fcc );
@@ -764,20 +764,20 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 					return CRIFFParser::ERET::ER_EOF;
 				if ( !ReadAlign( nSize ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			}
 			break;
 		case FCC('PKEY'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI \?\?\? Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI \?\?\? Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('idxx'): // TODO handle separately, Vidomi enhanced AVI 
 //		case FCC('iddx'): // Konami AVI 
 		case FCC('idx1'):
-w:			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Old Index Chunk", fcc, nSize + 8 );
+w:			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Old Index Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagIdx1 || nSegment != 1 || !bFlagHdrl || !bFlagMovi ) 
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate or out-of-sequence Token, recovered!" );
 			bFlagIdx1 = true;
@@ -785,7 +785,7 @@ w:			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Old Index Chunk", fcc, n
 			switch ( RIFFReadAvi_Idx1Chunk( htitmp, nSize, nReadFileMoviPos ) ) {
 			case CRIFFParser::ERET::ER_TOKEN_RIFF:
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-				ReadSeek( -8 /*fcc size*/ );
+				ReadSeek( -RIFF_CHUNKHEADERSIZE );
 				return CRIFFParser::ERET::ER_TOKEN_RIFF;
 			case CRIFFParser::ERET::ER_EOF:
 				return CRIFFParser::ERET::ER_EOF;
@@ -793,43 +793,43 @@ w:			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Old Index Chunk", fcc, n
 			AssignFramesIndex( hti );
 			break;
 		case FCC('segm'): // AVI_IO/Virtual Dub segmented file
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI AVI_IO/Virtual Dub Segmented AVI", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI AVI_IO/Virtual Dub Segmented AVI", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('Cr8r'): // 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Premiere Creator Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Premiere Creator Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('PrmL'): // 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Premiere \?\?\? Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Premiere \?\?\? Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('PrmA'): // 
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Premiere \?\?\? Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Premiere \?\?\? Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('IDIT'): // digitization date (Nikon/Canon/Sony cameras)
 			if ( RIFFReadAvi_IditChunk( hti, nSize ) == CRIFFParser::ERET::ER_EOF )
 				return CRIFFParser::ERET::ER_EOF;
 			break;
 		case FCC('ULSC'): // ??? always 16 Bytes
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI \?\?\? Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI \?\?\? Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		default:
 			switch( RIFFReadHandleCommonChunks( hti, nSize, fcc ) ) {
@@ -838,22 +838,22 @@ w:			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Old Index Chunk", fcc, n
 			case CRIFFParser::ERET::ER_EOF:
 				return CRIFFParser::ERET::ER_EOF;
 			default:
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				if ( fcc == FCC('RIFF') ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_RIFF;
 				}
 				else if ( fcc == FCC('idx1') || fcc == FCC('movi') ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					break;
 				}
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 				TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			}
 			break;
 		}
@@ -879,23 +879,23 @@ int htitmp;
 std::string s;
 bool bFlagAvih = false; WORD nCountStrl = 0;
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( (QWORD)nSize + (nSize & 0x1) + 8 /*fcc size*/ > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - 8 ) + ")!" );
+		if ( (QWORD)nSize + (nSize & 0x1) + RIFF_CHUNKHEADERSIZE > nParentSize ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - RIFF_CHUNKHEADERSIZE ) + ")!" );
 			if ( !Settings.bForceChunkSize )
-				nSize = Aligned( nParentSize ) - 8 /*fcc size*/;
+				nSize = Aligned( nParentSize ) - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= Aligned( nSize ) + 8 /*fcc size*/;
+		nParentSize -= Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 
 		switch ( fcc ) {
 		case FCC('avih'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Main Header", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Main Header", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagAvih || nCountStrl > 0 || m_pAVIDesc->m_bExtHeader ) {
 				if ( bFlagAvih ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
@@ -987,15 +987,15 @@ bool bFlagAvih = false; WORD nCountStrl = 0;
 				switch ( fcc ) {
 				case FCC('RIFF'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_RIFF;
 				case FCC('idx1'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_idx1;
 				case FCC('movi'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_movi;
 				}
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
@@ -1004,23 +1004,23 @@ bool bFlagAvih = false; WORD nCountStrl = 0;
 					return CRIFFParser::ERET::ER_EOF;
 				if ( !ReadAlign( nSize ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			}
 			break;
 		case FCC('segm'): // AVI_IO/Virtual Dub segmented file
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI AVI_IO/Virtual Dub Segmented AVI", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI AVI_IO/Virtual Dub Segmented AVI", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('IDIT'): // digitization date (Nikon/Canon/Sony cameras)
 			if ( RIFFReadAvi_IditChunk( hti, nSize ) == CRIFFParser::ERET::ER_EOF )
 				return CRIFFParser::ERET::ER_EOF;
 			break;
 		case FCC('vedt'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI MS VidEdit Chunk", fcc, nSize  + 8);
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI MS VidEdit Chunk", fcc, nSize  + RIFF_CHUNKHEADERSIZE);
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
@@ -1032,26 +1032,26 @@ bool bFlagAvih = false; WORD nCountStrl = 0;
 			case CRIFFParser::ERET::ER_EOF:
 				return CRIFFParser::ERET::ER_EOF;
 			default:
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				switch ( fcc ) {
 				case FCC('RIFF'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_RIFF;
 				case FCC('idx1'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_idx1;
 				case FCC('movi'):
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-					ReadSeek( -8 /*fcc size*/ );
+					ReadSeek( -RIFF_CHUNKHEADERSIZE );
 					return CRIFFParser::ERET::ER_TOKEN_movi;
 				}
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 				TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
 					return CRIFFParser::ERET::ER_EOF;
-				m_nJunkSize += nSize + 8;
+				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			}
 			break;
 		}
@@ -1077,23 +1077,23 @@ std::string s;
 AVIStreamHeader* pash = nullptr;
 bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( GetReadTotalBytes() >= GetReadFileSize() )
 			return CRIFFParser::ERET::ER_EOF;
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( (QWORD)nSize + (nSize & 0x1) + 8 /*fcc size*/ > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - 8 ) + ")!" );
+		if ( (QWORD)nSize + (nSize & 0x1) + RIFF_CHUNKHEADERSIZE > nParentSize ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - RIFF_CHUNKHEADERSIZE ) + ")!" );
 			if ( !Settings.bForceChunkSize )
-				nSize = Aligned( nParentSize ) - 8 /*fcc size*/;
+				nSize = Aligned( nParentSize ) - RIFF_CHUNKHEADERSIZE;
 			else 
-				nParentSize = Aligned( nSize ) + 8;
+				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= Aligned( nSize ) + 8 /*fcc size*/;
+		nParentSize -= Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 
 		switch ( fcc ) {
 		case FCC('strh'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI StreamHeader", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI StreamHeader", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagStrh || bFlagStrf || bFlagStrn ) {
 				if ( bFlagStrh ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
@@ -1131,7 +1131,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 				return CRIFFParser::ERET::ER_EOF;
 			break;
 		case FCC('strf'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI StreamFormat", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI StreamFormat", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagStrf || !bFlagStrh ) {
 				if ( bFlagStrf ) {
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
@@ -1156,7 +1156,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 		case FCC('strc'): // TODO Vidomi Enhanced AVI Stream Chapter
 #if 0 // TODO Unknown
 			if ( !bFlagStrf || !bFlagStrh ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				if ( bFlagStrc ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
 					if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
@@ -1172,7 +1172,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 
 //			if ( !ReadBytes( pash->m_AVIStrfChunk.data.pb, nSize, htitmp ) )
 //				return CRIFFParser::ERET::ER_EOF;
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Vidomi Enhanced AVI Stream Chapter", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Vidomi Enhanced AVI Stream Chapter", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize, htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 			if ( (nSize & 0x1) && !ReadSeekFwdDump( 1 ) ) // don't touch nSize, as ReadAlign() would do
@@ -1180,10 +1180,10 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 			// TODO DIVXSTREAMCHAPTERS ausgeben
 // TODO			RIFFDumpAvi_StreamChapterHeader( htitmp, &pash->m_AVIStrhChunk, &pash->m_AVIStrfChunk );
 //			StreamCreate( pash );
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('strd'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Additional Stream Data", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Additional Stream Data", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagStrd || !bFlagStrh ) {
 				if ( bFlagStrd ) {
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
@@ -1206,7 +1206,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 		case FCC('indx'): {
 			// Darf das nur einmal pro Stream auftreten?
 			QWORD nFilePos = GetReadPos();
-			htitmp = OSNodeCreate( hti, nFilePos - 8, "AVI Stream Index", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, nFilePos - RIFF_CHUNKHEADERSIZE, "AVI Stream Index", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( pash == nullptr || m_pAVIDesc->GetStreamCount() == 0 ) {
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected out-of-sequence Token, ignored!" );
 				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
@@ -1235,7 +1235,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 						ai.vOdmlSuper.push_back( e );
 					}
 				} else if ( pmi->bIndexType == AVIMetaIndex::AVI_INDEX_OF_CHUNKS && Settings.nFastmodeCount == 0 )
-					VerifyStdIndex( pmi, nSize, nFilePos - 8, (WORD)(m_pAVIDesc->GetStreamCount() - 1u), false );
+					VerifyStdIndex( pmi, nSize, nFilePos - RIFF_CHUNKHEADERSIZE, (WORD)(m_pAVIDesc->GetStreamCount() - 1u), false );
 			}
 			delete[] p;
 			if ( (nSize & 0x1) && !ReadSeekFwdDump( 1 ) ) // don't touch nSize, as ReadAlign() would do
@@ -1244,7 +1244,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 		case FCC('vprp'): { // Video Property Header
 			// checken, dass nur einmal im Video-Stream auftritt...
 			// wird derzeit nicht mitgeschrieben!!!
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Stream Video Property Header", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Stream Video Property Header", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			BYTE* p = new BYTE[std::max<DWORD>( nSize, (DWORD)sizeof( VideoPropHeader ) )]();
 			if ( !ReadBytes( p, nSize, htitmp ) ) {
 				delete[] p;
@@ -1256,7 +1256,7 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 				return CRIFFParser::ERET::ER_EOF;
 			break; }
 		case FCC('strn'): {
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Stream Name", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Stream Name", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( bFlagStrn || !bFlagStrh ) {
 				if ( bFlagStrn ) {
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
@@ -1280,34 +1280,34 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 			break; }
 		case FCC('JUNQ'):
 		case FCC('JUNK'):
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "RIFF Junk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RIFF Junk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( fcc == FCC('JUNQ') )
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token (Premiere JUNK)!" );
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x01), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		default:
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			switch ( fcc ) {
 			case FCC('RIFF'):
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-				ReadSeek( -8 /*fcc size*/ );
+				ReadSeek( -RIFF_CHUNKHEADERSIZE );
 				return CRIFFParser::ERET::ER_TOKEN_RIFF;
 			case FCC('idx1'):
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-				ReadSeek( -8 /*fcc size*/ );
+				ReadSeek( -RIFF_CHUNKHEADERSIZE );
 				return CRIFFParser::ERET::ER_TOKEN_idx1;
 			case FCC('movi'):
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token, recovered!" );
-				ReadSeek( -8 /*fcc size*/ );
+				ReadSeek( -RIFF_CHUNKHEADERSIZE );
 				return CRIFFParser::ERET::ER_TOKEN_movi;
 			}
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 			TRACE3( "%s (%s): Unexpected FCC %s.\n", __FUNCTION__, m_sIFilename.c_str(), FCCToString( fcc ).c_str() );
 			if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		}
 	}
@@ -1382,19 +1382,19 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 		case FCC('JUNQ'):
 		case FCC('JUNK'): // ignore 'JUNK'
 			if ( !ReadSize( nSize, hti ) ) return CRIFFParser::ERET::ER_EOF;
-			if ( nCount2++ < Settings.nTraceMoviEntries ) { int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "RIFF Junk", fcc, nSize + 8 ); if ( fcc == FCC('JUNQ') ) OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token (Premiere JUNK)!" ); }
+			if ( nCount2++ < Settings.nTraceMoviEntries ) { int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RIFF Junk", fcc, nSize + RIFF_CHUNKHEADERSIZE ); if ( fcc == FCC('JUNQ') ) OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token (Premiere JUNK)!" ); }
 			if ( (nOffset & 0x01) == 0 ) nSize += (nSize & 0x01);
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize, (nCount2 <= Settings.nTraceMoviEntries ? hti : 0) ) ) return CRIFFParser::ERET::ER_EOF;
 			nOffset += nSize + 4 /*size*/;
-			m_nJunkSize += nSize + 8;
+			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			continue;
 		case FCC('LIST'):  // ignore 'LIST' n 'rec '
 			if ( !ReadSize( nSize, hti ) ) return CRIFFParser::ERET::ER_EOF;
 			nOffset += 4 /*size*/;
 			if ( !ReadType( fcc, hti ) ) return CRIFFParser::ERET::ER_EOF;
-			if ( nCount2++ < Settings.nTraceMoviEntries ) { OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + 8, fcc ); }
+			if ( nCount2++ < Settings.nTraceMoviEntries ) { OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + RIFF_CHUNKHEADERSIZE, fcc ); }
 			if ( fcc != FCC('rec ') ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + 8, fcc );
+				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "", FCC('LIST'), nSize + RIFF_CHUNKHEADERSIZE, fcc );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
 				return CRIFFParser::ERET::ER_EOF; // ????
 			}
@@ -1413,13 +1413,13 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 		}
 
 		if ( !ReadSize( nSize, hti ) ) {
-			OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, 0 );
+			OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, 0 );
 			return CRIFFParser::ERET::ER_EOF;
 		}
 		nOffset += 4;
 		OSStatsSet( GetReadPos() );
 		if ( nCount1++ < Settings.nTraceMoviEntries || nSize > 1000000 )
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 
 		if ( nReadFileMoviPos + nOffset + nSize > GetReadFileSize() ) {
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "File ends prematurely!" );
@@ -1428,7 +1428,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 		if ( (GetReadPos() & 0x01) != 0 ) {
 			if ( nCount5++ < Settings.nTraceMoviEntries ) {
 				if ( nCount1 >= Settings.nTraceMoviEntries ) 
-					htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+					htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Frame starts at odd position!" );
 			}
 		}
@@ -1446,7 +1446,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 			if ( nStream >= m_pAVIDesc->GetStreamCount() ) {
 				if ( nCount5++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries )
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Stream Number greater than defined Streams!" );
 					if ( !ReadSeekFwdDump( nSize, htitmp ) ) return CRIFFParser::ERET::ER_EOF;
 				} else
@@ -1471,11 +1471,11 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 
 			if ( nCount4++ < Settings.nTraceMoviEntries ) {
 				if ( nCount1 > Settings.nTraceMoviEntries )
-					htitmp = OSNodeCreate( hti, nFilePos - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+					htitmp = OSNodeCreate( hti, nFilePos - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				RIFFParseIndxChunk( htitmp, mi, nFilePos, nSize, nStream, false );
 			}
 			if ( Settings.nFastmodeCount == 0 )
-				VerifyStdIndex( mi, nSize, nFilePos - 8, nStream, true );
+				VerifyStdIndex( mi, nSize, nFilePos - RIFF_CHUNKHEADERSIZE, nStream, true );
 			if ( Settings.bCheckIndex ) {
 				for ( DWORD i = 0; i < mi->nEntriesInUse; ++i ) {
 					if ( mi->wLongsPerEntry == sizeof( mi->StandardIndex.aIndex[0] ) / sizeof( DWORD ) ) { // 2
@@ -1505,7 +1505,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 			if ( nStream >= m_pAVIDesc->GetStreamCount() ) {
 				if ( nCount5++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries )
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Stream Number greater than defined Streams!" );
 					if ( !ReadSeekFwdDump( nSize, htitmp ) ) return CRIFFParser::ERET::ER_EOF;
 				} else
@@ -1522,7 +1522,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 			BYTE nFrameType = AVI_FT_UNKNOWN;
 			DWORD nFrameNo = 0;
 			if ( Settings.nFastmodeCount == 0 )
-				TrackMoviChunk( fcc, nSize, GetReadPos() - 8, nCount1 );
+				TrackMoviChunk( fcc, nSize, GetReadPos() - RIFF_CHUNKHEADERSIZE, nCount1 );
 
 			if ( LOFCC(fcc) == LOFCC(FCC('##ix')) ) { // OpenDML Timecode, or false 'ix##' entries
 				QWORD nFilePos = GetReadPos();
@@ -1538,14 +1538,14 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 
 				if ( nCount4++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries ) 
-						htitmp = OSNodeCreate( hti, nFilePos - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, nFilePos - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					if (  mi->wLongsPerEntry == sizeof( mi->StandardIndex.aIndex[0] ) / sizeof( DWORD ) ) { // 2 AVI_INDEX_OF_CHUNKS
 						OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Should presumably be 'ix##'" );
 					}
 					RIFFParseIndxChunk( htitmp, mi, nFilePos, nSize, nStream, false );
 				}
 				if ( Settings.nFastmodeCount == 0 )
-					VerifyStdIndex( mi, nSize, nFilePos - 8, nStream, true );
+					VerifyStdIndex( mi, nSize, nFilePos - RIFF_CHUNKHEADERSIZE, nStream, true );
 
 				if ( Settings.bCheckIndex ) {
 					for ( DWORD i = 0; i < mi->nEntriesInUse; ++i ) {
@@ -1582,7 +1582,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					if ( pash->m_AVIStrhChunk.fccType != FCC('auds') ) {
 						if ( nCount5++ < Settings.nTraceMoviEntries ) {
 							if ( nCount1 > Settings.nTraceMoviEntries )
-								htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+								htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 							OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Audio chunk in Video Stream found!" );
 						}
 						// TODO ignore, change....
@@ -1595,7 +1595,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					}
 					if ( nCount3++ < Settings.nTraceMoviEntries ) {
 						if ( nCount1 > Settings.nTraceMoviEntries ) 
-							htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+							htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 						RIFFDumpAvi_MoviPALChangeEntry( htitmp, pc, nSize );
 					}
 					{
@@ -1603,7 +1603,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 						++ap.nPalChanges;
 						const std::string sPalErr = AVICheckPalChange( reinterpret_cast<const BYTE*>( pc ), nSize );
 						if ( !sPalErr.empty() && ap.plPal.Add() )
-							ap.plPal.vExamples.push_back( "chunk #" + ToString( nCount1 ) + " at " + AVIHex64( GetReadPos() - nSize - 8 ) + ": " + sPalErr );
+							ap.plPal.vExamples.push_back( "chunk #" + ToString( nCount1 ) + " at " + AVIHex64( GetReadPos() - nSize - RIFF_CHUNKHEADERSIZE ) + ": " + sPalErr );
 					}
 					m_bPaletteChange = true;
 					delete[] (BYTE*)pc;
@@ -1643,7 +1643,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 						return CRIFFParser::ERET::ER_EOF;
 					}
 					const bool bTraced = (nCount1 <= Settings.nTraceMoviEntries || nSize > 1000000);
-					AnalyzeXsubChunk( bTraced ? htitmp : hti, pash, pSub, nSubRead, nSize, nCount1, GetReadPos() - nSize - 8, bTraced );
+					AnalyzeXsubChunk( bTraced ? htitmp : hti, pash, pSub, nSubRead, nSize, nCount1, GetReadPos() - nSize - RIFF_CHUNKHEADERSIZE, bTraced );
 					delete[] pSub;
 				} else if ( AVIVideoNeedsPayload( pash, nSize, bClassify, nVidRead ) ) { // shared codec module (MPEG-4 ASP, H.264, ...), MJPEG payload analysis
 					const DWORD nVidTail = AVIVideoTail( pash, nSize, nVidRead );
@@ -1668,7 +1668,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					if ( nSize == 0 ) {
 						nFrameType = AVI_FT_NOTCODED;
 						if ( av.plDropped.Add() )
-							av.plDropped.vExamples.push_back( "chunk #" + ToString( nCount1 ) + ", frame #" + ToString( nFrameNo ) + ", stream time " + AVIMsText( AVIStreamTime( pash->m_AVIStrhChunk, (double)nFrameNo ) ) + ", at " + AVIHex64( GetReadPos() - 8 ) );
+							av.plDropped.vExamples.push_back( "chunk #" + ToString( nCount1 ) + ", frame #" + ToString( nFrameNo ) + ", stream time " + AVIMsText( AVIStreamTime( pash->m_AVIStrhChunk, (double)nFrameNo ) ) + ", at " + AVIHex64( GetReadPos() - RIFF_CHUNKHEADERSIZE ) );
 					} else if ( nFrameType == AVI_FT_UNKNOWN && av.bIntraCodec )
 						nFrameType = AVI_FT_KEY;
 					if ( nFrameNo < AVI_MAX_FRAMETYPES )
@@ -1702,7 +1702,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 				if ( LOFCC(fcc) != LOFCC(FCC('##wb')) ) {
 					if ( nCount5++ < Settings.nTraceMoviEntries ) {
 						if ( nCount1 > Settings.nTraceMoviEntries )
-							htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+							htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 						OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected chunk in Audio Stream found!" );
 					}
 					// TODO ignore, change....
@@ -1718,12 +1718,12 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					return CRIFFParser::ERET::ER_EOF;
 				if ( nSize >= 5 && memcmp( pst, "GAB2", 5 ) == 0 ) { // GAB2 subtitle (VirtualDubMod/DivX)
 					if ( !(nCount1 <= Settings.nTraceMoviEntries || nSize > 1000000) )
-						htitmp = OSNodeCreate( hti, GetReadPos() - nSize - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - nSize - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					DumpGAB2Chunk( htitmp, pash, (const BYTE*)pst, nSize );
 					++nCount3;
 				} else if ( nCount3++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries ) 
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					if ( HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount() && Settings.nVerbosity >= 1 )
 						DumpBytes( pst, nSize, hti );
 					else
@@ -1740,7 +1740,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					return CRIFFParser::ERET::ER_EOF;
 				if ( nCount3++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries ) 
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					if ( HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount() && Settings.nVerbosity >= 1 )
 						DumpBytes( pst, nSize, hti );
 				}
@@ -1755,12 +1755,12 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					return CRIFFParser::ERET::ER_EOF;
 				if ( nSize >= 5 && memcmp( pst, "GAB2", 5 ) == 0 ) { // GAB2 subtitle (VirtualDubMod/DivX)
 					if ( !(nCount1 <= Settings.nTraceMoviEntries || nSize > 1000000) )
-						htitmp = OSNodeCreate( hti, GetReadPos() - nSize - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - nSize - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					DumpGAB2Chunk( htitmp, pash, (const BYTE*)pst, nSize );
 					++nCount3;
 				} else if ( nCount3++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries ) 
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					if ( HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount() && m_pAVIDesc->m_vpAVIStreamHeader[HIFCC_NUM(fcc)]->m_AVIStrhChunk.fccType == FCC('subs') )
 						RIFFDumpAvi_MoviSubtitleEntry( htitmp, pst, nSize, m_pAVIDesc->m_vpAVIStreamHeader[HIFCC_NUM(fcc)]->m_AVIStrfChunk.data.pst->mode );
 					else
@@ -1776,7 +1776,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					return CRIFFParser::ERET::ER_EOF;
 				if ( nCount3++ < Settings.nTraceMoviEntries ) {
 					if ( nCount1 > Settings.nTraceMoviEntries ) 
-						htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+						htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					if ( Settings.nVerbosity >= 1 )
 						DumpBytes( pst, nSize, hti );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unknown Stream found!" );
@@ -1794,7 +1794,7 @@ w:		if ( (nOffset & 0x01) == 0 && !ReadAlign( nSize ) ) return CRIFFParser::ERET
 		nOffset += nSize;
 	}
 	if ( Settings.nTraceMoviEntries > 0 && nCount1 > Settings.nTraceMoviEntries )
-		OSNodeCreate( hti, GetReadPos() - 8 - nSize, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + 8 );
+		OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE - nSize, "'movi' Entry #" + ToString( nCount1 ), fcc, nSize + RIFF_CHUNKHEADERSIZE );
 	if ( nOffset < nChunkSize ) {
 		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
 		if ( /*!Settings.bForceChunkSize &&*/ !ReadSeekFwdDump( nChunkSize - nOffset, hti ) )
@@ -1936,20 +1936,20 @@ int htitmp = 0;
 		if ( Settings.bCheckIndex && m_pAVIDesc->m_vpFrameEntries.size() > 0 && (ie.dwFlags & AVIINDEXENTRY::AVIIF_LIST) == 0 && (Settings.nFastmodeCount == 0 || nCount1 < Settings.nFastmodeCount) ) {
 			if ( !bFlag ) {
 				if ( ie.dwChunkOffset - nReadFileMoviPos == m_pAVIDesc->m_vpFrameEntries.front()->m_nOffset )
-					nSkew = (int)(nReadFileMoviPos - 8);
+					nSkew = (int)(nReadFileMoviPos - RIFF_CHUNKHEADERSIZE);
 				else if ( ie.dwChunkOffset == m_pAVIDesc->m_vpFrameEntries.front()->m_nOffset )
-					nSkew = -8;
+					nSkew = -RIFF_CHUNKHEADERSIZE;
 				else if ( ie.dwChunkOffset < m_pAVIDesc->m_vpFrameEntries.front()->m_nOffset || (ie.dwChunkOffset > nReadFileMoviPos && ie.dwChunkOffset - nReadFileMoviPos < m_pAVIDesc->m_vpFrameEntries.front()->m_nOffset) ) // Skip idx1 entries for indx entries
 					continue;
 				else {
 // #pragma omp parallel for // break not allowd
 					for ( DWORD i = 0; i < m_pAVIDesc->m_vpFrameEntries.size(); ++i ) {
 						if ( ie.dwChunkOffset - nReadFileMoviPos == m_pAVIDesc->m_vpFrameEntries[i]->m_nOffset ) {
-							nSkew = (int)(nReadFileMoviPos - 8);
+							nSkew = (int)(nReadFileMoviPos - RIFF_CHUNKHEADERSIZE);
 							bFlag = true;
 							break;
 						} else if ( ie.dwChunkOffset == m_pAVIDesc->m_vpFrameEntries[i]->m_nOffset ) {
-							nSkew = -8;
+							nSkew = -RIFF_CHUNKHEADERSIZE;
 							bFlag = true;
 							break;
 						} else if ( (ie.dwChunkOffset > nReadFileMoviPos && ie.dwChunkOffset - nReadFileMoviPos < m_pAVIDesc->m_vpFrameEntries[i]->m_nOffset) || ie.dwChunkOffset < m_pAVIDesc->m_vpFrameEntries[i]->m_nOffset )
@@ -1972,7 +1972,7 @@ int htitmp = 0;
 				}
 				bFlag = true;
 			}
-			if ( !m_pAVIDesc->m_bIdx1Absolute && nSkew == (int)(nReadFileMoviPos - 8) ) {
+			if ( !m_pAVIDesc->m_bIdx1Absolute && nSkew == (int)(nReadFileMoviPos - RIFF_CHUNKHEADERSIZE) ) {
 				m_pAVIDesc->m_bIdx1Absolute = true;
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, AVIIdx1AbsoluteMessage( nReadFileMoviPos ) );
 			}
@@ -3703,7 +3703,7 @@ void CAVIParser::CalcVectors() const
 	if ( nCount2 & 0x80000000 ) nCount2 = 0;
 	if ( nCount3 & 0x80000000 ) nCount3 = 0;
 	DWORD nCount = std::max( std::max( nCount1, nCount2 ), nCount3 );
-	m_pAVIDesc->m_vpFrameEntries.reserve( (size_t)std::min<QWORD>( (QWORD)nCount * 2, GetReadFileSize() / 8 ) ); // room for audio frames...
+	m_pAVIDesc->m_vpFrameEntries.reserve( (size_t)std::min<QWORD>( (QWORD)nCount * 2, GetReadFileSize() / RIFF_CHUNKHEADERSIZE ) ); // room for audio frames...
 }
 
 void CAVIParser::DumpWriteIndexEntries( int hti, const vAVIINDEXENTRIES *ie, DWORD nIndex ) const
@@ -3839,13 +3839,13 @@ void CAVIParser::CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const
 				continue;
 			if ( fe->m_nSegment > ie->m_nSegment || ie->m_nOffset < fe->m_nOffset ) 
 				break;
-			if ( ie->m_nOffset > fe->m_nOffset && ie->m_nOffset < fe->m_nOffset + 8 ) {
+			if ( ie->m_nOffset > fe->m_nOffset && ie->m_nOffset < fe->m_nOffset + RIFF_CHUNKHEADERSIZE ) {
 				ie->m_sMessage = "Entry Offset (" + ToString( ie->m_nOffset ) + ") misaligned to 'movi' Offset (" + ToString( fe->m_nOffset ) + ")!";
 				ie->m_nOffset = fe->m_nOffset;
 			}
 			// Matched der Index ein Frame?
 			// fe->m_nOffset == ie->m_nOffset ist nicht korrekt, kommt aber vor für ix## ...
-			if ( fe->m_nOffset + 8 == ie->m_nOffset || fe->m_nOffset == ie->m_nOffset ) {
+			if ( fe->m_nOffset + RIFF_CHUNKHEADERSIZE == ie->m_nOffset || fe->m_nOffset == ie->m_nOffset ) {
 				fe->m_nFlags = ie->m_nFlags;
 				if ( ie->m_nSource == 1 )
 					fe->m_nIndexKey |= (BYTE)(1 | ((ie->m_nFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) ? 2 : 0));
@@ -3860,7 +3860,7 @@ void CAVIParser::CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const
 				break;
 			} 
 			// Zeigt der Index mitten in ein Frame und passt auch die Länge?
-			if ( fe->m_nOffset + 8 < ie->m_nOffset && ie->m_nOffset + ie->m_nSize - 8 <= fe->m_nOffset + fe->m_nSize && fe->m_fcc == pI->first ) {
+			if ( fe->m_nOffset + RIFF_CHUNKHEADERSIZE < ie->m_nOffset && ie->m_nOffset + ie->m_nSize - RIFF_CHUNKHEADERSIZE <= fe->m_nOffset + fe->m_nSize && fe->m_fcc == pI->first ) {
 				m_pAVIDesc->m_bIntraFrameIndex = true; // low-overhead...
 //					ASSERT( fe->m_nFlags == ie->m_nFlags );
 				ie->m_nAssigned++;
@@ -4565,17 +4565,17 @@ FOURCC fcc;
 DWORD nSize;
 int htitmp;
 
-	while ( nParentSize >= 8 ) {
+	while ( nParentSize >= RIFF_CHUNKHEADERSIZE ) {
 		if ( !ReadTypeSize( fcc, nSize, hti ) )
 			return CRIFFParser::ERET::ER_EOF;
-		if ( (QWORD)Aligned( nSize ) + 8 > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - 8 ) + ")!" );
-			nSize = nParentSize - 8;
+		if ( (QWORD)Aligned( nSize ) + RIFF_CHUNKHEADERSIZE > nParentSize ) {
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size (" + ToString( nSize ) + ") greater Chunk Size (" + ToString( nParentSize - RIFF_CHUNKHEADERSIZE ) + ")!" );
+			nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
 		}
-		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + 8 );
-		const QWORD nPos = GetReadPos() - 8;
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
+		const QWORD nPos = GetReadPos() - RIFF_CHUNKHEADERSIZE;
 		if ( nSize > 16 * 1024 * 1024 ) {
-			htitmp = OSNodeCreate( hti, nPos, "AVI Camera Data Chunk", fcc, nSize + 8 );
+			htitmp = OSNodeCreate( hti, nPos, "AVI Camera Data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( nSize, htitmp ) )
 				return CRIFFParser::ERET::ER_EOF;
 		} else {
@@ -4586,11 +4586,11 @@ int htitmp;
 			}
 			switch ( fcc ) {
 			case FCC('ncvr'):
-				htitmp = OSNodeCreate( hti, nPos, "AVI Nikon Version", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, nPos, "AVI Nikon Version", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				OSNodeCreateValue( htitmp, "Version: " + AVITagValueText( pb, nSize, false ) );
 				break;
 			case FCC('nctg'): {
-				htitmp = OSNodeCreate( hti, nPos, "AVI Nikon Tags", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, nPos, "AVI Nikon Tags", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				// little endian (Nikon AVI) or big endian (some cameras): tag ids are small numbers
 				const bool bBE = (nSize >= 4 && AVIGetLE16( pb ) > 0x00FF && AVIGetBE16( pb ) <= 0x00FF);
 				if ( Settings.nVerbosity >= 3 && bBE )
@@ -4614,7 +4614,7 @@ int htitmp;
 				break; }
 			case FCC('ncth'):
 			case FCC('ncvw'): {
-				htitmp = OSNodeCreate( hti, nPos, fcc == FCC('ncth') ? "AVI Nikon Thumbnail" : "AVI Nikon Preview Image", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, nPos, fcc == FCC('ncth') ? "AVI Nikon Thumbnail" : "AVI Nikon Preview Image", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				const bool bJpeg = (nSize >= 4 && pb[0] == 0xFF && pb[1] == 0xD8);
 				std::string s = (bJpeg ? "JPEG image, " : "Unknown data, ") + ToString( nSize ) + " Bytes";
 				if ( bJpeg && !(pb[nSize - 2] == 0xFF && pb[nSize - 1] == 0xD9) )
@@ -4622,7 +4622,7 @@ int htitmp;
 				OSNodeCreateValue( htitmp, s );
 				break; }
 			default:
-				htitmp = OSNodeCreate( hti, nPos, "AVI Camera Data Chunk", fcc, nSize + 8 );
+				htitmp = OSNodeCreate( hti, nPos, "AVI Camera Data Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 				if ( Settings.nVerbosity >= 3 )
 					DumpBytes( pb, std::min<DWORD>( nSize, 256 ), htitmp );
 				break;
@@ -4640,7 +4640,7 @@ int htitmp;
 
 CRIFFParser::ERET CAVIParser::RIFFReadAvi_IditChunk( int hti, DWORD nSize )
 {
-	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "AVI Digitization Date (IDIT)", FCC('IDIT'), nSize + 8 );
+	int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Digitization Date (IDIT)", FCC('IDIT'), nSize + RIFF_CHUNKHEADERSIZE );
 	BYTE* pb = new BYTE[(size_t)nSize + 1]();
 	if ( nSize > 0 && !ReadBytes( pb, nSize, htitmp ) ) {
 		delete[] pb;
@@ -4648,7 +4648,7 @@ CRIFFParser::ERET CAVIParser::RIFFReadAvi_IditChunk( int hti, DWORD nSize )
 	}
 	OSNodeCreateValue( htitmp, "Date: \"" + AVIBytesToText( pb, nSize, true ) + "\"" );
 	delete[] pb;
-	m_nJunkSize += nSize + 8;
+	m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 	DWORD nPad = nSize;
 	if ( !ReadAlign( nPad ) )
 		return CRIFFParser::ERET::ER_EOF;
@@ -4922,7 +4922,7 @@ void CAVIParser::TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD
 		++il.nBeforeRec;
 	else if ( nChunkPos < il.nRecEnd ) {
 		++il.nInRec;
-		if ( nChunkPos + 8 + nSize > il.nRecEnd && il.plRec.Add() )
+		if ( nChunkPos + RIFF_CHUNKHEADERSIZE + nSize > il.nRecEnd && il.plRec.Add() )
 			il.plRec.vExamples.push_back( "chunk #" + ToString( nChunkNo ) + " " + FCCToString( fcc ) + " at " + AVIHex64( nChunkPos ) + " exceeds the end of its 'rec ' list (" + AVIHex64( il.nRecEnd ) + ")" );
 	} else
 		++il.nOutsideRec;
@@ -4988,7 +4988,7 @@ void CAVIParser::TrackMoviChunk( FOURCC fcc, DWORD nSize, QWORD nChunkPos, DWORD
 			a.nIlMaxGapChunk = nChunkNo;
 		}
 		a.nIlVideoAtLast = il.nVideoChunks;
-		a.nIlLastEndPos = nChunkPos + 8 + nSize + (nSize & 1);
+		a.nIlLastEndPos = nChunkPos + RIFF_CHUNKHEADERSIZE + nSize + (nSize & 1);
 		++a.nIlChunks;
 		a.nIlBytes += nSize;
 		a.dIlEnd = dStart + dDur;
@@ -5029,7 +5029,7 @@ void CAVIParser::TrackRecList( QWORD nListPos, DWORD nSize ) const
 	++il.nRecLists;
 	if ( nSize <= 4 )
 		++il.nRecEmpty;
-	il.nRecEnd = nListPos + 8 + nSize;
+	il.nRecEnd = nListPos + RIFF_CHUNKHEADERSIZE + nSize;
 }
 
 // Random access read for the index verification, keeps the read position; false if outside of the file
@@ -5090,7 +5090,7 @@ QWORD CAVIParser::VerifyStdIndex( const AVIMetaIndex* mi, DWORD nSize, QWORD nCh
 			if ( !(nField2 >= nPos && nField2 < nPos + dwSize) && !(dwField2 > 0 && dwField2 < dwSize) && a.plOdmlField2.Add() )
 				a.plOdmlField2.vExamples.push_back( sIndex + ", entry #" + ToString( i ) + ": second field at " + AVIHex64( nField2 ) + ", chunk data " + AVIHex64( nPos ) + " size " + ToString( dwSize ) );
 		}
-		if ( nPos < 8 || nPos > nFileSize || dwSize > nFileSize - nPos ) {
+		if ( nPos < RIFF_CHUNKHEADERSIZE || nPos > nFileSize || dwSize > nFileSize - nPos ) {
 			if ( a.plOdmlTarget.Add() )
 				a.plOdmlTarget.vExamples.push_back( sIndex + ", entry #" + ToString( i ) + ": data at " + AVIHex64( nPos ) + " size " + ToString( dwSize ) + " outside of the file" );
 			continue;
@@ -5100,9 +5100,9 @@ QWORD CAVIParser::VerifyStdIndex( const AVIMetaIndex* mi, DWORD nSize, QWORD nCh
 			m_pAVIDesc->m_bOdmlSampled = true;
 			continue;
 		}
-		BYTE h[8];
+		BYTE h[RIFF_CHUNKHEADERSIZE];
 		++a.nOdmlChecked;
-		if ( !ReadAt( nPos - 8, h, sizeof( h ) ) )
+		if ( !ReadAt( nPos - RIFF_CHUNKHEADERSIZE, h, sizeof( h ) ) )
 			continue;
 		FOURCC fccFound;
 		memcpy( &fccFound, h, sizeof( fccFound ) );
@@ -5111,7 +5111,7 @@ QWORD CAVIParser::VerifyStdIndex( const AVIMetaIndex* mi, DWORD nSize, QWORD nCh
 			if ( a.plOdmlTarget.Add() )
 				a.plOdmlTarget.vExamples.push_back( sIndex + ", entry #" + ToString( i ) + ": data at " + AVIHex64( nPos ) + " belongs to " + FCCToString( fccFound ) + " (size " + ToString( nFound ) + "), expected " + FCCToString( mi->dwChunkId ) );
 		} else if ( nFound != dwSize && a.plOdmlSize.Add() )
-			a.plOdmlSize.vExamples.push_back( sIndex + ", entry #" + ToString( i ) + ": size " + ToString( dwSize ) + ", chunk " + FCCToString( fccFound ) + " at " + AVIHex64( nPos - 8 ) + " has " + ToString( nFound ) );
+			a.plOdmlSize.vExamples.push_back( sIndex + ", entry #" + ToString( i ) + ": size " + ToString( dwSize ) + ", chunk " + FCCToString( fccFound ) + " at " + AVIHex64( nPos - RIFF_CHUNKHEADERSIZE ) + " has " + ToString( nFound ) );
 	}
 	if ( bInMovi )
 		a.nOdmlLastPos = nLast;
@@ -5146,8 +5146,8 @@ void CAVIParser::VerifyOdmlIndexes()
 			const AVIStreamHeader::Analysis::OdmlSuperEntry se = a.vOdmlSuper[j];
 			const std::string sEntry = "entry #" + ToString( (DWORD)j ) + " (" + AVIHex64( se.qwOffset ) + ")";
 			vSuperPos.push_back( se.qwOffset );
-			BYTE h[8];
-			if ( se.qwOffset > nFileSize || nFileSize - se.qwOffset < 8 || !ReadAt( se.qwOffset, h, sizeof( h ) ) ) {
+			BYTE h[RIFF_CHUNKHEADERSIZE];
+			if ( se.qwOffset > nFileSize || nFileSize - se.qwOffset < RIFF_CHUNKHEADERSIZE || !ReadAt( se.qwOffset, h, sizeof( h ) ) ) {
 				if ( a.plSuperTarget.Add() )
 					a.plSuperTarget.vExamples.push_back( sEntry + ": outside of the file" );
 				continue;
@@ -5160,8 +5160,8 @@ void CAVIParser::VerifyOdmlIndexes()
 				continue;
 			}
 			const DWORD nChunk = AVIGetLE32( h + 4 );
-			if ( se.dwSize != nChunk + 8 && se.dwSize != nChunk && a.plSuperSize.Add() )
-				a.plSuperSize.vExamples.push_back( sEntry + ": size " + ToString( se.dwSize ) + ", the " + FCCToString( fccFound ) + " chunk has " + ToString( nChunk + 8 ) + " bytes including its header" );
+			if ( se.dwSize != nChunk + RIFF_CHUNKHEADERSIZE && se.dwSize != nChunk && a.plSuperSize.Add() )
+				a.plSuperSize.vExamples.push_back( sEntry + ": size " + ToString( se.dwSize ) + ", the " + FCCToString( fccFound ) + " chunk has " + ToString( nChunk + RIFF_CHUNKHEADERSIZE ) + " bytes including its header" );
 			// duration: from the 'ix##' chunk seen in 'movi', else read and verify it now
 			QWORD nTicks = 0;
 			bool bTicks = false;
@@ -5169,9 +5169,9 @@ void CAVIParser::VerifyOdmlIndexes()
 			if ( it != a.vOdmlStd.end() && it->nPos == se.qwOffset ) {
 				nTicks = it->nTicks;
 				bTicks = true;
-			} else if ( nChunk >= 24 && nChunk <= AVI_ODML_MAXCHUNK && nFileSize - se.qwOffset - 8 >= nChunk ) {
+			} else if ( nChunk >= 24 && nChunk <= AVI_ODML_MAXCHUNK && nFileSize - se.qwOffset - RIFF_CHUNKHEADERSIZE >= nChunk ) {
 				std::vector<BYTE> v( nChunk );
-				if ( ReadAt( se.qwOffset + 8, &v[0], nChunk ) ) {
+				if ( ReadAt( se.qwOffset + RIFF_CHUNKHEADERSIZE, &v[0], nChunk ) ) {
 					AVIMetaIndex* mi = reinterpret_cast<AVIMetaIndex*>( &v[0] );
 					ClampMetaIndex( mi, nChunk );
 					nTicks = VerifyStdIndex( mi, nChunk, se.qwOffset, nStream, false );
@@ -5264,7 +5264,7 @@ void CAVIParser::CheckKeyFrames( int hti, const AVIStreamHeader* pash ) const
 			else if ( bKey && fe->m_nFrameType == AVI_FT_INONIDR )
 				pl = &plINonIdr[nSrc];
 			if ( pl && pl->Add() )
-				pl->vExamples.push_back( "chunk #" + ToString( fe->m_nChunkNo ) + ", frame #" + ToString( fe->m_nFrameNo ) + ", at " + AVIHex64( fe->m_nFilePos >= 8 ? fe->m_nFilePos - 8 : 0 ) );
+				pl->vExamples.push_back( "chunk #" + ToString( fe->m_nChunkNo ) + ", frame #" + ToString( fe->m_nFrameNo ) + ", at " + AVIHex64( fe->m_nFilePos >= RIFF_CHUNKHEADERSIZE ? fe->m_nFilePos - RIFF_CHUNKHEADERSIZE : 0 ) );
 		}
 	}
 	for ( int nSrc = 0; nSrc < 2; ++nSrc ) {
