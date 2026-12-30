@@ -4,6 +4,7 @@
 #include "CodecAudio.h"
 #include "CodecVideo.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -22,6 +23,9 @@ public:
 protected:
 	bool ReadFile( int hti) override;
 	bool ReadChunk( int hti, QWORD nChunkSize ) override;
+	bool ReadAtoms( int hti, DWORD nParentSize, bool (*IsBox)( FOURCC ), const std::function<bool( FOURCC, DWORD )>& Handler, DWORD nTerminator = 0 );
+	bool SkipAtom( int hti, const char* sName, FOURCC fcc, DWORD nSize );
+	bool SkipUnexpectedAtom( int hti, FOURCC fcc, DWORD nSize, CIOService::EPRIORITY ePriority = CIOService::EPRIORITY::EP_ERROR );
 	bool ReadMoovChunk( int hti, DWORD nParentSize );
 	bool ReadMdatChunk( int hti, QWORD nParentSize );
 	bool ReadTrakChunk( int hti, DWORD nParentSize );
