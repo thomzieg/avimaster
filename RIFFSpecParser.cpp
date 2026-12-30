@@ -399,7 +399,6 @@ static bool IsKnownWaveChunk( FOURCC fcc )
 #endif
 #endif
 
-// TODO AIFF PSTRING: Byte len, char string Gesamtlänge ist even, ggf folgt padding byte
 // Chunk Size z.B. = 9, wenn letzter Chunk im File endet das file ohne Padding hier und die Länge des Chunks (Aligned) ist falsch
 
 CRIFFSpecParser::CRIFFSpecParser( CIOService& ioservice ) : CRIFFParser( ioservice )
@@ -891,7 +890,7 @@ const auto FlushBadTokens = [&]() {
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
 		case FCC('AESD'):  
-			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Audio Recording Chunk", fcc, nSize + 12 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AIFF Audio Recording Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 			if ( !ReadSeekFwdDump( Aligned( nSize ), htitmp ) ) 
 				return CRIFFParser::ERET::ER_EOF;
 			break; 
@@ -960,7 +959,7 @@ const auto FlushBadTokens = [&]() {
 						}
 						break;
 					}
-					htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + 12 );
+					htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token!" );
 					if ( !ISFCC_ALNUM( fcc ) ) { // garbage: following garbage tokens are aggregated
 						nBadTokens = 1;
@@ -1090,8 +1089,8 @@ bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
 		8, "WAVE Instrument Chunk", "'inst'", 7, 7,
 		{
 			DDEF::DESC::DT_BYTE, 0, 2, "UnshiftedNote", nullptr, nullptr,
-			DDEF::DESC::DT_BYTE, 0, 2, "FineTune", nullptr, nullptr, // TODO signed
-			DDEF::DESC::DT_BYTE, 0, 2, "Gain", nullptr, nullptr, // TODO signed
+			DDEF::DESC::DT_SBYTE, 0, 2, "FineTune", nullptr, nullptr,
+			DDEF::DESC::DT_SBYTE, 0, 2, "Gain", nullptr, nullptr,
 			DDEF::DESC::DT_BYTE, 0, 2, "LowNote", nullptr, nullptr,
 			DDEF::DESC::DT_BYTE, 0, 2, "HighNote", nullptr, nullptr,
 			DDEF::DESC::DT_BYTE, 0, 2, "LowVelocity", nullptr, nullptr,
@@ -1649,7 +1648,7 @@ int htitmp;
 			nSize -= 4 /*fcc*/;
 			if ( !ReadType( fcc, hti ) ) 
 				return CRIFFParser::ERET::ER_EOF;
-			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF List", lfcc, nSize + RIFF_CHUNKHEADERSIZE, fcc );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 12, "RIFF List", lfcc, nSize + 12, fcc );
 			if ( RIFFReadGenericChunk( htitmp, nSize, nSegmentCount ) == CRIFFParser::ERET::ER_EOF ) // Recursion!!!
 				return CRIFFParser::ERET::ER_EOF;
 //			if ( !ReadAlign( nSize ) ) ???

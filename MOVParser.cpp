@@ -114,7 +114,7 @@ int htitmp;
 				return false;
 //			m_bMP4 = true; das stimmt nur, wenn der Major Brand nicht 'qt  ' ist.
 			break;
-		case FCC('free'): // TODO diese 4 können auch in Subatoms vorkommen
+		case FCC('free'):
 		case FCC('skip'):
 		case FCC('pnot'):
 		case FCC('wide'):
@@ -132,83 +132,7 @@ int htitmp;
 			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
 				return false;
 			break;
-		case FCC('pitm'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 primary item", FCCToString( fcc ), nQSize );
-			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
-				return false;
-#if 0
-   * 8+ bytes optional ISO/IEC 14496-12 primary item box
-       = long unsigned offset + long ASCII text string 'pitm'
-     -> 4 bytes version/flags = byte hex version + 24-bit hex flags
-         (current = 0)
-     -> 2 bytes main item reference = short unsigned id
-#endif
-			break;
-		case FCC('iinf'): // TODO ??? stimmt das???
-			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 item information", FCCToString( fcc ), nQSize );
-			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
-				return false;
-#if 0
-   * 8+ bytes optional ISO/IEC 14496-12 item information box
-       = long unsigned offset + long ASCII text string 'pitm'
-     -> 4 bytes version/flags = byte hex version + 24-bit hex flags
-         (current = 0)
-     -> 2 bytes main item reference = short unsigned id
-     -> 2 bytes encryption box array value = short unsigned index
-     -> item name or URL string = UTF-8 text string
-     -> 1 byte name or URL c string end = byte value set to zero
-     -> item mime type string = UTF-8 text string
-     -> 1 byte mime type c string end = byte value set to zero
-     -> optional item transfer encoding string = UTF-8 text string
-     -> 1 byte optional transfer encoding c string end = byte value set to zero
-
-#endif
-			break;
-		case FCC('ipro'): // TODO MP4 MPEG 7 Meta Data
-			htitmp = OSNodeCreate( hti, nAtomPos, "ISO/IEC 14496-12 item protection", FCCToString( fcc ), nQSize );
-			if ( nPayload > 0 && !ReadSeekFwdDump( (DWORD)nPayload, htitmp ) )
-				return false;
-#if 0
-   * 8+ bytes optional ISO/IEC 14496-12 item encryption box
-       = long unsigned offset + long ASCII text string 'ipro'
-     -> 4 bytes version/flags = byte hex version + 24-bit hex flags
-         (current = 0)
-     -> 2 bytes number of encryption boxes = short unsigned index total
-
-      * 8+ bytes ISO/IEC 14496-12 encryption scheme info box
-          = long unsigned offset + long ASCII text string 'sinf'
-       - if meta data encrypted to ISO/IEC 14496-12 standards
-
-         * 8+ bytes ISO/IEC 14496-12 original format box
-             = long unsigned offset + long ASCII text string 'frma'
-           -> 4 bytes description format = long ASCII text string
-
-         * 8+ bytes optional ISO/IEC 14496-12 IPMP info box
-             = long unsigned offset + long ASCII text string 'imif'
-           -> 4 bytes version/flags = byte hex version + 24-bit hex flags
-               (current = 0)
-           -> IPMP descriptors = hex dump from IPMP part of ES Descriptor box
-
-         * 8+ bytes optional ISO/IEC 14496-12 scheme type box
-             = long unsigned offset + long ASCII text string 'schm'
-           -> 4 bytes version/flags = byte hex version + 24-bit hex flags
-               (current = 0 ; contains URI if flags = 0x000001)
-           -> 4 bytes encryption type = long ASCII text string
-                - types are 128-bit AES counter = 'ACM1' ; 128-bit AES FS = 'AFS1'
-                - types are nullptr algorithm = 'ENUL' ; 160-bit HMAC-SHA-1 = 'SHM2'
-                - types are RTCP = 'ANUL' ; private scheme = '    '
-           -> 2 bytes encryption version = short unsigned version
-           -> optional scheme URI string = UTF-8 text string
-             (eg. web site)
-           -> 1 byte optional scheme URI string end = byte padding set to zero
-
-         * 8+ bytes ISO/IEC 14496-12 scheme data box
-             = long unsigned offset + long ASCII text string 'schi'
-           -> encryption related key = hex dump
-#endif
-		   break;
 		case FCC('ABCA'): // TODO 
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
 			htitmp = OSNodeCreate(hti, nAtomPos, "??? Atom", FCCToString( fcc ), nQSize);
 			if (nPayload > 0 && !ReadSeekFwdDump(nPayload, htitmp))
 				return false;
@@ -439,11 +363,6 @@ int htitmp;
 			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
-				return false;
-			break;
 		default:
 			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
@@ -662,7 +581,7 @@ bool CMOVParser::ReadMdatChunk( int hti, QWORD nParentSize )
 		}
 		nParentSize -= nQSize;
 		switch ( fcc ) {
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
+		case FCC('uuid'):
 			// fall through...
 		default:
 			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Atom", fcc, nQSize );
@@ -778,9 +697,11 @@ int htitmp;
 			if ( !ReadImapChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
+		case FCC('free'):
+		case FCC('skip'):
+		case FCC('wide'):
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Free Space", fcc, nSize );
+			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		default:
@@ -848,11 +769,11 @@ int htitmp;
 			if ( !ReadUdtaChunk( htitmp, nSize - 8 ) ) 
 				return false;
 			break; 
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-		case FCC('elng'): // TODO 
-			//ASSERT( false );
-			htitmp = OSNodeCreate(hti, GetReadPos() - 8, "??? Atom", fcc, nSize);
-			if (nSize > 8 && !ReadSeekFwdDump(nSize - 8, htitmp))
+		case FCC('free'):
+		case FCC('skip'):
+		case FCC('wide'):
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Free Space", fcc, nSize );
+			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
 				return false;
 			break;
 		default:
@@ -948,8 +869,13 @@ int htitmp;
 				return false;
 			m_bMP4 = true;
 			break;
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			[[fallthrough]];
+		case FCC('free'):
+		case FCC('skip'):
+		case FCC('wide'):
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Free Space", fcc, nSize );
+			if ( nSize > 8 && !ReadSeekFwdDump( nSize - 8, htitmp ) )
+				return false;
+			break;
 		default:
 			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "??? Atom", fcc, nSize );
 			OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!" );
@@ -999,7 +925,7 @@ int htitmp;
 		switch ( fcc ) {
 		// stsd, stts, ctts, cslg, stss, stps, stsc, stsz, stz2, stco, co64, stsh, sdtp, sbgp, sgpd, subs, saiz, saio, senc, uuid:
 		// decoded by ReadIsoBox() above
-		case FCC('free'): // TODO diese 4 können auch in Subatoms vorkommen
+		case FCC('free'):
 		case FCC('skip'): 
 		case FCC('pnot'): 
 		case FCC('wide'): 
@@ -1489,37 +1415,8 @@ int htitmp;
 
 bool CMOVParser::ReadEdtsChunk( int hti, DWORD nChunkSize )
 { // http://developer.apple.com/documentation/QuickTime/QTFF/QTFFChap2/chapter_3_section_3.html#//apple_ref/doc/uid/TP40000939-CH204-25579
-	static constexpr DDEF ddef = {
-		9, "Edit", "'edts'", 16, 0,
-		DDEF::DESC::DT_DWORD, 0, 3, "Size", nullptr, nullptr, 
-		DDEF::DESC::DT_FCC, 0, 3, "Type", nullptr, nullptr, // 'elst' 
-		DDEF::DESC::DT_BYTE, 0, 3, "Version", nullptr, nullptr, // TODO if version is 1 then duration values are 8 bytes in length
-		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags", nullptr, nullptr, 
-		DDEF::DESC::DT_DWORD, 0, 3, "NumberOfEntries", nullptr, nullptr, 
-		DDEF::DESC::DT_NODELOOP, -1, 3, "EditList", nullptr, nullptr, 
-		DDEF::DESC::DT_DWORD, 0, 3, "TrackDuration", nullptr, nullptr, 
-		DDEF::DESC::DT_DWORD, 0, 4, "MediaTime", nullptr, nullptr, 
-		DDEF::DESC::DT_APPLEFIXEDFLOAT32, 0, 3, "MediaRate", nullptr, nullptr, 
-	};
-#if 0
-        * 8+ bytes optional edit list box
-             = long unsigned offset + long ASCII text string 'elst'
-           -> 1 byte version = byte unsigned value
-             - if version is 1 then duration values are 8 bytes in length
-           -> 3 bytes flags = 24-bit hex flags (current = 0)
-           -> 4 bytes number of edits = long unsigned total (default = 1)
-
-           -> 8 bytes edit time
-               = long unsigned time length + long unsigned start time (in time units)
-           OR
-           -> 16 bytes edit time
-                = 64-bit unsigned time length + 64-bit unsigned start time (in time units)
-             - if start time is -1, then that time length is edited out
-
-           -> 4 bytes decimal playback speed = long fixed point rate (normal = 1.0)
-#endif
 	PeekAtom( FCC('edts'), nChunkSize );
-	return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
+	return ReadIsoBox( hti, FCC('edts'), GetReadPos() - 8, 8, nChunkSize ); // 'elst' version 0 and 1, see Box_elst()
 }
 
 bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
@@ -1568,7 +1465,7 @@ bool CMOVParser::ReadMdhdChunk( int hti, DWORD nChunkSize )
 			DDEF::DESC::DT_BYTE, 0, 3, "Version", nullptr, nullptr, // 1
 			DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags", nullptr, nullptr,  // == 0
 			DDEF::DESC::DT_APPLEDATE1904_64, 0, 3, "CreationTime", nullptr, nullptr, 
-			DDEF::DESC::DT_APPLEDATE1904_64, 0, 3, "ModificationTime", nullptr, nullptr, // TODO
+			DDEF::DESC::DT_APPLEDATE1904_64, 0, 3, "ModificationTime", nullptr, nullptr,
 			DDEF::DESC::DT_DWORD, 0, 3, "TimeScale", nullptr, nullptr, 
 			DDEF::DESC::DT_QWORD, 0, 3, "Duration", nullptr, nullptr, 
 			DDEF::DESC::DT_WORD, 0, 3, "Language", &ddefv1, nullptr, 
@@ -2095,42 +1992,6 @@ skip:
 	if ( nRemain > 0 && !ReadSeekFwdDump( nRemain, hti ) ) // rest of the atom
 		return false;
 	return true;
-#if 0
-//	return ReadSeekFwdDump( nChunkSize, hti );
-	
-	// TODO das hier stimmt noch nicht, würd ich sagen
-	// http://www.geocities.com/xhelmboyx/quicktime/formats/mp4-layout.txt
-	// http://svn.opentom.org/cgi-bin/viewcvs.cgi/trunk/21c3-video/cutting_tagging/tools/mpeg4ip-1.2/lib/mp4/iods.c?rev=664
-	static constexpr DDEFV ddefv1 = {
-		1, DDEFV::VDT_POSTFIX,
-		0x000001, "Self Reference", DDEFV::DESC::VDTV_BITFIELD,
-	};
-	static constexpr DDEF ddef = {
-		15, "MP4 Initial Object Descriptor", "'iods'", 18, 0,
-		DDEF::DESC::DT_BYTE, 0, 3, "Version", nullptr, nullptr, 
-		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "Flags", nullptr, nullptr, // == 0
-
-		DDEF::DESC::DT_BYTE, DDEF::DESC::DTL_HEX, 3, "IOD TypeFlag", nullptr, nullptr, // == 0x10
-//		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "ExtendedDescriptorTypeTag", nullptr, nullptr, // == 0x80 = Start, 0xFE = End, the extended start tags may be left out
-		DDEF::DESC::DT_BYTE, 0, 3, "DescriptorTypeLength", nullptr, nullptr, 
-//		DDEF::DESC::DT_LOOP, -1, 2, "DescriptorTypes", nullptr, nullptr, 
-		DDEF::DESC::DT_WORD, 0, 3, "OD ID", nullptr, nullptr, 
-		DDEF::DESC::DT_BYTE, 0, 3, "ODProfileLevel", nullptr, nullptr, // 0xff means unused 
-		DDEF::DESC::DT_BYTE, 0, 3, "SceneProfileLevel", nullptr, nullptr, // 0xff means unused 
-		DDEF::DESC::DT_BYTE, 0, 3, "AudioProfileLevel", nullptr, nullptr, // 0xff means unused 
-		DDEF::DESC::DT_BYTE, 0, 3, "VideoProfileLevel", nullptr, nullptr, // 0xff means unused 
-		DDEF::DESC::DT_BYTE, 0, 3, "GraphicsProfileLevel", nullptr, nullptr, // 0xff means unused 
-//		DDEF::DESC::DT_LOOPEND, 0, 2, "", nullptr, nullptr, 
-
-		DDEF::DESC::DT_LOOP, 0, 2, "Tracks", nullptr, nullptr, 
-		DDEF::DESC::DT_BYTE, DDEF::DESC::DTL_HEX, 3, "ES ID IncludedDescriptorTypeTag", nullptr, nullptr, // == 0x0e
-//		DDEF::DESC::DT_TRIPLE, DDEF::DESC::DTL_HEX, 3, "ExtendedDescriptorTypeTag", nullptr, nullptr, // == 0x80 = Start, 0xFE = End, the extended start tags may be left out
-		DDEF::DESC::DT_BYTE, 0, 3, "DescriptorTypeLength", nullptr, nullptr, 
-		DDEF::DESC::DT_DWORD, 0, 3, "TrackID", nullptr, nullptr, // refers to non-data system tracks
-		DDEF::DESC::DT_LOOPEND, 0, 2, "", nullptr, nullptr, 
-	};
-	return (Dump( hti, 8, nChunkSize + 8, &ddef ) == nChunkSize);
-#endif
 }
 
 bool CMOVParser::ReadHdlrChunk( int hti, DWORD nChunkSize )
@@ -2240,7 +2101,7 @@ int htitmp;
 				return false;
 			continue;
 		}
-		if ( (fcc & 0x000000ff) == 0xa9 ) { // TODO wird nicht angezeigt ©
+		if ( (fcc & 0x000000ff) == 0xa9 ) {
 			static constexpr DDEF ddef = {
 				4, nullptr, nullptr, 4, 0,
 				DDEF::DESC::DT_LOOP, 0, 3, "Texts", nullptr, nullptr, // Anzahl der Loops implizit, funktioniert das?
@@ -2248,7 +2109,7 @@ int htitmp;
 				DDEF::DESC::DT_WORD, 0, 3, "Language", nullptr, nullptr, // TODO
 				DDEF::DESC::DT_MBCSSTRING, -2, 3, "Text", nullptr, nullptr, 
 			};
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Text International", fcc, nSize );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Text International", FccText( fcc ), nSize );
 			if ( Dump( htitmp, 8, nSize, &ddef ) != nSize - 8 )
 				return false;
 		} else switch ( fcc ) {
@@ -2330,8 +2191,6 @@ Play on open
 An 8-bit boolean whose value is normally 1, indicating that the movie should play when opened. Since there is no visible controller in full-screen mode, applications should always set this field to 1 to prevent user confusion.
 
 #endif
-		case FCC('uuid'): // TODO danach folgt eine 32 byte UUID
-			[[fallthrough]];
 		case FCC('name'):
 		case FCC('hnti'):
 		case FCC('hinf'):

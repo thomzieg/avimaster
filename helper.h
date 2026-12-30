@@ -227,7 +227,6 @@ struct GUID {
 	template<> inline QWORD FlipBytes<QWORD>( /*[Pre(ValidElements=1)]*/const QWORD* t ) { 
 		const BYTE* p = reinterpret_cast<const BYTE*>( t ); return (QWORD)p[7] | (QWORD)p[6] << 8 | (QWORD)p[5] << 16 | (QWORD)p[4] << 24 | (QWORD)p[3] << 32 | (QWORD)p[2] << 40 | (QWORD)p[1] << 48 | (QWORD)p[0] << 56; }
 
-	bool PartMetInfo( const std::string& sMetFile, std::string& sFilename ); // TODO in IOService oder IOBase verlagern???
 	// Splits a path like _splitpath(): drive "X:", directory up to and including the last separator, name, extension from the last '.' on.
 	// Works on UTF-8 as all separators are ASCII.
 	struct PathParts { std::string sDrive, sDir, sName, sExt; };

@@ -244,7 +244,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 
 		DWORD nFixedSize = 0; // fixed-size fields must fit into the remaining buffer
 		switch (ddef->desc[nField].eType) {
-		case DDEF::DESC::DT_BYTE: nFixedSize = 1; break;
+		case DDEF::DESC::DT_BYTE: case DDEF::DESC::DT_SBYTE: nFixedSize = 1; break;
 		case DDEF::DESC::DT_SHORT: case DDEF::DESC::DT_WORD: case DDEF::DESC::DT_APPLEFIXEDFLOAT16: nFixedSize = 2; break;
 		case DDEF::DESC::DT_TRIPLE: nFixedSize = 3; break;
 		case DDEF::DESC::DT_LONG: case DDEF::DESC::DT_DWORD: case DDEF::DESC::DT_FCC: case DDEF::DESC::DT_APPLEFIXEDFLOAT32: case DDEF::DESC::DT_APPLEDATE1904: nFixedSize = 4; break;
@@ -270,6 +270,15 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 			hti = hticur;
 			nFieldSize = X(*static_cast<const BYTE*>(p), hti, sPrefix, &ddef->desc[nField], nField, nvValueStack, nLoopCount, nMaxCount);
 			break;
+		case DDEF::DESC::DT_SBYTE: { // signed
+			ASSERT(ddef->desc[nField].nLen == 0);
+			ASSERT(ddef->desc[nField].pStoreValue == nullptr);
+			const int t = static_cast<int>(*static_cast<const signed char*>(p));
+			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount)
+				OSNodeCreateValue(hticur, sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + ToString(t));
+			SetStackValue( nvValueStack, nField, (DWORD)t );
+			nFieldSize = 1;
+			break; }
 		case DDEF::DESC::DT_SHORT:
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			htitmp = hticur;

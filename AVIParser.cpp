@@ -118,7 +118,7 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 				break;
 			}
 		} else {
-			htitmp = OSNodeCreate( hti, GetReadPos() - 8, "Spurious Data after RIFF Chunk", fcc, GetReadFileSize() - GetReadTotalBytes() + 8 ); // TODO die size stimmt nicht, wenn filesize - totalbytes > 4 GB
+			htitmp = OSNodeCreate( hti, GetReadPos() - sizeof( fcc ), "Spurious Data after RIFF Chunk", FCCToString( fcc ), GetReadFileSize() - GetReadTotalBytes() + sizeof( fcc ) ); // only the fcc is read, no size
 			DWORD nSize = (DWORD)std::min( (QWORD)1024, GetReadFileSize() - GetReadTotalBytes() );
 			DWORD nOffset = 0;
 			if ( !RIFFReadAvi_MoviChunkSearchFCC( htitmp, nSize, fcc, nOffset ) ) {
@@ -1339,8 +1339,9 @@ int htitmp = 0;
 	if ( nChunkSize < 4 )
 		return CRIFFParser::ERET::ER_OK;
 	while ( nOffset <= nChunkSize - 4 ) {
+		const QWORD nEntryPos = GetReadPos();
 		if ( !ReadType( fcc, hti ) ) {
-			OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ), 0, 0 );
+			OSNodeCreate( hti, nEntryPos, "'movi' Entry #" + ToString( nCount1 ), 0, 0 );
 			return CRIFFParser::ERET::ER_EOF;
 		}
 		nOffset += 4;
@@ -1349,7 +1350,7 @@ int htitmp = 0;
 			nOffset -= 2;
 			if ( nCount5++ < Settings.nTraceMoviEntries ) {
 				if ( nCount1 >= Settings.nTraceMoviEntries ) 
-					htitmp = OSNodeCreate( hti, GetReadPos() - 8, "'movi' Entry #" + ToString( nCount1 ) );
+					htitmp = OSNodeCreate( hti, GetReadPos(), "'movi' Entry #" + ToString( nCount1 ) ); // the entry starts after the 2 padding bytes
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Odd size frame is DWORD-aligned instead of WORD!" );
 			}
 			continue;
@@ -1814,8 +1815,7 @@ CRIFFParser::ERET CAVIParser::RIFFParseIndxChunk( int hti, const AVIMetaIndex *m
 	const long long nIndexJunk = (long long)nSize - 24 - (long long)sizeof( DWORD ) * mi->wLongsPerEntry * mi->nEntriesInUse;
 	if ( (nSize - 24) % sizeof( DWORD ) || nIndexJunk < 0 || nSize > STDINDEXSIZE ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Wrong Index size!" );
-		TRACE3( "%s (%s): Wrong Index Size %u.\n", __FUNCTION__, m_sIFilename.c_str(), nSize ); // TODO
-//		ASSERT( false ); // TODO dieser fall wird noch nicht richtig behandelt
+		TRACE3( "%s (%s): Wrong Index Size %u.\n", __FUNCTION__, m_sIFilename.c_str(), nSize );
 	}
 
 	if ( Settings.nTraceIndxEntries > 0 )
@@ -3659,7 +3659,6 @@ bool CAVIParser::Streams::Renumber()
 bool CAVIParser::Streams::Erase( int hti )
 {
 	// OPTIM 
-	// TODO delete frameentry->m_pData??? noch nötig, destruktor existiert
 
 	for ( std::set<WORD>::const_reverse_iterator rit = m_pParser->Settings.vStripStreams.rbegin(); rit != m_pParser->Settings.vStripStreams.rend(); ++rit ) {
 		mmFCCTypeStreamNrAVIStreamHeader::iterator it;

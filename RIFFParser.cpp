@@ -355,11 +355,11 @@ std::string s;
 	}
 	OSNodeCreateValue( hti, s );
 	if ( p->dwType == RIFFWaveDispChunk::CF_TEXT || p->dwType == RIFFWaveDispChunk::CF_OEMTEXT ) {
-		s = "04 Data: \"" + ToStringFromLatin1( reinterpret_cast<const char*>( p->bData ), strlen( reinterpret_cast<const char*>( p->bData ) ) ) + "\""; // TODO strlen? ToStringFromMBCS
+		s = "04 Data: \"" + ToStringFromLatin1( reinterpret_cast<const char*>( p->bData ), strlen( reinterpret_cast<const char*>( p->bData ) ) ) + "\"";
 		OSNodeCreateValue( hti, s );
 	}
 	else if ( p->dwType == RIFFWaveDispChunk::CF_UNICODETEXT ) {
-		s = "04 Data: \"" + ToStringFromUTF16( reinterpret_cast<const char16*>( p->bData ), (size_t)-1 ) + "\""; // TODO strlen?
+		s = "04 Data: \"" + ToStringFromUTF16( reinterpret_cast<const char16*>( p->bData ), (size_t)-1 ) + "\"";
 		OSNodeCreateValue( hti, s );
 	}
 	delete[] buffer;

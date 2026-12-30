@@ -34,7 +34,6 @@ bool    io::SetPosEnd() const
 { win::LARGE_INTEGER n; n.QuadPart = (long long)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
 // bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_END ) != INVALID_SET_FILE_POINTER ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
-// TODO würde sich das cachen der FileSize für ior lohnen?
 // win::SYSTEMTIME io::GetFileDate() const { 
 //	win::FILETIME ftWrite; 
 //	win::SYSTEMTIME stUTC, stLocal; 

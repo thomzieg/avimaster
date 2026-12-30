@@ -1803,7 +1803,6 @@ bool CASFParser::DumpMetadataObject( int hti, DWORD nSize )
 		DDEF::DESC::DT_WORD, 0, 3, "DataType", &ddefvType, nullptr,
 		DDEF::DESC::DT_DWORD, 0, 4, "DataLength", nullptr, nullptr,
 		DDEF::DESC::DT_UTF16STRING_LENGTHINBYTES, -3, 2, "Name", nullptr, nullptr,
-//        DDEF::DESC::DT_BYTES, -2, 3, "Data", nullptr, nullptr, // TODO Type siehe oben...
 		DDEF::DESC::DT_CALLBACK, 0, 2, "DescriptorValue", nullptr, nullptr,
 		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 	};
@@ -1847,7 +1846,6 @@ bool CASFParser::DumpMetadataLibraryObject( int hti, DWORD nSize )
 		DDEF::DESC::DT_WORD, 0, 3, "DataType", &ddefvType, nullptr,
 		DDEF::DESC::DT_DWORD, 0, 4, "DataLength", nullptr, nullptr,
 		DDEF::DESC::DT_UTF16STRING_LENGTHINBYTES, -3, 2, "Name", nullptr, nullptr,
-//        DDEF::DESC::DT_BYTES, -2, 3, "Data", nullptr, nullptr, // TODO Type siehe oben...
 		DDEF::DESC::DT_CALLBACK, 0, 2, "DescriptorValue", nullptr, nullptr,
 		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,
 		DDEF::DESC::DT_END, 0, 0, "", nullptr, nullptr, // often spurious (padding) data...
@@ -1856,43 +1854,6 @@ bool CASFParser::DumpMetadataLibraryObject( int hti, DWORD nSize )
 	if ( !ReadObjectPayload( hti, nSize, v ) )
 		return false;
 	return DumpObjectPrefix( hti, nSize, v, GetMetadataValidSize( v.data(), nSize - m_nMinHeaderSize ), &ddef );
-#if 0 // TODO ???
-	http://msdn.microsoft.com/library/default.asp?url=/library/en-us/wmplay10/mmp_sdk/settingattributevaluesfortvcontent.asp
-	http://msdn.microsoft.com/windowsmedia/techart/winmedform/default.aspx?pull=/library/en-us/dnwmt/html/wm_metadata_usage.asp?frame=true
-	Type 6, DesriptorValue 
-		db9830bd-3ab3-4fab-8a37-1a995f7ff74b: Video
-		D1607DBC-E323-4BE2-86A1-48A42A28441E: Music
-		01CD0F29-DA4E-4157-897B-6275D50C4F11: Audio (not music)
-		FCF24A76-9A57-4036-990D-E35DD8B244E1: Other
-PLAYLIST 1F4F1464-C965-4CF5-95CB-A1337A2AC9F8 May be used for playlist content. 
-RADIO 1969ADFD-F555-4B72-BEF6-AF60CE0430FF May be used for radio content. 
-
-Secondary:
-AUDIO_AUDIO_BOOK E0236BEB-C281-4EDE-A36D-7AF76A3D45B5 Use for audio book files. 
-AUDIO_SPOKEN_WORD 3A172A13-2BD9-4831-835B-114F6A95943F Use for audio files that contain speech, but are not audio books. For example, stand-up comedy routines. 
-AUDIO_MEDIA_NEWS 6677DB9B-E5A0-4063-A1AD-ACEB52840CF1 Use for audio files related to news. 
-AUDIO_MEDIA_TALKSHOW 1B824A67-3F80-4E3E-9CDE-F7361B0F5F1B Use for audio files with talk show content. 
-VIDEO_MEDIA_NEWS 1FE2E091-4E1E-40CE-B22D-348C732E0B10 Use for video files related to news. 
-VIDEO_MEDIA_SHOW D6DE1D88-C77C-4593-BFBC-9C61E8C373E3 Use for video files containing Web-based shows, short films, movie trailers, and so on. This is the general identifier for video entertainment that does not fit into another category. 
-AUDIO_GAME_SOUNDS 00033368-5009-4AC3-A820-5D2D09A4E7C1 Use for audio files containing sound clips from games. 
-MUSIC_GAME_SOUND_TRACK F24FF731-96FC-4D0F-A2F5-5A3483682B1A Use for audio files containing complete songs from game sound tracks. If only part of a song is encoded in the file, use the identifier for game sound clips instead. 
-VIDEO_MUSIC_VIDEO E3E689E2-BA8C-4330-96DF-A0EEEFFA6876 Use for video files containing music videos. 
-VIDEO_HOME_VIDEO B76628F4-300D-443D-9CB5-01C285109DAF Use for video files containing general home video. 
-VIDEO_MOVIE A9B87FC9-BD47-4BF0-AC4F-655B89F7D868 Use for video files containing feature films. 
-VIDEO_TV_SHOW BA7F258A-62F7-47A9-B21F-4651C42A000E Use for video files containing television shows. For Web-based shows, use VIDEO_MEDIA_SHOW. 
-VIDEO_CORPORATE_VIDEO 44051B5B-B103-4B5C-92AB-93060A9463F0 Use for video files containing corporate video. For example, recorded meetings or training videos. 
-VIDEO_HOME_PHOTOVIDEO 0B710218-8C0C-475E-AF73-4C41C0C8F8CE Use for video files containing home video made from photographs. This class applies specifically to content created by using the Windows Media Video Image codec. 
-
-
-The following media class identifiers are used internally by Windows Media Player.
-
-Secondary class name Secondary class GUID Description 
-PLAYLIST_STATIC D0E20D5C-CAD6-4F66-9FA1-6018830F1DCC Used for static playlists. 
-PLAYLIST_SMART EB0BAFB6-3C4F-4C31-AA39-95C7B8D7831D Used for smart playlists, which are created by Windows Media Player based on other content metadata. 
-RADIO_FAVORITE 3C113A69-83D0-4E42-8DA2-88FA0C0F1C8F Used for the radio stations listed in the My Favorites radio list in Windows Media Player. 
-RADIO_RECOMMENDED 99875E99-4A5B-41B7-A82B-775380CAB690 Used for the radio stations listed in the Featured Stations radio list in Windows Media Player. 
-RADIO_RECENTLY_PLAYED 264436C7-4CEA-4A87-A09A-6C117229DA5C Used for the radio stations listed in the Recently Played radio list in Windows Media Player. 
-#endif
 }
 
 bool CASFParser::DumpLanguageListObject( int hti, DWORD nSize )
@@ -2054,7 +2015,7 @@ bool CASFParser::DumpExtendedStreamPropertiesObject( int hti, DWORD nSize )
 
 		DDEF::DESC::DT_NODELOOP, -6, 3, "PayloadExtensionSystems", nullptr, nullptr,
 		DDEF::DESC::DT_GUID, 0, 4, "ExtensionSystem", &ddefv2, nullptr,
-		DDEF::DESC::DT_WORD, 0, 4, "ExtensionDataSize", nullptr, nullptr, // TODO -1, ist variabel
+		DDEF::DESC::DT_WORD, 0, 4, "ExtensionDataSize", nullptr, nullptr,
 		DDEF::DESC::DT_DWORD, 0, 4, "ExtensionSystemInfoLength", nullptr, nullptr,
 		DDEF::DESC::DT_BYTES, -1, 4, "ExtensionSystemInfo", nullptr, nullptr,
 		DDEF::DESC::DT_LOOPEND, 0, 0, "", nullptr, nullptr,

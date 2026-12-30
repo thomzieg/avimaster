@@ -228,7 +228,7 @@ bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 		case 0x01334449: { // MP3 (ID3V2.1) // TODO eigentlich versionsbyte ausblenden (immer ungleich 0xff)
 //			CMPGESAudioParser p;
 			CID3Parser* p = new CID3Parser( io );
-			if (!p->ReadChunk(hti, (QWORD)-1)) { // TODO Filesize - GetReadPos()
+			if (!p->ReadChunk(hti, (QWORD)-1)) {
 				delete p;
 				return false;
 			}
@@ -316,7 +316,7 @@ bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 			case 0x02334449:  // MP3 (ID3V2.2)
 			case 0x01334449: { // MP3 (ID3V2.1) // TODO eigentlich versionsbyte ausblenden (immer ungleich 0xff)
 				CID3Parser* p = new CID3Parser(io);
-				if (!p->ReadChunk(hti, (QWORD)-1)) { // TODO Filesize - GetReadPos()
+				if (!p->ReadChunk(hti, (QWORD)-1)) {
 					delete p;
 					return false;
 				}
@@ -3925,7 +3925,6 @@ e:				Bitstream.FindMarker( true );
 			const DWORD nRateBound = Bitstream.GetAnnouncedFlippedBits<DWORD>( 22 );
 			OSNodeCreateValue( htitmp, 3, "rate_bound: " + ToString( nRateBound ) );
 			PSNoteRateBound( nRateBound );
-			// TODO ASSERT( rate_bound >= max(program_mux_rate) );
 			if ( !Bitstream.GetAnnouncedBits<bool>() )
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1" );
 			OSNodeCreateValue( htitmp, 3, "audio_bound: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 6 ) ) ); // UB on the number of active audio streams
@@ -4106,14 +4105,12 @@ class MPEG2AudioStreamDescriptor
 			break; 
 		case 0xbd: // PES complex Private Stream 1, SubPicture or Non-MPEG Audio
 			SkipPacket( hti, "PES Private Stream 1 (SubPicture, Non-MPEG Audio)", header[3], true );
-			// TODO DVD/VOB, parsen
 			break;
 		case 0xbe: // PES simple Padding Stream
 			SkipPacket( hti, "PES Padding Stream", header[3] );
 			break;
 		case 0xbf: // PES simple Private Stream 2, Navigation Data
 			SkipPacket( hti, "PES Private Stream 2 (Navigation)", header[3] );
-			// TODO DVD/VOB, parsen
 			break;
 		// c0-df PES Audio Stream 1, e0-ef PES Video Stream 1, f0-ff PES data streams
 		case 0xf0: // PES simple Data Stream ECM

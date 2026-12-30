@@ -687,7 +687,7 @@ struct CMOVIsoBoxDesc {
 		{ FCC('ID32'), "ID3v2 Metadata", EBoxKind::BK_LEAF, &P::Box_ID32, true },
 		{ FCC('free'), "Free Space", EBoxKind::BK_LEAF, &P::Box_hex, false },
 		{ FCC('skip'), "Free Space", EBoxKind::BK_LEAF, &P::Box_hex, false },
-		{ FCC('edts'), "Edit", EBoxKind::BK_CONTAINER, nullptr, false }, // in 'traf' (not standard), the 'trak' one is read by MOVParser.cpp
+		{ FCC('edts'), "Edit", EBoxKind::BK_CONTAINER, nullptr, false }, // in 'trak' (called by CMOVParser::ReadEdtsChunk()) and 'traf' (not standard)
 		{ FCC('elst'), "Edit List", EBoxKind::BK_LEAF, &P::Box_elst, false },
 		{ FCC('trep'), "Track Extension Properties", EBoxKind::BK_LEAF, &P::Box_trep, false },
 		{ FCC('assp'), "Alternative Startup Sequence Properties", EBoxKind::BK_LEAF, &P::Box_hex, false },
@@ -5677,8 +5677,7 @@ void CMOVParser::Box_dvc1( int hti, CBoxReader& r ) // SMPTE RP 2025 VC-1 decode
 	EmitCodecOutput( hti, out );
 }
 
-void CMOVParser::Box_elst( int hti, CBoxReader& r ) 
-// only shown, the 'trak' edit list is read by MOVParser.cpp
+void CMOVParser::Box_elst( int hti, CBoxReader& r ) // only shown, the values of the 'trak' edit list are recorded by PeekAtom()
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );

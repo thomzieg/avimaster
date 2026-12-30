@@ -2265,13 +2265,11 @@ bool CMKVParser::ReadFile(int hti )
 	return true; // all done
 }
 
-// TODO Positionen kontrollieren, ChunkSize Modus Parent gibt vor oder wie Subelemente...
 // TODO Level prüfen
 
 bool CMKVParser::ReadChunk(int hti, QWORD nParentSize)
 {
 int htitmp;
-	// TODO der master-Header kann mehrfach in einem File vorkommen (wenn konkateniert wurde)
 	while (nParentSize >= 6) {
 		DWORD nID;
 		QWORD nSize;
@@ -2632,7 +2630,7 @@ bool CMKVParser::ReadEBMLSegmentInfo(int hti, QWORD nChunkSize)
 			std::string sValue;
 			if (!ReadUTF8String(hti, nSize, sValue))
 				return false;
-			htitmp = OSNodeCreate(hti, nElemPos, "PrevFilename: " + sValue, ToHexString(nID), nSize); // TODO UTF-8
+			htitmp = OSNodeCreate(hti, nElemPos, "PrevFilename: " + sValue, ToHexString(nID), nSize);
 			break; }
 		case 0x23b93e: // NextUID
 			htitmp = OSNodeCreate(hti, nElemPos, "NextUID", ToHexString(nID), nSize);
@@ -2643,7 +2641,7 @@ bool CMKVParser::ReadEBMLSegmentInfo(int hti, QWORD nChunkSize)
 			std::string sValue;
 			if (!ReadUTF8String(hti, nSize, sValue))
 				return false;
-			htitmp = OSNodeCreate(hti, nElemPos, "NextFilename: " + sValue, ToHexString(nID), nSize); // TODO UTF-8
+			htitmp = OSNodeCreate(hti, nElemPos, "NextFilename: " + sValue, ToHexString(nID), nSize);
 			break; }
 		case 0x4444: // SegmentFamily
 			htitmp = OSNodeCreate(hti, nElemPos, "SegmentFamily", ToHexString((WORD) nID), nSize);
@@ -2859,22 +2857,22 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xb9: // FlagEnabled
-			htitmp = OSNodeCreate(hti, nElemPos, "FlagEnabled " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FlagEnabled " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x88: // FlagDefault
-			htitmp = OSNodeCreate(hti, nElemPos, "FlagDefault " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FlagDefault " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xaa55: // FlagForced
-			htitmp = OSNodeCreate(hti, nElemPos, "FlagForced " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FlagForced " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x9c: // FlagLacing
-			htitmp = OSNodeCreate(hti, nElemPos, "FlagLacing " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FlagLacing " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xe76d: // MinCache
-			htitmp = OSNodeCreate(hti, nElemPos, "MinCache " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "MinCache " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xf86d: // MaxCache
-			htitmp = OSNodeCreate(hti, nElemPos, "MaxCache " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "MaxCache " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x83e323: // DefaultDuration
 			{
@@ -2893,13 +2891,13 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "TrackOffset " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); 
 			break;
 		case 0xee55: // MaxBlockAdditionID
-			htitmp = OSNodeCreate(hti, nElemPos, "MaxBlockAdditionID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "MaxBlockAdditionID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x6e53: { // Name
 			std::string sValue;
 			if (!ReadUTF8String(hti, nSize, sValue))
 				return false;
-			htitmp = OSNodeCreate(hti, nElemPos, "Name: " + sValue, ToHexString((WORD)nID), nSize); // TODO UTF-8
+			htitmp = OSNodeCreate(hti, nElemPos, "Name: " + sValue, ToHexString((WORD)nID), nSize);
 			break; }
 		case 0x9cb522: { // Language
 			std::string sValue;
@@ -2967,7 +2965,7 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "CodecDownloadURL: " + sValue, ToHexString(nID), nSize); // string
 			break; }
 		case 0xaa: // CodecDecodeAll
-			htitmp = OSNodeCreate(hti, nElemPos, "CodecDecodeAll " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "CodecDecodeAll " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xab6f: // TrackOverlay
 			htitmp = OSNodeCreate(hti, nElemPos, "TrackOverlay " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
@@ -3002,10 +3000,10 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "OldStereoMode (DEPRECATED) " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xb0: // Video PixelWidth
-			htitmp = OSNodeCreate(hti, nElemPos, "PixelWidth " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "PixelWidth " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xba: // Video PixelHeight
-			htitmp = OSNodeCreate(hti, nElemPos, "PixelHeight " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "PixelHeight " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xaa54: // Video PixelCropBottom
 			htitmp = OSNodeCreate(hti, nElemPos, "PixelCropBottom " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
@@ -3065,7 +3063,7 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0x9f: // Audio Channels
-			htitmp = OSNodeCreate(hti, nElemPos, "Channels " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "Channels " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x7b7d: // Audio ChannelPositions
 			htitmp = OSNodeCreate(hti, nElemPos, "ChannelPositions", ToHexString((WORD)nID), nSize); 
@@ -3073,20 +3071,20 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0x6462: // Audio BitDepth
-			htitmp = OSNodeCreate(hti, nElemPos, "BitDepth " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "BitDepth " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xe5: // TrackOperation TrackCombinePlanes TrackPlane TrackPlaneUID
-			htitmp = OSNodeCreate(hti, nElemPos, "TrackPlaneUID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TrackPlaneUID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xe6: // TrackOperation TrackCombinePlanes TrackPlane TrackPlaneType
 			// (0: left eye, 1: right eye, 2: background).
-			htitmp = OSNodeCreate(hti, nElemPos, "TrackPlaneType " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TrackPlaneType " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xed: // TrackOperation TrackJoinBlocks TrackJoinUID
-			htitmp = OSNodeCreate(hti, nElemPos, "TrackJoinUID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TrackJoinUID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x3150: // ContentEncodings ContentEncoding ContentEncodingOrder
-			htitmp = OSNodeCreate(hti, nElemPos, "ContentEncodingOrder " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ContentEncodingOrder " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x3250: // ContentEncodings ContentEncoding ContentEncodingScope
 			m_Enc.nScope = ReadUIntNode(hti, nID, nLength, nSize, "ContentEncodingScope");
@@ -3122,10 +3120,10 @@ bool CMKVParser::ReadEBMLTracks(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0xe547: // ContentEncodings ContentEncoding ContentEncryption ContentSigAlgo
-			htitmp = OSNodeCreate(hti, nElemPos, "ContentSigAlgo " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ContentSigAlgo " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xe647: // ContentEncodings ContentEncoding ContentEncryption ContentSigHashAlgo
-			htitmp = OSNodeCreate(hti, nElemPos, "ContentSigHashAlgo " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ContentSigHashAlgo " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xab55: // FlagHearingImpaired
 			ReadUIntNode(hti, nID, nLength, nSize, "FlagHearingImpaired");
@@ -3419,13 +3417,13 @@ bool CMKVParser::ReadEBMLTags(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xc963: // TagEditionUID
-			htitmp = OSNodeCreate(hti, nElemPos, "TagEditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TagEditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xc463: // TagChapterUID
-			htitmp = OSNodeCreate(hti, nElemPos, "TagChapterUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TagChapterUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xc663: // TagAttachmentUID
-			htitmp = OSNodeCreate(hti, nElemPos, "TagAttachmentUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TagAttachmentUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xA345: { // TagName
 			std::string sValue;
@@ -3450,7 +3448,7 @@ bool CMKVParser::ReadEBMLTags(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0x8444: // TagDefault
-			htitmp = OSNodeCreate(hti, nElemPos, "TagDefault " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "TagDefault " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x8744: { // TagString
 			std::string sValue;
@@ -3525,20 +3523,20 @@ bool CMKVParser::ReadEBMLChapters(int hti, QWORD nChunkSize)
 			break;
 
 		case 0xbc45: // EditionUID
-			htitmp = OSNodeCreate(hti, nElemPos, "EditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "EditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xbd45: // EditionFlagHidden
-			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagHidden " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagHidden " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xdb45: // EditionFlagDefault
-			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagDefault " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagDefault " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xdd45: // EditionFlagOrdered
-			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagOrdered " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "EditionFlagOrdered " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 
 		case 0xc473: // ChapterUID
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x5456: { // ChapterStringUID
 			std::string sValue;
@@ -3547,16 +3545,16 @@ bool CMKVParser::ReadEBMLChapters(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "ChapterStringUID: " + sValue, ToHexString((WORD)nID), nSize);
 			break; }
 		case 0x91: // ChapterTimeStart
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTimeStart " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTimeStart " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x92: // ChapterTimeEnd
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTimeEnd " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTimeEnd " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x98: // ChapterFlagHidden
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterFlagHidden " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterFlagHidden " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x9845: // ChapterFlagEnabled
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterFlagEnabled " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterFlagEnabled " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x676e: // ChapterSegmentUID
 			htitmp = OSNodeCreate(hti, nElemPos, "ChapterSegmentUID", ToHexString((WORD) nID), nSize);
@@ -3564,13 +3562,13 @@ bool CMKVParser::ReadEBMLChapters(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0xbc6e: // ChapterSegmentEditionUID
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterSegmentEditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterSegmentEditionUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xc363: // ChapterPhysicalEquiv
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterPhysicalEquiv " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterPhysicalEquiv " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x89: // ChapterTrackNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTrackNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapterTrackNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x85: { // ChapString
 			std::string sValue;
@@ -3591,7 +3589,7 @@ bool CMKVParser::ReadEBMLChapters(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "ChapCountry: " + sValue, ToHexString((WORD)nID), nSize); // string
 			break; } 
 		case 0x5569: // ChapProcessCodecID
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessCodecID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessCodecID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x0d45: // ChapProcessPrivate
 			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessPrivate", ToHexString((WORD) nID), nSize);
@@ -3599,7 +3597,7 @@ bool CMKVParser::ReadEBMLChapters(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0x2269: // ChapProcessTime
-			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x3369: // ChapProcessData
 			htitmp = OSNodeCreate(hti, nElemPos, "ChapProcessData", ToHexString((WORD) nID), nSize);
@@ -3699,7 +3697,7 @@ bool CMKVParser::ReadEBMLAttachments(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xAe46: // FileUID
-			htitmp = OSNodeCreate(hti, nElemPos, "FileUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FileUID " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x7546: // FileReferral
 			htitmp = OSNodeCreate(hti, nElemPos, "FileReferral", ToHexString((WORD) nID), nSize);
@@ -3707,10 +3705,10 @@ bool CMKVParser::ReadEBMLAttachments(int hti, QWORD nChunkSize)
 				return false;
 			break;
 		case 0x6146: // FileUsedStartTime
-			htitmp = OSNodeCreate(hti, nElemPos, "FileUsedStartTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FileUsedStartTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0x6246: // FileUsedEndTime
-			htitmp = OSNodeCreate(hti, nElemPos, "FileUsedEndTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FileUsedEndTime " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		default: // unknown
 			if (!ReadEBMLCommon(hti, nID, nLength, nSize))
@@ -3787,7 +3785,7 @@ bool CMKVParser::ReadEBMLCues(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "CueDuration " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x7853: // CueBlockNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "CueBlockNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "CueBlockNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xea: // CueCodecState
 			htitmp = OSNodeCreate(hti, nElemPos, "CueCodecState " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
@@ -3799,7 +3797,7 @@ bool CMKVParser::ReadEBMLCues(int hti, QWORD nChunkSize)
 			htitmp = OSNodeCreate(hti, nElemPos, "CueRefCluster " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0x5f53: // CueRefNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "CueRefNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "CueRefNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xeb: // CueRefCodecState
 			htitmp = OSNodeCreate(hti, nElemPos, "CueRefCodecState " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
@@ -3892,13 +3890,13 @@ bool CMKVParser::ReadEBMLCluster(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xd758: // SilentTrackNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "SilentTrackNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "SilentTrackNumber " + ToString(GetInt(hti, nSize)), ToHexString((WORD) nID), nSize);
 			break;
 		case 0xa7: // Position
-			htitmp = OSNodeCreate(hti, nElemPos, "Position " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "Position " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xab: // PrevSize
-			htitmp = OSNodeCreate(hti, nElemPos, "PrevSize " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "PrevSize " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xA3: // SimpleBlock
 			if (nCount > Settings.nTraceMoviEntries && nCount > 25 && nChunkSize >= 4) {
@@ -3958,7 +3956,7 @@ bool CMKVParser::ReadEBMLCluster(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xfa: // ReferencePriority
-			htitmp = OSNodeCreate(hti, nElemPos, "ReferencePriority " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "ReferencePriority " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xfb: // ReferenceBlock
 			++m_nGroupReferences;
@@ -3982,25 +3980,25 @@ bool CMKVParser::ReadEBMLCluster(int hti, QWORD nChunkSize)
 			}
 			break;
 		case 0xcc: // LaceNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "LaceNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "LaceNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xcd: // FrameNumber
-			htitmp = OSNodeCreate(hti, nElemPos, "FrameNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "FrameNumber " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xcb: // BlockAdditionID
-			htitmp = OSNodeCreate(hti, nElemPos, "BlockAdditionID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "BlockAdditionID " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xce: // Delay
-			htitmp = OSNodeCreate(hti, nElemPos, "Delay " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "Delay " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xcf: // SliceDuration
-			htitmp = OSNodeCreate(hti, nElemPos, "SliceDuration " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "SliceDuration " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xc9: // ReferenceOffset
-			htitmp = OSNodeCreate(hti, nElemPos, "DivX ReferenceOffset " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "DivX ReferenceOffset " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xca: // ReferenceTimeCode
-			htitmp = OSNodeCreate(hti, nElemPos, "DivX ReferenceTimeCode " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize); // TODO unsigned
+			htitmp = OSNodeCreate(hti, nElemPos, "DivX ReferenceTimeCode " + ToString(GetInt(hti, nSize)), ToHexString((BYTE) nID), nSize);
 			break;
 		case 0xAf: // EncryptedBlock
 			htitmp = OSNodeCreate(hti, nElemPos, "EncryptedBlock", ToHexString((BYTE) nID), nSize);
@@ -4026,7 +4024,6 @@ bool CMKVParser::ReadEBMLCommon(int hti, DWORD nID, WORD nLength, QWORD nSize)
 	int htitmp;
 	const QWORD nElemPos = GetReadPos() - nLength;
 
-	// TODO der master-Header kann mehrfach in einem File vorkommen (wenn konkateniert wurde)
 	switch (nID)
 	{
 	case 0xec: // Void
