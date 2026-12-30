@@ -116,6 +116,7 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <ProgramDatabaseFile>$(OutDir)AVIMasterCL.pdb</ProgramDatabaseFile>
       <SubSystem>Console</SubSystem>
+      <StackReserveSize>4194304</StackReserveSize>
       <TargetMachine>MachineX64</TargetMachine>
     </Link>
   </ItemDefinitionGroup>

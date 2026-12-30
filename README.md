@@ -36,6 +36,16 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.5.0
+
+- **MOV/MP4**: reference movies (`rmra` with all its atoms, `mdra`), compressed movie headers (`cmov`, unpacked and parsed as usual), clipping, track matte, color table, load settings, aperture modes, track input map, `xml`/`bxml`; complete list of the Macintosh and ISO 639-2 languages.
+- **MPEG-2**: quant matrix, copyright, picture display and all scalable extensions; the sequence scalable extension was decoded with wrong values; DSM trick mode; system headers with an invalid length are skipped.
+- **MKV**: `DateUTC`, the last cluster is always shown, unexpected elements are reported with their name and parent.
+- **AVI**: DivX/Vidomi chapters (`strc`) and subtitle index (`idxx`), checks of the HASINDEX and TRUSTCKTYPE flags.
+- The date of the file is shown next to its size.
+- Fixed: crash on WAV files with an `inst` chunk; other RIFF chunks with an odd size ended the parsing early.
+- About 2,300 lines of unused and duplicate code removed.
+
 ## What's new in 2.4.1
 
 **Repairing MP4/MOV files without `moov`: audio**
