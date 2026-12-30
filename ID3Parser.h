@@ -11,7 +11,6 @@ public:
 	//bool ReadFile(int hti) override;
 	bool ReadChunk(int hti, QWORD nChunkSize) override; // entry with "ID3" + major version byte already consumed
 	bool ReadID3v2(int hti, QWORD nMaxSize); // entry at "ID3", at most nMaxSize bytes belong to the tag
-	static bool Probe(BYTE buffer[12]);
 
 	QWORD GetSize() const { return m_nSize; }
 
@@ -64,7 +63,6 @@ protected:
 	static DWORD BE32(const BYTE* p) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3]; }
 	static DWORD LE32(const BYTE* p) { return ((DWORD)p[3] << 24) | ((DWORD)p[2] << 16) | ((DWORD)p[1] << 8) | (DWORD)p[0]; }
 
-	DWORD GetSyncSize( int hti ) const;
 	QWORD m_nSize;
 };
 

@@ -56,15 +56,12 @@ EAudio AudioFromWaveTag( DWORD nTag );                     // WAVEFORMATEX.wForm
 EAudio AudioFromIsoEntry( FOURCC fcc );                    // ISO base media sample entry, Enhanced FLV FourCC
 EAudio AudioFromMatroska( std::string_view sCodecId );     // Matroska CodecID
 EAudio AudioFromMp4ObjectType( unsigned nObjectType );     // esds objectTypeIndication
-EAudio AudioFromStreamType( unsigned nStreamType );        // MPEG-2 systems stream_type (without descriptors)
-EAudio AudioFromFlvSoundFormat( unsigned nFormat );        // FLV SoundFormat
 bool IsSyncAudio( EAudio e );                              // frames with sync words (byte stream framing possible)
 
 // -------------------------------------------------------------------------------------------------------------------------
 // channels
 
 std::string ChannelMaskText( DWORD nMask );                   // WAVEFORMATEXTENSIBLE dwChannelMask: "FL FR FC LFE BL BR"
-unsigned ChannelMaskCount( DWORD nMask );
 std::string ChannelsText( unsigned nChannels );               // "1 (mono)", "2 (stereo)", "6 (5.1)", ...
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -233,7 +230,6 @@ struct AacRawParams {
 };
 constexpr size_t AAC_RAW_MAX_FRAME = 6144; // 6144 bits per channel, 8 channels
 size_t AacRawFrameSize( const BYTE* p, size_t n, const AacRawParams& c, std::vector<BYTE>* pElements = nullptr );
-bool AacRawTablesOk();                      // the Huffman tables are complete prefix codes
 unsigned AacSfIndexForRate( DWORD nRate );  // sampling_frequency_index for any rate (ISO/IEC 14496-3 Table 4.82)
 unsigned AacSwbGroup( unsigned nSfIndex );   // the lowest sampling_frequency_index with the same scalefactor band tables
 std::vector<BYTE> AacElementsForConfig( unsigned nChannelConfig ); // channel elements of channelConfiguration 1..7

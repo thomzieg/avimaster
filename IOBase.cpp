@@ -37,11 +37,6 @@ QWORD io::GetPos() const
 	return 0;
 }
 bool    io::SetPos( QWORD n ) const { if ( m_pMemory ) return SetMemoryPos( n ); return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
-bool    io::SetPosStart() const
-{ win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); } // SetFilePointerEx returns BOOL
-bool    io::SetPosEnd() const
-{ win::LARGE_INTEGER n; n.QuadPart = (long long)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
-// bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_END ) != INVALID_SET_FILE_POINTER ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
 std::string io::GetFileDate() const
 {
@@ -119,25 +114,6 @@ bool ior::Open( const std::string& sFilename )
 //	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
 #endif
 
-#if 0
-// Enable the backup privilege 
-	win::HANDLE htok = 0; 
-	if ( win::OpenProcessToken( win::GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES, &htok ) ) {
-		win::TOKEN_PRIVILEGES tpOld; 
-		VERIFY( EnablePrivilege( htok, SE_BACKUP_NAME, &tpOld ) ); 
-		VERIFY( EnablePrivilege( htok, SE_RESTORE_NAME, &tpOld ) ); 
-		VERIFY( EnablePrivilege( htok, SE_TCB_NAME, &tpOld ) ); 
-		Error( false );
-	} else ASSERT( false );
-
-#if 0 // schliessen nicht vergessen
-
-	RestorePrivilege( htok, tpOld ); 
-	CloseHandle( htok ); 
-
-#endif....
-#endif
-
 	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 //	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | FILE_FLAG_BACKUP_SEMANTICS, 0 );
 //	m_fh = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
@@ -169,8 +145,6 @@ bool io::Seek( __int64 n, bool bCount )
 }
 QWORD io::GetPos() const { if ( m_pMemory ) return m_nMemoryPos; return ftello64( m_fh ); }
 bool    io::SetPos( QWORD n ) const { if ( m_pMemory ) return SetMemoryPos( n ); return Error( fseeko64( m_fh, n, SEEK_SET ) == 0 ); }
-bool    io::SetPosStart() { return Error( fseeko64( m_fh, 0, SEEK_SET ) == 0 ); }
-bool    io::SetPosEnd() { return Error( fseeko64( m_fh, 0, SEEK_END ) == 0 ); }
 bool    io::Close() { m_bOpen = false; return Error( fclose( m_fh ) == 0 ); }
 QWORD io::GetFileSize() const { fpos64_t p; fgetpos64( m_fh, &p ); fseeko64( m_fh, 0, SEEK_END ); __int64 s = ftello64( m_fh ); fsetpos64( m_fh, &p ); return s; } // TODO error handling
 std::string io::GetFileDate() const
@@ -219,31 +193,3 @@ bool ior::Open( const std::string& sFilename )
 
 
 // Useful helper function for enabling a single privilege 
-#if 0 // defined(_WIN32) || defined(_WIN64)
-bool EnablePrivilege( win::HANDLE htok, const char* pszPriv, win::TOKEN_PRIVILEGES* tpOld ) 
-{ 
-	win::TOKEN_PRIVILEGES tp; 
-	tp.PrivilegeCount = 1; 
-	tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED; 
-	if ( !win::LookupPrivilegeValue( 0, pszPriv, &tp.Privileges[0].Luid ) ) 
-		return false;
-
-	// htok must have been opened with the following permissions: 
-	// TOKEN_QUERY (to get the old priv setting) 
-	// TOKEN_ADJUST_PRIVILEGES (to adjust the priv) 
-	win::DWORD cbOld = (tpOld ? sizeof( win::TOKEN_PRIVILEGES ) : 0); 
-	if ( !win::AdjustTokenPrivileges( htok, FALSE, &tp, cbOld, tpOld, &cbOld ) ) 
-		return false;
-
-	// Note that AdjustTokenPrivileges may succeed, and yet 
-	// some privileges weren't actually adjusted. 
-	// You've got to check GetLastError() to be sure! 
-	return ( ERROR_NOT_ALL_ASSIGNED != win::GetLastError() ); 
-} 
-
-// Corresponding restoration helper function 
-bool RestorePrivilege( win::HANDLE htok, const win::TOKEN_PRIVILEGES& tpOld ) 
-{ 
-	return (win::AdjustTokenPrivileges( htok, FALSE, const_cast<win::TOKEN_PRIVILEGES*>( &tpOld ), 0, 0, 0 ) != 0);
-}
-#endif

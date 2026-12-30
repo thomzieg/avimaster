@@ -14,7 +14,6 @@ public:
 	template<typename T>T GetAnnouncedFlippedBits( WORD n = sizeof( T ) * 8 ); // WORD, DWORD, QWORD
 	void Align() { BYTE b; while ( !IsAligned() ) GetBits( b, 1 ); } // to Byte
 	bool SkipBytes( DWORD n );
-	void SkipAnnounced() { if ( !IsAligned() ) Align(); if ( nFTotal ) SkipBytes( (DWORD)(nFTotal % 8) ); }
 	WORD SkipPadding();
 	bool IsAligned() const { return nCTotal % 8 == 0; }
 	bool IsDry() const { return size() == 0; }
@@ -74,15 +73,7 @@ template<typename T>inline T Bitstream::GetAnnouncedBits( WORD n )
 		t <<= 1;
 		t |= (BYTE)front();
 
-#if 0
-		if ( nVerbosity > 4 ) {
-			if ( nCTotal++ % 8 == 0 ) // Achtung nCTotal += n; nicht vergessen wenn man das wieder rausnimmt
-				std::cout << "-";
-
-			std::cout << (int)front();
-		} else
-#endif
-			++nCTotal;
+		++nCTotal;
 
 		pop_front();
 	}
@@ -93,13 +84,6 @@ template<>inline bool Bitstream::GetAnnouncedBits<bool>( WORD n )
 	ASSERT( n == 1 );
 	ASSERT( 1 <= size() );
 
-#if 0
-	if ( nVerbosity > 4 ) {
-		if ( nCTotal % 8 == 0 )
-			std::cout << "-";
-	}
-#endif
-
 	++nCTotal;
 	if ( n > size() ) {
 		if ( !ReadBits( (DWORD)(n - (DWORD)size()) ) )
@@ -108,12 +92,6 @@ template<>inline bool Bitstream::GetAnnouncedBits<bool>( WORD n )
 	bool t = false;
 	t = front();
 	pop_front();
-
-#if 0
-	if ( nVerbosity > 4 ) {
-		std::cout << (int)t;
-	}
-#endif
 
 	return t;
 }
@@ -143,15 +121,7 @@ template<typename T>T Bitstream::GetAnnouncedFlippedBits( WORD n )
 		t <<= 1;
 		t |= (BYTE)front();
 
-#if 0
-		if ( Settings.nVerbosity > 4 ) {
-			if ( nCTotal++ % 8 == 0 ) // Achtung nCTotal += n; nicht vergessen wenn man das wieder rausnimmt
-				std::cout << "-";
-
-			std::cout << (int)front();
-		} else
-#endif
-			++nCTotal;
+		++nCTotal;
 
 		pop_front();
 	}

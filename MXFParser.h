@@ -93,7 +93,6 @@ protected:
 		bool bUID = false;
 		std::vector<BYTE> v;
 		std::vector<PROP> vProps;
-		DWORD nRefCount = 0; // strong references to this set
 	};
 	struct METADATA {
 		size_t nPartition = 0;
@@ -177,7 +176,6 @@ protected:
 		// measured
 		QWORD nPrimerPos = 0, nHeaderEnd = 0, nIndexPos = 0, nIndexEnd = 0, nEssencePos = 0;
 		QWORD nEssenceKLVs = 0, nFirstValuePos = 0, nFirstValueLen = 0, nIndexSegments = 0;
-		DWORD nSegmentIndexSID = 0;
 		QWORD nStreamOffset = 0; // actual body offset of this partition's essence
 		size_t nMetadata = (size_t)-1;
 		int hti = 0;
@@ -296,7 +294,7 @@ protected:
 	QWORD m_nFills = 0, m_nFillBytes = 0, m_nKLVs = 0, m_nTraced = 0, m_nSetsShown = 0, m_nDark = 0, m_nEncrypted = 0, m_nSkippedBytes = 0, m_nForeign = 0;
 	QWORD m_nTrailing = 0;
 	bool m_bTruncated = false, m_bFast = false, m_bStoppedFast = false;
-	std::string m_sFlavour, m_sVideo, m_sAudio, m_sDuration, m_sTimecode, m_sOP, m_sCompany;
+	std::string m_sFlavour, m_sDuration, m_sTimecode, m_sOP, m_sCompany;
 	bool m_bOPAtom = false;
 	int m_htiFile = 0;
 

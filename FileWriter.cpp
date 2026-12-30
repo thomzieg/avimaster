@@ -44,7 +44,6 @@ bool CFileWriter::Create( const std::string& sFilename, bool bOverwrite )
 	m_sError.clear();
 	m_nPos = 0;
 	m_dWait = 0.0;
-	m_vPatches.clear();
 	const win::DWORD nFlags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | (m_opt.bUnbuffered ? FILE_FLAG_NO_BUFFERING : 0);
 	win::HANDLE h = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, bOverwrite ? CREATE_ALWAYS : CREATE_NEW, nFlags, nullptr );
 	if ( h == reinterpret_cast<win::HANDLE>( (intptr_t)-1 ) )
@@ -175,19 +174,6 @@ bool CFileWriter::Write( const void* p, size_t n )
 	return Fill( n, [&s]( BYTE* d, size_t k ) { memcpy( d, s, k ); s += k; return true; } );
 }
 
-bool CFileWriter::WriteZero( size_t n )
-{
-	return Fill( n, []( BYTE* d, size_t k ) { memset( d, 0, k ); return true; } );
-}
-
-bool CFileWriter::Patch( QWORD nPos, const void* p, size_t n )
-{
-	if ( nPos + n > m_nPos )
-		return Fail( "Patch beyond the end of the data" );
-	m_vPatches.push_back( { nPos, std::vector<BYTE>( (const BYTE*)p, (const BYTE*)p + n ) } );
-	return true;
-}
-
 bool CFileWriter::Finish()
 {
 	bool bOk = m_sError.empty();
@@ -227,25 +213,14 @@ bool CFileWriter::Close()
 		win::DeleteFileW( Utf8ToWide( m_sFilename ).c_str() );
 		return false;
 	}
-	if ( !m_vPatches.empty() || m_opt.bUnbuffered ) { // second, cached handle: patches at any position and the real file size
+	if ( m_opt.bUnbuffered ) { // second, cached handle: set the real file size
 		win::HANDLE h = win::CreateFileW( Utf8ToWide( m_sFilename ).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
 		if ( h == reinterpret_cast<win::HANDLE>( (intptr_t)-1 ) )
 			return Fail( LastErrorText( "Reopen" ) );
-		for ( const PatchEntry& pe : m_vPatches ) {
-			win::LARGE_INTEGER li;
-			li.QuadPart = (long long)pe.nPos;
-			win::DWORD w = 0;
-			if ( !win::SetFilePointerEx( h, li, nullptr, FILE_BEGIN ) || !win::WriteFile( h, pe.v.data(), (win::DWORD)pe.v.size(), &w, nullptr ) || w != pe.v.size() ) {
-				bOk = Fail( LastErrorText( "Patch" ) );
-				break;
-			}
-		}
-		if ( bOk && m_opt.bUnbuffered ) {
-			win::FILE_END_OF_FILE_INFO ei = {};
-			ei.EndOfFile.QuadPart = (long long)m_nPos;
-			if ( !win::SetFileInformationByHandle( h, win::FileEndOfFileInfo, &ei, sizeof( ei ) ) )
-				bOk = Fail( LastErrorText( "Set file size" ) );
-		}
+		win::FILE_END_OF_FILE_INFO ei = {};
+		ei.EndOfFile.QuadPart = (long long)m_nPos;
+		if ( !win::SetFileInformationByHandle( h, win::FileEndOfFileInfo, &ei, sizeof( ei ) ) )
+			bOk = Fail( LastErrorText( "Set file size" ) );
 		win::CloseHandle( h );
 	}
 	return bOk;

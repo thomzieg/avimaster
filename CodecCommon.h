@@ -107,8 +107,6 @@ public:
 
 	bool Overrun() const { return m_bOverrun; }
 	QWORD BitPos() const { return m_nPos; }
-	size_t BytePos() const { return (size_t)(m_nPos >> 3); }
-	size_t BitsLeft() const { return (size_t)(m_nBits - m_nPos); }
 private:
 	const BYTE* m_p;
 	QWORD m_nBits;
@@ -171,7 +169,6 @@ DWORD Crc32Msb( const BYTE* p, size_t n, DWORD crc );                // poly 0x0
 inline DWORD Crc32Mpeg2( const BYTE* p, size_t n ) { return Crc32Msb( p, n, 0xFFFFFFFFu ); } // MPEG-2 PSI sections, 0 over section incl. CRC_32
 inline DWORD Crc32Ogg( const BYTE* p, size_t n ) { return Crc32Msb( p, n, 0 ); }             // Ogg page checksum
 DWORD Crc32IeeeUpdate( DWORD crc, const BYTE* p, size_t n );         // reflected 0xEDB88320, caller does init/final xor
-inline DWORD Crc32Ieee( const BYTE* p, size_t n ) { return ~Crc32IeeeUpdate( 0xFFFFFFFFu, p, n ); } // Matroska CRC-32, zip, PNG
 
 // -------------------------------------------------------------------------------------------------------------------------
 // ISO/IEC 23091-2 (ITU-T H.273) video code points, shared by H.264/HEVC/VVC VUI, AV1, VP9 (vpcC), MKV Colour, MOV colr nclx
@@ -231,9 +228,7 @@ public:
 	void Begin( int nLevel, const std::string& s ) { Value( nLevel, s ); ++m_nDepth; }
 	void End() { if ( m_nDepth > 0 ) --m_nDepth; }
 	bool Empty() const { return m_v.empty(); }
-	void Clear() { m_v.clear(); m_nDepth = 0; }
 	const std::vector<CCodecLine>& Lines() const { return m_v; }
-	bool HasAlert( ESeverity eMin = ESeverity::Warning ) const;
 private:
 	std::vector<CCodecLine> m_v;
 	int m_nDepth = 0;

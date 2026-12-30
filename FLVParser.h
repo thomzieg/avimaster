@@ -109,7 +109,6 @@ protected:
 	DWORD m_nSoundRate = 0, m_nSoundSize = 0, m_nSoundType = 0; // first audio tag header
 	bool m_bSoundHeader = false;
 	bool m_bMPAShown = false;
-	DWORD m_nLastAudioFourCC = 0;
 	DWORD m_nMCChannels = 0; // Enhanced audio MultichannelConfig
 	bool m_bAACCore = false; // AAC object type without explicit SBR (implicit SBR possible)
 	QWORD m_nConcat = 0, m_nMultitrackTags = 0;

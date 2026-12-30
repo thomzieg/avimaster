@@ -40,10 +40,8 @@ public:
 
 	bool Create( const std::string& sFilename, bool bOverwrite );
 	bool Write( const void* p, size_t n );
-	bool WriteZero( size_t n );
 	// appends n bytes that fill() writes directly into the buffers, in pieces: fill( pDest, nPiece ) -> false aborts
 	bool Fill( QWORD n, const std::function<bool( BYTE*, size_t )>& fill );
-	bool Patch( QWORD nPos, const void* p, size_t n ); // applied in Close()
 	bool Close();  // flush, wait, apply the patches, set the file size; false on any error
 	void Abort();  // stop, close and delete the file
 	QWORD Pos() const { return m_nPos; }
@@ -68,8 +66,6 @@ private:
 	double m_dWait = 0.0;
 	void* m_hFile = nullptr;
 	DWORD m_nSector = 4096;
-	struct PatchEntry { QWORD nPos; std::vector<BYTE> v; };
-	std::vector<PatchEntry> m_vPatches;
 
 	std::thread m_thread;
 	std::mutex m_mutex;

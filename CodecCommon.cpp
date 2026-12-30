@@ -333,12 +333,4 @@ std::string FormatAspect( DWORD nWidth, DWORD nHeight, DWORD nSarW, DWORD nSarH 
 // -------------------------------------------------------------------------------------------------------------------------
 // result model
 
-bool CCodecOutput::HasAlert( ESeverity eMin ) const
-{
-	for ( const auto& l : m_v )
-		if ( l.eSeverity != ESeverity::None && l.eSeverity >= eMin )
-			return true;
-	return false;
-}
-
 } // namespace codec

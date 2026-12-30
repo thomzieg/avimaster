@@ -484,7 +484,6 @@ public:
 	QWORD Samples() const override { return m_s.AccessUnits(); }
 	QWORD Pictures() const override { return m_s.Pictures(); }
 	bool HasHeader() const override { return m_s.HasSps(); }
-	void SetContainerKeyNameH26x( const std::string& s ) const { m_s.SetContainerKeyName( s ); }
 private:
 	void Sync()
 	{

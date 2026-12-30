@@ -333,11 +333,6 @@ static const AacTables& Tables()
 	return s_t;
 }
 
-bool AacRawTablesOk()
-{
-	return Tables().bOk;
-}
-
 // -------------------------------------------------------------------------------------------------------------------------
 // raw_data_block
 

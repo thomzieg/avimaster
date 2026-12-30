@@ -16,8 +16,6 @@ protected:
 
 	DWORD ParserCallback( const std::string& sGuid, DWORD nSize, const BYTE* buffer, DWORD pos, int hti, const VALUE_STACK& vstack, DWORD nField ) const override;
 
-	static std::string Length100nsToString( QWORD length )	{ std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 10000000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 10000000 / 60)%60 << ':' << std::setw(2) << (int)(length / 10000000)%60; return ss.str(); }
-	static std::string Length1msToString( QWORD length ) { std::stringstream ss; ss.fill( '0' ); ss.flags( std::ios::right ); ss << (int)(length / 1000 / 60 / 60) << ':' << std::setw(2) << (int)(length / 1000 / 60)%60 << ':' << std::setw(2) << (int)(length / 1000)%60; return ss.str(); }
 
 	bool ReadChunk( int hti, QWORD nChunkSize ) override;
 	bool DumpSimpleIndexObject( int hti, DWORD nSize );

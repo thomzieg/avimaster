@@ -275,7 +275,6 @@ public:
 	static inline bool ISLOFCC_NUM( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); return isdigit(p[2]) && isdigit(p[3]); }
 	static inline bool ISHIFCC_NUM( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); return isdigit(p[0]) && isdigit(p[1]); }
 	static inline bool ISFCC_ALNUM( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); return isprint(p[0]) && isalnum(p[1]) && isalnum(p[2]) && isalnum(p[3]); }
-	static inline FOURCC SETHIFCC_NUM( FOURCC& fcc, WORD n ) { BYTE* p = reinterpret_cast<BYTE*>( &fcc ); p[1] = (BYTE)((n & 0x0f) + 0x30); p[0] = (BYTE)(((n & 0xf0) >> 4) + 0x30); return fcc; }
 
 protected:
 	bool m_bChunkExceedsFileReported = false; // "Chunk size greater File size" is reported only once per file (nested chunks of a cut chunk would repeat it)

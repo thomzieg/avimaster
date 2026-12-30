@@ -22,7 +22,6 @@ const char* Av1ObuTypeName( unsigned nType );            // "sequence header", .
 bool DecodeAv1C( std::span<const BYTE> data, CCodecOutput& out, VideoInfo* pInfo = nullptr );
 // OBUs in the low overhead bitstream format (e.g. configOBUs, a HEIF/AVIF item, a MP4 sample): sequence header,
 // metadata; frame headers are listed only
-bool DecodeAv1Obus( std::span<const BYTE> data, CCodecOutput& out, VideoInfo* pInfo = nullptr );
 
 // raw AV1 OBU files (.obu): 0 = no AV1, 1 = low overhead bitstream format (Section 5), 2 = Annex B length delimited
 int DetectAv1Stream( std::span<const BYTE> data );

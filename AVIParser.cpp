@@ -703,28 +703,6 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 					return CRIFFParser::ERET::ER_EOF;
 				CalcVectors();
 
-#if 0 // DV Type 1 to 2
-				if ( Settings.bConvertType1to2 ) {
-					m_pAVIDesc->m_AVIMainHeader.dwFlags |= AVIMAINHEADER::AVIF_ISINTERLEAVED;
-					ASSERT( m_pAVIDesc->GetStreamCount() == 1 ); // TODO ....
-					AVIStreamHeader* pash = new AVIStreamHeader;
-					pash->m_AVIStrhChunk.dwQuality = (DWORD)-1;
-					pash->m_AVIStrhChunk.dwRate = 48000; // TODO Sample_DVPayload
-					pash->m_AVIStrhChunk.dwScale = 1;
-					pash->m_AVIStrhChunk.dwSampleSize = 4;
-					pash->m_AVIStrhChunk.fccType = FCC('auds');
-					pash->m_AVIStrfChunk.m_size = sizeof( PCMWAVEFORMAT );
-					PCMWAVEFORMAT* pwf = new PCMWAVEFORMAT;
-					pwf->wBitsPerSample = 16;
-					pwf->nChannels = 2;
-					pwf->nBlockAlign = (WORD)pash->m_AVIStrhChunk.dwSampleSize;
-					pwf->nSamplesPerSec = pash->m_AVIStrhChunk.dwRate;
-					pwf->nAvgBytesPerSec = pwf->nSamplesPerSec * pwf->nBlockAlign;
-					pwf->wFormatTag = WAVE_FORMAT_PCM;
-					pash->m_AVIStrfChunk.data.pwf = reinterpret_cast<WAVEFORMATEX*>( pwf );
-					m_pAVIDesc->m_Streams.Create( pash );
-				}
-#endif
 				break;
 			case FCC('movi'):
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI movi List", FCC('LIST'), nSize + 12, fcc );
@@ -776,24 +754,14 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 				break;
 			case FCC('uvio'): // HUFFYUV???
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI \?\?\? List", FCC('LIST'), nSize + 12, fcc );
-#if 0
-				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
-					return CRIFFParser::ERET::ER_EOF;
-#else
 				if ( RIFFReadGenericChunk( htitmp, nSize, nSegment ) == CRIFFParser::ERET::ER_EOF )
 					return CRIFFParser::ERET::ER_EOF;
-#endif
 				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			case FCC('DXDT'): 
 				htitmp = OSNodeCreate( hti, GetReadPos() - 12, "AVI divx \?\?\? List", FCC('LIST'), nSize + 12, fcc );
-#if 0
-				if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) ) 
-					return CRIFFParser::ERET::ER_EOF;
-#else
 				if ( RIFFReadGenericChunk( htitmp, nSize, nSegment ) == CRIFFParser::ERET::ER_EOF )
 					return CRIFFParser::ERET::ER_EOF;
-#endif
 				m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 				break;
 			default:
@@ -1639,15 +1607,6 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 					m_bPaletteChange = true;
 					delete[] (BYTE*)pc;
 					break; 
-#if 0
-				}
-				else if ( Settings.bConvertType1to2 ) {
-					BYTE* pAudio;
-					DWORD nAudioSize;
-					ExtractAudioFromDVFrame( hti, nSize, &pAudio, nAudioSize );
-					m_pAVIDesc->m_vpFrameEntries.push_back( new AVIFrameEntry( nSegment, FCC('01wb'), nAudioSize, pAudio ) ); 
-					m_pAVIDesc->m_vpAVIStreamHeader[1]->mFOURCCCounter[FCC('01wb')].frames++; // ...
-#endif
 				} else if ( !m_pAVIDesc->m_pDVFrameSample && (pash->m_AVIStrhChunk.fccHandler == FCC('dvsd') || pash->m_AVIStrhChunk.fccHandler == FCC('dv25') || pash->m_AVIStrhChunk.fccHandler == FCC('dv50')) ) {
 					BYTE* pFrame = new BYTE[nSize]; 
 					if ( !ReadBytes( pFrame, nSize, htitmp ) ) return CRIFFParser::ERET::ER_EOF;
@@ -3129,55 +3088,6 @@ bool CAVIParser::CheckConsistency( int hti ) const
 		}
 	}
 
-#if 0 // I-Frames bestimmen anhand der Größe... funktioniert nicht
-
-	const AVIStreamHeader* pashv = nullptr;
-	for ( WORD j = 0; j < m_pAVIDesc->GetStreamCount(); ++j ) {
-		if ( m_pAVIDesc->m_vpAVIStreamHeader[j]->IsVideoStream() ) {
-			pashv = m_pAVIDesc->m_vpAVIStreamHeader[j];
-			break;
-		}
-	}
-
-	DWORD nMin = -1, nMax = 0;
-	for ( DWORD k = 0; k < m_pAVIDesc->m_vpFrameEntries.size(); ++k ) {
-		if ( HIFCC_NUM(m_pAVIDesc->m_vpFrameEntries[k]->m_fcc) == pashv->nSrcStreamNr ) {
-			if ( m_pAVIDesc->m_vpFrameEntries[k]->m_nSize > 4 && m_pAVIDesc->m_vpFrameEntries[k]->m_nSize < nMin ) {
-				nMin = m_pAVIDesc->m_vpFrameEntries[k]->m_nSize;
-				TRACE2( "Min %d: %d\n", k, m_pAVIDesc->m_vpFrameEntries[k]->m_nSize );
-			} 
-			if ( m_pAVIDesc->m_vpFrameEntries[k]->m_nSize > nMax ) {
-				nMax = m_pAVIDesc->m_vpFrameEntries[k]->m_nSize;
-				TRACE2( "Max %d: %d\n", k, m_pAVIDesc->m_vpFrameEntries[k]->m_nSize );
-			}
-		}
-	}
-
-	QWORD nClust1 = 0, nClust2 = 0;
-	DWORD nCount1 = 0, nCount2 = 0;
-	for ( DWORD k = 0; k < m_pAVIDesc->m_vpFrameEntries.size(); ++k ) {
-		if ( HIFCC_NUM(m_pAVIDesc->m_vpFrameEntries[k]->m_fcc) == pashv->nSrcStreamNr ) {
-			DWORD nSize = m_pAVIDesc->m_vpFrameEntries[k]->m_nSize;
-			if ( nSize - nMin <= nMax - nSize ) {
-				nCount1++, nClust1 += nSize;
-				if ( m_pAVIDesc->m_vpFrameEntries[k]->m_nFlags & AVIINDEXENTRY::AVIIF_KEYFRAME )
-					TRACE2( "min mismatch %d: %d\n", k, nSize );
-			} else {
-				nCount2++, nClust2 += nSize;
-				if ( (m_pAVIDesc->m_vpFrameEntries[k]->m_nFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) == 0 )
-					TRACE2( "max mismatch %d: %d\n", k, nSize );
-			}
-		}
-	}
-
-	if ( nCount1 > 0 )
-		nClust1 /= nCount1;
-	if ( nCount2 > 0 )
-		nClust2 /= nCount2;
-
-
-#endif
-
 	std::string s;
 	hti = OSNodeCreate( hti, "Statistics" );
 	if ( Settings.nVerbosity >= 3 ) {
@@ -3440,41 +3350,6 @@ bool CAVIParser::RIFFCheckAvi_IndxChunk( int hti, const AVIMetaIndex* mi, bool b
 
 
 inline DWORD DVPOS( BYTE s, BYTE b ) /*const*/ { return ((WORD)s * 150u * 80u + (WORD)b * 80u); } // Sequence, Block
-bool CAVIParser::ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize ) const
-{
-	WORD nSequenceLength;
-	if ( nFrameSize == 144000 ) // PAL
-		nSequenceLength = 12;
-	else if ( nFrameSize == 120000 ) // NTSC
-		nSequenceLength = 10;
-	else 
-		return false;
-
-	nAudioSize = nSequenceLength * 9u * 76u;
-	BYTE* pFrame = new BYTE[nFrameSize]; 
-	*ppAudio = new BYTE[nAudioSize];
-
-	// struct DIFBlock { BYTE id[3], h, payload[76]; };
-	ReadBytes( pFrame, nFrameSize, hti );
-	WORD n = 0;
-	for ( BYTE i = 0; i < nSequenceLength; ++i ) {
-		for ( BYTE j = 0; j < 150; ++j ) {
-			if ( j == 6 || ((j - 6) % 16) == 0 ) {
-				const BYTE* as = pFrame + DVPOS(i, j);
-//				if ( as[3] == 0x50 || as[3] == 0x51 ) {
-				if ( as[3] == 0x50 ) {
-					memcpy( *ppAudio + n * 76, as + 4, 76 );
-					++n;
-				}
-//				std::cout << '\n' << i << ", " << j;
-//				DumpBytes( p + i * 150 * 80 + j * 80, 80, hti );
-			}
-		}
-	}
-	delete[] pFrame;
-	nAudioSize = n * 76u;
-	return true;
-}
 
 
 bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, const BYTE* pFrame ) const
@@ -3505,25 +3380,6 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 				pi->aaux_as_pc4.b = p->payload[3];
 				b5 = true;
 			}
-#if 0
-				switch(aaux_as_pc4 & 0x38) {
-				case 0x00:
-					samplingRate = 48000;
-					mSamplesPerSet		= isPAL ? 19200 : 16016;
-					mMinimumFrameSize	= isPAL ? 1896 : 1580;
-					break;
-				case 0x08:
-					samplingRate = 44100;
-					mSamplesPerSet		= isPAL ? 17640 : 14715;
-					mMinimumFrameSize	= isPAL ? 1742 : 1452;
-					break;
-				case 0x10:
-					samplingRate = 32000;
-					mSamplesPerSet		= isPAL ? 12800 : 10677;
-					mMinimumFrameSize	= isPAL ? 1264 : 1053;
-					break;
-				}
-#endif
 			if ( p->id[0] == 0x1f && !b4 ) {
 				if ( Settings.nVerbosity >= 5 ) {
 					int htitmp = OSNodeCreate( hti, DVPOS(s, b), "SeqNo: " + ToString( (int)s ) + ", BlockNo: " + ToString( (int)b ) );
@@ -3649,76 +3505,12 @@ void CAVIParser::RIFFDumpAvi_DVPayload( int hti, DWORD nFrameSize, const BYTE* p
 	OSNodeCreateValue( hti, o );
 }
 
-const FOURCC CAVIParser::Streams::fccOrder[] = { FCC('iavs'), FCC('vids'), FCC('auds'), FCC('mids'), FCC('txts'), FCC('subs') };
 
 bool CAVIParser::Streams::Create( AVIStreamHeader* pash )
 {
 	pash->nSrcStreamNr = (WORD)m_pAVIDesc->m_vpAVIStreamHeader.size();
 	m_mmStreams[pash->m_AVIStrhChunk.fccType][(WORD)m_pAVIDesc->m_vpAVIStreamHeader.size()] = pash;
 	m_pAVIDesc->m_vpAVIStreamHeader.push_back( pash );
-	return true;
-}
-
-bool CAVIParser::Streams::Renumber()
-{
-	WORD nStreamNr = 0;
-	for ( WORD i = 0; i < sizeof( fccOrder ) / sizeof( fccOrder[0] ); ++i ) {
-		for ( mStreamNrAVIStreamHeader::iterator pI = m_mmStreams[fccOrder[i]].begin(); pI != m_mmStreams[fccOrder[i]].end(); ++pI ) {
-			if ( pI->second->nSrcStreamNr != nStreamNr ) {
-				for ( WORD j = 0; j < m_pAVIDesc->m_vpAVIStreamHeader.size(); ++j ) { // Wenn der Zielstream bereits existiert, diesen umbenennen
-					if ( m_pAVIDesc->m_vpAVIStreamHeader[j]->nSrcStreamNr == nStreamNr ) {
-						for_each(m_pAVIDesc->m_vpFrameEntries.begin(), m_pAVIDesc->m_vpFrameEntries.end(), [&](AVIFrameEntry* x) { if (HIFCC_NUM(x->m_fcc) == nStreamNr) SETHIFCC_NUM(x->m_fcc, (WORD)(99u - j)); });
-						//=for_each(m_pAVIDesc->m_vpFrameEntries.begin(), m_pAVIDesc->m_vpFrameEntries.end(), std::bind2nd(std::mem_fn(&AVIFrameEntry::RenumberStream), std::pair<WORD, WORD>(nStreamNr, (WORD) (99u - j))));
-						m_pAVIDesc->m_vpAVIStreamHeader[j]->nSrcStreamNr = 99u - j;
-						break;
-					}
-				}
-				for_each( m_pAVIDesc->m_vpFrameEntries.begin(), m_pAVIDesc->m_vpFrameEntries.end(), [&](auto x) { if (HIFCC_NUM(x->m_fcc) == pI->second->nSrcStreamNr) SETHIFCC_NUM(x->m_fcc, nStreamNr); });
-				//=for_each(m_pAVIDesc->m_vpFrameEntries.begin(), m_pAVIDesc->m_vpFrameEntries.end(), std::bind2nd(std::mem_fn(&AVIFrameEntry::RenumberStream), std::pair<WORD, WORD>(pI->second->nSrcStreamNr, nStreamNr)));
-				pI->second->nSrcStreamNr = 80;
-			}
-			++nStreamNr;
-		}
-	}
-
-	// Und jetzt noch die Streamheader umhängen
-	WORD j = 0; 
-	for ( WORD i = 0; i < sizeof( fccOrder ) / sizeof( fccOrder[0] ); ++i ) {
-		for ( mStreamNrAVIStreamHeader::const_iterator pI = m_mmStreams[fccOrder[i]].begin(); pI != m_mmStreams[fccOrder[i]].end(); ++pI ) {
-			m_pAVIDesc->m_vpAVIStreamHeader[j++] = pI->second;
-		}
-	}
-
-	return true;
-}
-
-bool CAVIParser::Streams::Erase( int hti )
-{
-	// OPTIM 
-
-	for ( std::set<WORD>::const_reverse_iterator rit = m_pParser->Settings.vStripStreams.rbegin(); rit != m_pParser->Settings.vStripStreams.rend(); ++rit ) {
-		mmFCCTypeStreamNrAVIStreamHeader::iterator it;
-		for ( it = m_mmStreams.begin(); it != m_mmStreams.end(); ++it ) {
-			if ( it->second.contains( *rit ) ) {
-				it->second.erase( *rit ); 
-			}
-		}
-
-		// elegant aber funktioniert aber nicht ohne mem-leak
-//		m_pAVIDesc->m_vpFrameEntries.erase( remove_if( m_pAVIDesc->m_vpFrameEntries.begin(), m_pAVIDesc->m_vpFrameEntries.end(), std::bind2nd(std::mem_fun(&AVIFrameEntry::IsStreamEqual), *rit) ), m_pAVIDesc->m_vpFrameEntries.end() );
-		for ( int i = (int)m_pAVIDesc->m_vpFrameEntries.size() - 1; i >= 0; i-- ) { 
-			if ( m_pAVIDesc->m_vpFrameEntries[i]->IsStreamEqual( *rit ) ) {
-				delete m_pAVIDesc->m_vpFrameEntries[i];
-				m_pAVIDesc->m_vpFrameEntries.erase( m_pAVIDesc->m_vpFrameEntries.begin() + i );
-			}
-		}
-
-		if ( *rit < m_pAVIDesc->m_vpAVIStreamHeader.size() ) {
-			m_pParser->OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "Erasing Stream #" + ToString( *rit ) );
-			delete m_pAVIDesc->m_vpAVIStreamHeader[*rit];
-			m_pAVIDesc->m_vpAVIStreamHeader.erase( m_pAVIDesc->m_vpAVIStreamHeader.begin() + *rit );
-		}
-	}
 	return true;
 }
 
@@ -4162,37 +3954,6 @@ int htitmp;
 					s += " ADPCM";
 				else if ( guid == KSDATAFORMAT_SUBTYPE_MPEG )
 					s += " MPEG";
-#if 0
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DOLBY_AC3_SPDIF )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_AC3_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_CC )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DIRECTMUSIC )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DSS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DTS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_LPCM_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_MIDI )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_MPEG2_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_SDDS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_AC3_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_MPEG1_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_MPEG2_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_RIFFWAVE )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_RAW8 )
-#endif
 				else 
 				{
 					const WORD nSubTag = AVIGuidToFormatTag( mwf->SubFormat );
@@ -5577,59 +5338,3 @@ bool CAVIParser::ParseMP4Frame( int /*hti*/, DWORD nChunkSize ) const
 	return ReadSeekFwdDump( nChunkSize );
 }
 
-
-#if 0
-bool CAVIParser::GetFramesFromIndex()
-{
-	Settings.bWriteUseIndex = false;
-	AVIStreamHeader* pash = m_pAVIDesc->m_vpAVIStreamHeader[0];
-	if ( !pash )
-		return false;
-	const AVIMetaIndex* mi = pash->m_pAVIMetaIndex;
-	if ( !mi || mi->bIndexType != AVIMetaIndex::AVI_INDEX_OF_INDEXES 
-		|| mi->wLongsPerEntry != sizeof( mi->SuperIndex.aIndex[0] ) / sizeof( DWORD )
-		|| mi->bIndexSubType != AVIMetaIndex::AVI_INDEX_SUB_DEFAULT )
-		return false;
-	QWORD nFilePos = GetReadPos();
-	QWORD nOffset = 0; DWORD nFrames = 0;
-	for ( DWORD i = 0; i + 1 < mi->nEntriesInUse; ++i ) {
-		if ( nFrames + mi->SuperIndex.aIndex[i+1].dwDuration > Settings.nFrameStart ) { //  && nFrames < Settings.nFrameEnd
-			nOffset = mi->SuperIndex.aIndex[i].qwOffset;
-			SetReadPos( nOffset );
-			FOURCC fcc; DWORD nSize;
-			if ( !ReadTypeSize( fcc, nSize, 0 ) )
-				goto e;
-			AVIMetaIndex* pmi = (AVIMetaIndex*)new BYTE[std::max<DWORD>( nSize, 24 )]();
-			if ( !ReadBytes( pmi, nSize, 0 ) ) {
-				delete[] (BYTE*)pmi;
-				goto e;
-			}
-			ClampMetaIndex( pmi, nSize );
-			if ( pmi->wLongsPerEntry != sizeof( pmi->StandardIndex.aIndex[0] ) / sizeof( DWORD ) || pmi->bIndexType != AVIMetaIndex::AVI_INDEX_OF_CHUNKS ) { // 2
-				delete[] (BYTE*)pmi;
-				goto e;
-			}
-			for ( DWORD j = 0; j < pmi->nEntriesInUse; ++j ) {
-				if ( nFrames++ > Settings.nFrameStart ) {
-					m_pAVIDesc->m_vpFrameEntries.push_back( new AVIFrameEntry( 1/*nSegment*/, pmi->dwChunkId, 0, pmi->StandardIndex.aIndex[j].dwSize, pmi->StandardIndex.qwBaseOffset + pmi->StandardIndex.aIndex[j].dwOffset ) );
-					m_pAVIDesc->m_vpAVIStreamHeader[0]->mFOURCCCounter[pmi->dwChunkId].frames++; // ...
-				}
-			}
-			delete[] (BYTE*)pmi;
-		} else
-			nFrames += mi->SuperIndex.aIndex[i+1].dwDuration;
-	}
-
-	// TODO wenn kein indx, dannn idx1 durchsuchen und wenn der auch nicht, dann wenigstens nach dem letzten Cut-Frame aufhören
-	
-	Settings.nFrameStart = 0;
-	Settings.nFrameEnd = (DWORD)-1;
-	Settings.bWriteUseIndex	= true;
-	SetReadPos( nFilePos );
-	return true;
-
-
-e:	SetReadPos( nFilePos );
-	return false;
-}
-#endif

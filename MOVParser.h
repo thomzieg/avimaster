@@ -335,7 +335,6 @@ protected:
 		std::vector<HeifRef> vRefs;
 		std::vector<DWORD> vGroups; // entity group IDs from 'grpl', properties may be associated with them
 		bool bIdat = false; QWORD nIdatPos = 0; DWORD nIdatSize = 0; std::vector<BYTE> vIdat;
-		DWORD nIpmaBadIndex = 0; DWORD nIpmaUnknownItem = 0;
 	} m_Heif;
 	HeifItem* HeifGetItem( DWORD nID );
 	bool HeifReadItem( const HeifItem& item, DWORD nMax, std::vector<BYTE>& v );

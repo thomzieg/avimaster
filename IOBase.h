@@ -22,14 +22,10 @@ namespace win {
 #endif
 #pragma warning(pop)
 
-bool MakeSplitFilename( const std::string& sFilename, WORD nPart, std::string& sSplitFilename );
 #if defined(_WIN32) || defined(_WIN64)
 __declspec(noreturn) 
 #endif
 void Usage( std::ostream& o, bool bAll );
-#if 0 // defined(_WIN32) || defined(_WIN64)
-bool EnablePrivilege( win::HANDLE htok, const char* pszPriv, win::TOKEN_PRIVILEGES* tpOld );
-#endif
 
 class io {
 protected:
@@ -53,8 +49,6 @@ public:
 	bool  Close();
 	bool  Seek( long long nOff, bool bCount = true );
 	bool  SetPos( QWORD nPos ) const;
-	bool  SetPosStart() const;
-	bool  SetPosEnd() const;
 	QWORD GetPos() const;
 	QWORD GetTotalBytes() const { return m_nTotalBytes; }
 	QWORD GetFileSize() const;

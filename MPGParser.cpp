@@ -384,13 +384,6 @@ bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 		return false;
 	}
 
-#if 0	// TODO hier fehlt der Check ob am Schluss noch Daten übrigbleiben...
-	if ( nParentSize > 0 ) {
-		hti = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Chunk Size mismatch!" );
-		if ( !Settings.bForceChunkSize && !ReadSeekFwdDump( nParentSize, hti ) )
-			return false;
-	}
-#endif
 	return true;
 }
 
@@ -3950,144 +3943,6 @@ e:				Bitstream.FindMarker( true );
 		case 0xbc: // PES simple Program Stream Map
 			SkipPacket( hti, "PES Program Stream Map", header[3] );
 			TRACE3( "%s (%s): PES Simple Program Stream Map %x.\n", __FUNCTION__, m_sIFilename.c_str(), header[3] );
-#if 0
-class PSMapTable extends PesBase : const unsigned int(32) st_id = ST_PSMapTable 
-{
-    if (PES_packet_length > 1018) {
-        %g{ 
-        print_error(); %g}
-    }
-
-    bit(1) current_next_indicator;
-    bit(2) reserved;
-    unsigned int(5) program_stream_map_version;
-    bit(7) reserved;
-    bit(1) marker = 0b1;
-    unsigned int(16) program_stream_info_length;
-
-    unsigned int parsed;
-    for (parsed=0; parsed < program_stream_info_length; ) {
-        BaseProgramDescriptor program_descriptor;
-        parsed += lengthof(program_descriptor);
-    }
-    
-    unsigned int(16) elementary_stream_map_length;
-    unsigned int stream_map_ct;
-    for (stream_map_ct=0; stream_map_ct < elementary_stream_map_length; ) {
-        BaseStreamDescriptor stream_descriptor;
-        stream_map_ct += lengthof(stream_descriptor);
-    }
-    
-    unsigned int(32) CRC_32;
-
-    %.c{
-    void print_error() { printf("Error in PSMapTable! The PES_packet_length is too high!"); } %.c}
-    %.j{
-    void print_error() { System.out.println("Error in PSMapTable! The PES_packet_length is too high!"); } %.j}
-}
-
-		case 0x02: { // Video Descriptor
-			if ( !Bitstream.GetBytes( nbPacketLen ) ) // Byte
-				return false;
-			htitmp = OSNodeCreate( hti, GetReadPos()-4, "Video Descriptor", "0x02", nbPacketLen+4 );
-			if ( !Bitstream.Announce( 1 * 8 ) )
-				return false;
-			OSNodeCreateValue( htitmp, 4, "multiple_frame_rate_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			OSNodeCreateValue( htitmp, 4, "frame_rate_code: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
-			bool bMPEG1_only_flag = Bitstream.GetAnnouncedBits<BYTE>( 1 );
-			OSNodeCreateValue( htitmp, 3, "MPEG1_only_flag: " + ToString( bMPEG1_only_flag ) );
-			OSNodeCreateValue( htitmp, 3, "constrained_parameter_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			OSNodeCreateValue( htitmp, 3, "still_picture_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			if ( bMPEG1_only_flag ) {
-				if ( !Bitstream.Announce( 2 * 8 ) )
-					return false;
-				OSNodeCreateValue( htitmp, 3, "profile_and_level_indication: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
-				OSNodeCreateValue( htitmp, 4, "chroma_format: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-				OSNodeCreateValue( htitmp, 4, "frame_rate_extension_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-				OSNodeCreateValue( htitmp, 5, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-			}
-			break; }
-		case 0x03: // Audio Descriptor
-			if ( !Bitstream.GetBytes( nbPacketLen ) ) // Byte
-				return false;
-			htitmp = OSNodeCreate( hti, GetReadPos()-4, "Audio Descriptor", "0x03", nbPacketLen+4 ); 
-			if ( !Bitstream.Announce( 1 * 8 ) )
-				return false;
-			OSNodeCreateValue( htitmp, 4, "free_format_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			OSNodeCreateValue( htitmp, 4, "ID: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			OSNodeCreateValue( htitmp, 4, "layer: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-			OSNodeCreateValue( htitmp, 3, "variable_rate_audio_indicator: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			OSNodeCreateValue( htitmp, 4, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 3 ) ) );
-			if ( nbPacketLen - 1 != Bitstream.FindMarker( true ) )
-				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Descriptor Length mismatch!" );
-			break;
-		case 0x04: { // Hierarchy Descriptor
-#if 0
-abstract class BaseStreamDescriptor : unsigned int(8) type = 0x00 
-{
-    unsigned int(8) elementary_stream_id;
-    unsigned int(16) elementary_stream_info_length;
-
-    unsigned int parsedBytes;
-    for (parsedBytes=0; parsedBytes < elementary_stream_info_length; ) {
-        BaseProgramDescriptor descriptor;
-        parsedBytes += lengthof(descriptor);
-    }
-}
-class MPEG2AudioStreamDescriptor
-#endif
-			ReadDumpErrorContext( 0x100, hti );
-			htitmp = OSNodeCreate( hti, GetReadPos()-4, "MPEG2AudioStream Descriptor", "0x04", 3+4 ); // TODO
-			if ( !Bitstream.Announce( 3 * 8 ) )
-				return false;
-			OSNodeCreateValue( htitmp, 5, "elementary_stream_id: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
-			DWORD nInfoLength = Bitstream.GetAnnouncedFlippedBits<WORD>( 16 );
-			OSNodeCreateValue( htitmp, 5, "elementary_stream_info_length: " + ToString( nInfoLength ) );
-			while ( nInfoLength ) {
-				if ( !Bitstream.Announce( 1 * 8 ) )
-					return false;
-				OSNodeCreateValue( htitmp, 5, "type: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
-				if ( !Bitstream.GetBytes( nbPacketLen ) ) // Byte
-					return false;
-				if ( !Bitstream.Announce( nbPacketLen * 8 ) )
-					return false;
-				OSNodeCreateValue( htitmp, 5, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
-				OSNodeCreateValue( htitmp, 4, "hierarchy_type: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
-				OSNodeCreateValue( htitmp, 5, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-				OSNodeCreateValue( htitmp, 4, "hierarchy_layer_index: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 6 ) ) );
-				OSNodeCreateValue( htitmp, 5, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-				OSNodeCreateValue( htitmp, 4, "hierarchy_embedded_layer_index: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 6 ) ) );
-				OSNodeCreateValue( htitmp, 5, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-				OSNodeCreateValue( htitmp, 4, "hierarchy_channel: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 6 ) ) );
-				nInfoLength -= 6;
-			}
-			break; }
-		case 0x05: // Registration Descriptor 
-			if ( !Bitstream.GetBytes( nbPacketLen ) ) // Byte
-				return false;
-			htitmp = OSNodeCreate( hti, GetReadPos()-4, "Registration Descriptor", "0x05", nbPacketLen+4 ); 
-			if ( !Bitstream.Announce( nbPacketLen * 8 ) )
-				return false;
-			OSNodeCreateValue( htitmp, 4, "format_identifier: " + ToString( Bitstream.GetAnnouncedFlippedBits<DWORD>( 32 ) ) );
-			nbPacketLen -= 4;
-			while ( nbPacketLen-- ) {
-				OSNodeCreateValue( htitmp, 4, "additional_identification_info: " + ToString( Bitstream.GetAnnouncedFlippedBits<BYTE>( 8 ) ) );
-			}
-			if ( 0 != Bitstream.FindMarker( true ) )
-				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Descriptor Length mismatch!" );
-			break;
-		case 0x03: // Audio Descriptor
-			if ( !Bitstream.GetBytes( nbPacketLen ) ) // Byte
-				return false;
-			htitmp = OSNodeCreate( hti, GetReadPos()-4, "Audio Descriptor", "0x03", nbPacketLen-4 ); 
-			if ( !Bitstream.Announce( 1 * 8 ) )
-				return false;
-			OSNodeCreateValue( htitmp, 4, "free_format_flag: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-			if ( nbPacketLen != Bitstream.FindMarker( true ) )
-				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Descriptor Length mismatch!" );
-			break;
-
-#endif
 			Bitstream.FindMarker( true ); // Sollte eigentlich nicht nötig sein, ist es aber doch...
 			break; 
 		case 0xbd: // PES complex Private Stream 1, SubPicture or Non-MPEG Audio
@@ -6481,41 +6336,6 @@ bool CMPGParser::ReadPSTimestamp( int hti, bool bWithExtension, QWORD& r ) // Pr
 e: 	OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1" );
 	TRACE2( "%s (%s): Wrong Marker.\n", __FUNCTION__, m_sIFilename.c_str() );
 	return false;
-}
-
-bool CMPGParser::ReadTSTimestamp( int hti, QWORD& r ) // Transport Stream PCR, OPCR
-{
-	WORD w = Bitstream.GetAnnouncedBits<BYTE>( 3 );
-	OSNodeCreateValue( hti, 4, "32..30: " + ToString( w ) );
-	r = (QWORD)w << 30;
-	w = Bitstream.GetAnnouncedBits<WORD>( 15 );
-	OSNodeCreateValue( hti, 4, "29..15: " + ToString( w ) );
-	r |= (QWORD)w << 15;
-	w = Bitstream.GetAnnouncedBits<WORD>( 15 );
-	OSNodeCreateValue( hti, 4, "14..00: " + ToString( w ) );
-	r |= w;
-	Bitstream.GetAnnouncedBits<BYTE>( 6 ); // reserved, 0x16?
-	w = Bitstream.GetAnnouncedBits<WORD>( 9 );
-	OSNodeCreateValue( hti, 4, "ext: " + ToString( w ) );
-	r *= 300; r += w;
-	return true;
-}
-
-bool CMPGParser::ReadTSTimestampMarker( int hti, QWORD& r ) 
-{
-	WORD w = Bitstream.GetAnnouncedBits<BYTE>( 3 );
-	OSNodeCreateValue( hti, 4, "32..30: " + ToString( w ) );
-	r = (QWORD)w << 30;
-	Bitstream.GetAnnouncedBits<bool>(); // Marker 0?
-	w = Bitstream.GetAnnouncedBits<WORD>( 15 );
-	OSNodeCreateValue( hti, 4, "29..15: " + ToString( w ) );
-	r |= (QWORD)w << 15;
-	Bitstream.GetAnnouncedBits<bool>(); //Marker 1?
-	w = Bitstream.GetAnnouncedBits<WORD>( 15 );
-	OSNodeCreateValue( hti, 4, "14..00: " + ToString( w ) );
-	r |= w;
-	Bitstream.GetAnnouncedBits<bool>(); // Marker 0?
-	return true;
 }
 
 CMPGParser::CMPGESParser* CMPGParser::ParserFactory::GetParser(BYTE nStreamId)

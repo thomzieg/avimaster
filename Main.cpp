@@ -687,14 +687,6 @@ static QWORD DoWork( Settings Settings, const std::string& sIFilename, QWORD& nC
 			} else if ( fcc[0] == 0xe0ffd8ff ) {
 				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably JPG (.jpg)" );
 				sSummary = "This might be a .JPG file.";
-	#if 0
-			} else if ( fcc[1] == 0x766f6f6d /*'moov'*/ || fcc[1] == 0x746f6e70 /*pnot - preview node, could by anything MACish*/ ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Quicktime (.mov)" );
-				sSummary = "This might be a .MOV (Quicktime) file.";
-			} else if ( fcc[0] == 0x464d522e ) {
-				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Real Media (.rm)" );
-				sSummary = "This might be a .RM (Real Media) file.";
-	#endif
 			} else if ( fcc[0] == 0x5367674f ) {
 				ios.OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_INFO, "File is presumably Ogg (.ogg), but the page version is not 0" );
 				sSummary = "This might be an Ogg file with an unsupported version.";

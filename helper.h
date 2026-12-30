@@ -254,20 +254,6 @@ struct GUID {
 		r.sName = s;
 		return r;
 	}
-	inline std::string FilenameAppend( const std::string& sFilepath, const std::string& sAppend ) // Appends to name (leaving extension at end)
-	{
-		const PathParts p = SplitPath( sFilepath );
-		return p.sDrive + p.sDir + p.sName + sAppend + p.sExt;
-	}
-	inline std::string FilenameExtensionReplace( const std::string& sFilepath, const std::string& sNewExtension )
-	{
-		const PathParts p = SplitPath( sFilepath );
-		return p.sDrive + p.sDir + p.sName + sNewExtension;
-	}
-	inline std::string FilenameGetExtension( const std::string& sFilepath )
-	{
-		return SplitPath( sFilepath ).sExt;
-	}
 	inline std::string FilenameGetNameExt( const std::string& sFilepath )
 	{
 		const PathParts p = SplitPath( sFilepath );
@@ -295,8 +281,6 @@ struct GUID {
 	inline int BCD2Int( BYTE bcd ) { return 10 * ((bcd & 0xf0) >> 4) + (bcd & 0x0f); }
 	inline const void* AddBytes( const void* t, DWORD n ) { return static_cast<const BYTE*>( t ) + n; }
 
-	// Count set 1 bits
-	inline int BitsUsed( DWORD x ) { int numBits = 0; while (x != 0) { x >>= 1; ++numBits; } return numBits; }
 
 inline std::string ToStringFromLatin1( const char08* p, size_t len )
 {

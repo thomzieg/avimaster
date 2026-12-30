@@ -2133,11 +2133,6 @@ bool CASFParser::DumpFilePropertiesObject( int hti, DWORD nSize )
 		m_nMaxPacketSize = GetLE32( p + 72 );
 	}
 	return DumpObjectPrefix( hti, nSize, v, n, &ddef );
-
-//    if ( (io->nFlags & FilePropertiesObject::BroadcastFlag) == 0 && io->nFileSize != GetReadFileSize() )
-//        OSNodeCreateAlert( CIOService::EPRIORITY::EP_ERROR, "Wrong FileSize!", htitmp );
-//    s += " (" + Length100nsToString( io->nPlayDuration ) + ")";
-//    s += " (" + Length1msToString( io->nPreroll ) + ")";
 }
 
 // --------------------------------------------------------------------------------------------------

@@ -100,8 +100,6 @@ protected:
 	QWORD m_nNumberErrors = 0;
 	QWORD m_nResyncs = 0;
 	QWORD m_nRateMismatch = 0, m_nChannelMismatch = 0, m_nBitsMismatch = 0, m_nStrategyChanges = 0;
-	QWORD m_nNextNumber = 0;
-	bool m_bHaveNext = false;
 	bool m_bFirstVariable = false;
 	bool m_bStopped = false;
 	QWORD m_nFirstFrame = (QWORD)-1;
@@ -124,7 +122,6 @@ protected:
 public:
 	static constexpr DWORD m_nWindowSize = 1024 * 1024;
 	static constexpr DWORD m_nMaxFramesTracked = 1000000;
-	static constexpr DWORD m_nMaxComments = 100000;
 	static constexpr DWORD m_nMaxShown = 20;
 	static constexpr DWORD m_nMaxExamples = 5;
 	static constexpr DWORD m_nMaxMetadataBlocks = 100000;

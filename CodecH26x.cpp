@@ -3192,7 +3192,7 @@ struct CH26xStream::CImpl {
 	std::array<QWORD, 8> aTid{};
 	std::map<unsigned, QWORD> mLayerPics;      // HEVC/VVC nuh_layer_id > 0, AVC MVC view_id / SVC dependency_id
 	bool bSvc = false, bMvc = false;
-	QWORD nMissingPps = 0, nMissingSps = 0, nRedundant = 0, nBeforePps = 0;
+	QWORD nMissingPps = 0, nRedundant = 0, nBeforePps = 0;
 	unsigned nFirstMissingPps = 0;
 
 	// current picture
@@ -5361,7 +5361,6 @@ const H26xInfo& CH26xStream::Info() const { return m_p->info; }
 bool CH26xStream::HasSps() const { return m_p->info.bSps; }
 QWORD CH26xStream::Pictures() const { return m_p->nPics; }
 QWORD CH26xStream::AccessUnits() const { return m_p->nAUs; }
-QWORD CH26xStream::NalUnits() const { return m_p->nNals; }
 QWORD CH26xStream::LeadingBytes() const { return m_p->nLeadingBytes; }
 
 // -------------------------------------------------------------------------------------------------------------------------

@@ -872,21 +872,6 @@ std::string CID3Parser::NextString(BYTE nEncoding, const BYTE* p, DWORD n, DWORD
 	return r;
 }
 
-DWORD CID3Parser::GetSyncSize( int hti ) const
-{
-	BYTE b[4];
-	if (!ReadBytes(b, 4, hti))
-		return 0;
-	return SyncSafe(b); // "Synchronized length"
-}
-
-/*static*/ bool CID3Parser::Probe([[maybe_unused]]BYTE buffer[12])
-{
-	// "TAG" // ID3v1
-	// "ID3xy" // ID3v2.x.y
-	return false;
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Trailing tags (end of file)
 

@@ -116,8 +116,6 @@ protected:
 	bool SkipPacket( int hti, const std::string& sTitle, BYTE bType, bool bHasExtension = false );
 	WORD DumpPESExtension( int hti );
 	bool ReadPSTimestamp( int hti, bool bWithExtension, QWORD& r ); // ProgramStream
-	bool ReadTSTimestamp( int hti, QWORD& r ); // Transport Stream
-	bool ReadTSTimestampMarker( int hti, QWORD& r ); 
 
 	class ParserFactory {
 	public:

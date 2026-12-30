@@ -987,16 +987,6 @@ const auto FlushBadTokens = [&]() {
 
 bool CRIFFSpecParser::RIFFDumpWavePlstChunk( int hti, DWORD nSize )
 {
-#if 0
-	struct RIFFWavePlstChunk { // PlaylistChunk
-		DWORD dwSegments;
-  		struct Segment {
-			DWORD dwIdentifier;
-			DWORD dwLength;
-			DWORD dwRepeats;
-		} Segments[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		5, "WAVE Playlist Chunk", "'plst'", 4, 0,
 		{
@@ -1013,33 +1003,6 @@ bool CRIFFSpecParser::RIFFDumpWavePlstChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveSmplChunk( int hti, DWORD nSize )
 {
-#if 0
-	struct RIFFWaveSmplChunk { // SamplerChunk
-		DWORD dwManufacturer;
-		DWORD dwProduct;
-		DWORD dwSamplePeriod;
-		DWORD dwMIDIUnityNote;
-		DWORD dwMIDIPitchFraction;
-		DWORD dwSMPTEFormat;
-		DWORD dwSMPTEOffset;
-		DWORD cSampleLoops;
-		DWORD cbSamplerData;
-		struct SampleLoop {
-			DWORD dwIdentifier;
-			DWORD dwType;
-			enum {
-				SAMPLELOOP_TYPE_FORWARD = 0, // Loop forward (normal) 
-				SAMPLELOOP_TYPE_ALTERNATING = 1, // Alternating loop (forward/backward) 
-				SAMPLELOOP_TYPE_BACKWARD = 2 // Loop backward 
-			};
-			DWORD dwStart;
-			DWORD dwEnd;
-			DWORD dwFraction;
-			DWORD dwPlayCount;
-		} Loops[];
-		BYTE Data[];
-	};
-#endif
 	static constexpr DDEFV ddefv1 = {
 		3, DDEFV::VDT_INFIX,
 		{0, "Foward", DDEFV::DESC::VDTV_VALUE,
@@ -1074,17 +1037,6 @@ bool CRIFFSpecParser::RIFFDumpWaveSmplChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
 {
-#if 0
-	struct RIFFWaveInstChunk { // InstrumentChunk
-		BYTE UnshiftedNote;
-		char FineTune;
-		char Gain;
-		BYTE LowNote;
-		BYTE HighNote;
-		BYTE LowVelocity;
-		BYTE HighVelocity;
-	};
-#endif
 	static constexpr DDEF ddef = {
 		8, "WAVE Instrument Chunk", "'inst'", 7, 7,
 		{
@@ -1102,19 +1054,6 @@ bool CRIFFSpecParser::RIFFDumpWaveInstChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveCue_Chunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveCue_Chunk { // CueChunk
-		DWORD dwCuePoints;
-		struct CuePoint {
-			DWORD dwIdentifier;
-			DWORD dwPosition;
-			FOURCC fccChunk;
-			DWORD dwChunkStart;
-			DWORD dwBlockStart;
-			DWORD dwSampleOffset;
-		} points[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		8, "WAVE Cue Chunk", "'cue '", 4, 0,
 		{
@@ -1134,18 +1073,6 @@ bool CRIFFSpecParser::RIFFDumpWaveCue_Chunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveLtxtChunk( int hti, DWORD nSize )
 {
-#if 0
-	struct RIFFWaveLtxtChunk { // LabelTextChunk
-		DWORD dwIdentifier;
-		DWORD dwSampleLength;
-		DWORD dwPurpose;
-		WORD wCountry;
-		WORD wLanguage;
-		WORD wDialect;
-		WORD wCodePage;
-		char dwText[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		8, "WAVE LabelText Chunk", "'ltxt'", 20, 0, // the text (incl. its terminator) may be missing
 		{
@@ -1164,12 +1091,6 @@ bool CRIFFSpecParser::RIFFDumpWaveLtxtChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveLablChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveLablNoteChunks { // LabelNoteChunk
-	DWORD dwIdentifier;
-	char dwText[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		2, "WAVE Label Chunk", "'labl'", 5, 0,
 		{
@@ -1230,12 +1151,6 @@ bool CRIFFSpecParser::RIFFDumpWaveFactChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveNoteChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveLablNoteChunks { // LabelNoteChunk
-	DWORD dwIdentifier;
-	char dwText[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		2, "WAVE Note Chunk", "'note'", 5, 0,
 		{
@@ -1248,30 +1163,6 @@ bool CRIFFSpecParser::RIFFDumpWaveNoteChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveWsmpChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveWsmpChunk { // WSMPLChunk, http://safariexamples.informit.com/0672325969/DirectX%20SDK/Include/dls1.h
-		DWORD cbSize;
-		WORD usUnityNote; /* MIDI Unity Playback Note */ 
-		SHORT sFineTune; /* Fine Tune in log tuning */ 
-		LONG lAttenuation; /* Overall Attenuation to be applied to data */ 
-		DWORD fulOptions; /* Flag options */ 
-		enum {
-			F_WSMP_NO_TRUNCATION = 0x0001l, 
-			F_WSMP_NO_COMPRESSION = 0x0002l 
-		};
-		DWORD cSampleLoops; /* Count of Sample loops, 0 loops is one shot */ 
-		struct WLOOP {
-			DWORD cbSize;
-			DWORD ulType;              /* Loop Type */
-			enum {
-				WLOOP_TYPE_FORWARD = 0 // Not more...
-			};
-			DWORD ulStart;             /* Start of loop in samples */
-			DWORD ulLength;            /* Length of loop in samples */
-		} Loops[];
-	}; 
-
-#endif
 	static constexpr DDEFV ddefv1 = {
 		2, DDEFV::VDT_INFIX,
 		{1, "No Truncation", DDEFV::DESC::VDTV_VALUE,
@@ -1303,13 +1194,6 @@ bool CRIFFSpecParser::RIFFDumpWaveWsmpChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveFileChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveFileChunk { // FileChunk
-		DWORD dwIdentifier;
-		DWORD dwMedType;
-		BYTE fileData[];
-	};
-#endif
 	static constexpr DDEF ddef = {
 		3, "WAVE File Chunk", "'file'", 8, 0,
 		{
@@ -1323,17 +1207,6 @@ bool CRIFFSpecParser::RIFFDumpWaveFileChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveMarkChunk( int hti, DWORD nSize )
 {
-#if 0
-	struct RIFFWaveMarkChunk { // MarkerChunk
-		WORD  numMarkers;
-		struct Marker {
-			WORD id;
-			DWORD  position;
-			BYTE length; // Ein Pascal-String, so ein Schwachsinn??? 
-			char markerName[1]; // padded to even length
-		} Markers[1]; // size unknown
-	};
-#endif
 	static constexpr DDEF ddef = {
 		6, "WAVE Marker Chunk", "'mark'", 2, 0,
 		{
@@ -1351,17 +1224,6 @@ bool CRIFFSpecParser::RIFFDumpWaveMarkChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveWavhChunk( int hti, DWORD nSize )
 {
-#if 0
-	typedef LONGLONG REFERENCE_TIME;
-	struct DMUS_IO_WAVE_HEADER {
-		REFERENCE_TIME rtReadAhead;
-		DWORD     dwFlags;
-		enum {
-			DMUS_WAVEF_NOPREROLL = 0, // Preroll data is not downloaded with the wave. 
-			DMUS_WAVEF_STREAMING = 1 // The wave is streamed.
-		};
-	};
-#endif
 	static constexpr DDEFV ddefv1 = {
 		2, DDEFV::VDT_INFIX,
 		{0, "DMUS_WAVEF_NOPREROLL", DDEFV::DESC::VDTV_VALUE,
@@ -1379,20 +1241,6 @@ bool CRIFFSpecParser::RIFFDumpWaveWavhChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveBextChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveBextChunk { // EBU BEXT Chunk
-		char Description[256]; /* ASCII : «Description of the sound sequence»*/
-		char Originator[32]; /* ASCII : «Name of the originator»*/
-		char OriginatorReference[32]; /* ASCII : «Reference of the originator»*/
-		char OriginationDate[10]; /* ASCII : «yyyy:mm:dd» */
-		char OriginationTime[8]; /* ASCII : «hh:mm:ss» */
-		DWORD TimeReferenceLow; /*First sample count since midnight, low word */
-		DWORD TimeReferenceHigh; /*First sample count since midnight, high word */
-		WORD Version; /* Version of the BWF; unsigned binary number */
-		char Reserved[254] ; /* Reserved for future use, set to “nullptr” */
-		char CodingHistory[]; /* ASCII : « History coding » */
-	};
-#endif
 	// EBU Tech 3285 v2: UMID (v1+), loudness values (v2+) and Reserved[180] replace the former Reserved[254], fixed part is 602 bytes
 	static constexpr DDEF ddef = {
 		16, nullptr, "'bext'", 602, 0,
@@ -1448,34 +1296,6 @@ bool CRIFFSpecParser::RIFFDumpWaveBextChunk( int hti, DWORD nSize )
 
 bool CRIFFSpecParser::RIFFDumpWaveCartChunk( int hti, DWORD nSize ) 
 {
-#if 0
-	struct RIFFWaveCartChunk { // EBU CART Extension http://www.cartchunk.org
-		char Version[4]; // Version of the data structure
-		char Title[64]; // ASCII title of cart audio sequence
-		char Artist[64]; // ASCII artist or creator name
-		char CutID[64]; // ASCII cut number identification
-		char ClientID[64]; // ASCII client identification
-		char Category[64]; // ASCII Category ID, PSA, NEWS, etc
-		char Classification[64]; // ASCII Classification or auxiliary key
-		char OutCue[64]; // ASCII out cue text
-		char StartDate[10]; // ASCII YYYY-MM-DD
-		char StartTime[8]; // ASCII hh:mm:ss
-		char EndDate[10]; // ASCII YYYY-MM-DD
-		char EndTime[8]; // ASCII hh:mm:ss
-		char ProducerAppID[64]; // Name of vendor or application
-		char ProducerAppVersion[64]; // Version of producer application
-		char UserDef[64]; // User defined text
-		DWORD dwLevelReference; // Sample value for 0 dB reference
-		struct CART_TIMER // Post timer storage unit
-		{
-			FOURCC dwUsage; // FOURCC timer usage ID
-			DWORD dwValue; // timer value in samples from head
-		} PostTimer[8]; // 8 time markers after head
-		char Reserved[276]; // Reserved for future expansion
-		char URL[1024]; // Uniform resource locator
-		char TagText[]; // Free form text for scripts or tags
-	};
-#endif
 	static constexpr DDEF ddef = {
 		24, "WAVE EBU Cart Information Chunk", "'cart'", 2112, 0,
 		{DDEF::DESC::DT_WORD, 0, 3, "VersionMajor", nullptr, nullptr,
@@ -2055,37 +1875,6 @@ int htitmp;
 					s += " ADPCM";
 				else if ( guid == KSDATAFORMAT_SUBTYPE_MPEG )
 					s += " MPEG";
-#if 0
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DOLBY_AC3_SPDIF )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_AC3_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_CC )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DIRECTMUSIC )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DSS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_DTS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_LPCM_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_MIDI )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_MPEG2_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_SDDS_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_AC3_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_MPEG1_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_STANDARD_MPEG2_AUDIO )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_RIFFWAVE )
-					s += " Dolby AC3 SPDIF";
-				else if ( guid == KSDATAFORMAT_SUBTYPE_RAW8 )
-#endif
 				else 
 				{
 					if ( IS_VALID_WAVEFORMATEX_GUID( &mwf->SubFormat ) ) 

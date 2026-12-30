@@ -377,14 +377,6 @@ bool CRIFFParser::RIFFDumpGuidChunk( int hti, DWORD nSize )
 
 bool CRIFFParser::RIFFDumpVersChunk( int hti, DWORD nSize )
 {
-#if 0
-	static constexpr DDEF ddef = {
-		2, "RIFF Version Chunk", "'vers'", 8, 8,
-		DDEF::DESC::DT_DWORD, DDEF::DESC::DTL_HEX, 3, "VersionMS", nullptr, nullptr,
-		DDEF::DESC::DT_DWORD, DDEF::DESC::DTL_HEX, 3, "VersionLS", nullptr, nullptr,
-	};
-	return (Dump( hti, 8, nSize + 8, &ddef ) == nSize);
-#else
 	int htitmp = OSNodeCreate( hti, GetReadPos() - 8, "RIFF Version Chunk", FCC('vers'), nSize + 8 );
 	BYTE* p = new BYTE[nSize + 1];
 	if ( !ReadBytes( p, Aligned( nSize ), htitmp ) ) {
@@ -406,7 +398,6 @@ bool CRIFFParser::RIFFDumpVersChunk( int hti, DWORD nSize )
 	}
 	delete[] p;
 	return true;
-#endif
 }
 
 

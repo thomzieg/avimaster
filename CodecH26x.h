@@ -147,7 +147,6 @@ public:
 	bool HasSps() const;
 	QWORD Pictures() const;
 	QWORD AccessUnits() const;
-	QWORD NalUnits() const;
 	QWORD LeadingBytes() const;                               // Stream(): bytes before the first start code
 private:
 	struct CImpl;

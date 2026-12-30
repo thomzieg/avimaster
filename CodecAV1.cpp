@@ -51,12 +51,6 @@ std::string Av1LevelName( unsigned n )
 	return Num( 2 + (n >> 2) ) + "." + Num( n & 3 );
 }
 
-static const char* FrameTypeText( unsigned n )
-{
-	static constexpr const char* s_a[] = { "KEY_FRAME", "INTER_FRAME", "INTRA_ONLY_FRAME", "SWITCH_FRAME" };
-	return n < 4 ? s_a[n] : "?";
-}
-
 static EFrameType FrameTypeOf( unsigned n )
 {
 	static constexpr EFrameType s_a[] = { EFrameType::Key, EFrameType::Inter, EFrameType::IntraOnly, EFrameType::Switch };
@@ -752,40 +746,6 @@ template<typename F> static bool ForEachObu( const BYTE* p, size_t n, F f, std::
 
 // -------------------------------------------------------------------------------------------------------------------------
 // single structures
-
-bool DecodeAv1Obus( std::span<const BYTE> data, CCodecOutput& out, VideoInfo* pInfo )
-{
-	bool bSeq = false;
-	std::string sError;
-	Av1Seq seq;
-	Av1RefState ref;
-	ForEachObu( data.data(), data.size(), [&]( const Av1Obu& o ) {
-		const char* sName = Av1ObuTypeName( o.nType );
-		std::string sHead = "OBU " + Named( o.nType, sName ) + ", " + Num( o.nSize ) + " bytes" + (o.bExt ? ", temporal_id " + Num( o.nTid ) + ", spatial_id " + Num( o.nSid ) : std::string());
-		if ( o.bForbidden )
-			out.Alert( ESeverity::Warning, "obu_forbidden_bit set!" );
-		if ( o.nType == OBU_SEQUENCE_HEADER ) {
-			out.Begin( 3, sHead );
-			if ( ParseSequenceHeader( o.p, o.n, seq, &out ) ) {
-				bSeq = true;
-				if ( pInfo )
-					SeqToInfo( seq, *pInfo );
-			}
-			out.End();
-		} else if ( o.nType == OBU_METADATA ) {
-			out.Value( 2, sHead + ": " + ParseMetadata( o.p, o.n ).sText );
-		} else if ( (o.nType == OBU_FRAME || o.nType == OBU_FRAME_HEADER) && seq.bValid ) {
-			const Av1FrameHdr fh = ParseFrameHeader( o.p, o.n, seq, ref, o.nTid, o.nSid );
-			out.Value( 3, sHead + ": " + (fh.bShowExisting ? "show_existing_frame " + Num( fh.nShowIdx ) : std::string( FrameTypeText( fh.nType ) ) + ", show_frame " + Flag( fh.bShow )
-				+ (fh.bSize ? ", " + Num( fh.nUpW ) + "x" + Num( fh.nH ) : std::string()) + (fh.bTiles ? ", tiles " + Num( fh.nTileCols ) + "x" + Num( fh.nTileRows ) : std::string())) );
-		} else
-			out.Value( 3, sHead );
-		return true;
-	}, sError );
-	if ( !sError.empty() )
-		out.Alert( ESeverity::Warning, sError + "!" );
-	return bSeq;
-}
 
 bool DecodeAv1C( std::span<const BYTE> data, CCodecOutput& out, VideoInfo* pInfo )
 {

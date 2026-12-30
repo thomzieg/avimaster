@@ -131,30 +131,6 @@ EAudio AudioFromMp4ObjectType( unsigned n )
 	}
 }
 
-EAudio AudioFromStreamType( unsigned n )
-{
-	switch ( n ) {
-	case 0x03: case 0x04: return EAudio::Mpa;
-	case 0x0F: return EAudio::AacAdts;
-	case 0x11: return EAudio::AacLatm;
-	case 0x81: return EAudio::Ac3;
-	case 0x82: case 0x85: case 0x86: return EAudio::Dts;
-	case 0x83: return EAudio::TrueHd;
-	case 0x84: case 0x87: case 0xA1: return EAudio::Eac3;
-	default: return EAudio::Unknown;
-	}
-}
-
-EAudio AudioFromFlvSoundFormat( unsigned n )
-{
-	switch ( n ) {
-	case 0: case 3: return EAudio::Pcm;
-	case 2: case 14: return EAudio::Mpa;
-	case 10: return EAudio::Aac;
-	default: return EAudio::Unknown;
-	}
-}
-
 // -------------------------------------------------------------------------------------------------------------------------
 // channels
 
@@ -170,14 +146,6 @@ std::string ChannelMaskText( DWORD nMask )
 	if ( nMask & ~0x3ffffu )
 		AudioAppend( s, "+reserved", " " );
 	return s;
-}
-
-unsigned ChannelMaskCount( DWORD nMask )
-{
-	unsigned n = 0;
-	for ( DWORD m = nMask & 0x3ffffu; m; m &= m - 1 )
-		++n;
-	return n;
 }
 
 std::string ChannelsText( unsigned n )

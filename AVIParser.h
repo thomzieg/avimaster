@@ -10,7 +10,6 @@
 
 /* The AVI File Header LIST chunk should be padded to this size */
 #define AVI_HEADERSIZE  2048                    // size of AVI header list
-#define AVI_MAX_LEN (UINT_MAX-(1<<20)*16-AVI_HEADERSIZE)
 
 // Frame types from the bitstream, CAVIParser::AVIFrameEntry::m_nFrameType, index into Analysis::nFrameTypes[]
 static const BYTE AVI_FT_UNKNOWN = 0;
@@ -431,19 +430,6 @@ struct AVIMetaIndex {
 				DWORD    dwSMPTEflags;
 				DWORD    dwUser;
 				char    szReelId[12];
-#if 0 // so stehts im Dokument
-				QUADWORD  qwTick;       // time in terms of this streams's tick rate
-				TIMECODE  timecode;     // timecode
-				DWORD     dwUser;       // timecode user data
-				struct {
-					DWORD  ColorFrame : 4;       // Which frame in color sequence
-					DWORD  ColorSequence : 4;    // Duration in frames of complete sequence
-					DWORD  FilmFrame : 5;        // Offset into pull-down sequence
-					DWORD  FilmSequenceType : 3; // One of FILM_SEQUENCE_XXX defines
-					DWORD  Reserved : 16;        // Future use - set to 0
-				} Flags;
-				char     szReelId[32]; // source id
-#endif
 			} aIndex[NUMINDEX(7)];
 			DWORD adwTrailingFill[NUMINDEXFILL(7)]; // to align struct to correct size
 		} TimecodeDiscontinuityIndex;
@@ -452,127 +438,6 @@ struct AVIMetaIndex {
 
 
 //#define Valid_SUPERINDEX(pi) (*(DWORD *)(&((pi)->wLongsPerEntry)) == (4 | (AVI_INDEX_OF_INDEXES << 24)))
-
-#if 0
-// structure of a super index (INDEX_OF_INDEXES)
-//
-typedef struct _avisuperindex {
-//	FOURCC   fcc;               // 'indx'
-//	UINT     cb;                // size of this structure
-	WORD     wLongsPerEntry;    // ==4
-	BYTE     bIndexSubType;     // ==0 (frame index) or AVI_INDEX_SUB_2FIELD 
-	BYTE     bIndexType;        // ==AVI_INDEX_OF_INDEXES
-	DWORD    nEntriesInUse;     // offset of next unused entry in aIndex
-	DWORD    dwChunkId;         // chunk ID of chunks being indexed, (i.e. RGB8)
-	DWORD    dwReserved[3];     // must be 0
-	struct _avisuperindex_entry {
-		DWORDLONG qwOffset;    // 64 bit offset to sub index chunk
-		DWORD    dwSize;       // 32 bit size of sub index chunk
-		DWORD    dwDuration;   // time span of subindex chunk (in stream ticks)
-	} aIndex[NUMINDEX(4)];
-} AVISUPERINDEX;
-
-
-// struct of a standard index (AVI_INDEX_OF_CHUNKS)
-//
-typedef struct _avistdindex_entry {
-   DWORD dwOffset;       // 32 bit offset to data (points to data, not riff header)
-   DWORD dwSize;         // 31 bit size of data (does not include size of riff header), bit 31 is deltaframe bit
-   } AVISTDINDEX_ENTRY;
-#define AVISTDINDEX_DELTAFRAME ( 0x80000000) // Delta frames have the high bit set
-#define AVISTDINDEX_SIZEMASK   (~0x80000000)
-
-typedef struct _avistdindex {
-//	FOURCC   fcc;               // 'indx' or '##ix'
-//	UINT     cb;                // size of this structure
-	WORD     wLongsPerEntry;    // ==2
-	BYTE     bIndexSubType;     // ==0
-	BYTE     bIndexType;        // ==AVI_INDEX_OF_CHUNKS
-	DWORD    nEntriesInUse;     // offset of next unused entry in aIndex
-	DWORD    dwChunkId;         // chunk ID of chunks being indexed, (i.e. RGB8)
-	DWORDLONG qwBaseOffset;     // base offset that all index intries are relative to
-	DWORD    dwReserved_3;      // must be 0
-	AVISTDINDEX_ENTRY aIndex[NUMINDEX(2)];
-} AVISTDINDEX;
-
-// struct of a time variant standard index (AVI_INDEX_OF_TIMED_CHUNKS)
-//
-typedef struct _avitimedindex_entry {
-   DWORD dwOffset;       // 32 bit offset to data (points to data, not riff header)
-   DWORD dwSize;         // 31 bit size of data (does not include size of riff header) (high bit is deltaframe bit)
-   DWORD dwDuration;     // how much time the chunk should be played (in stream ticks)
-   } AVITIMEDINDEX_ENTRY;
-
-typedef struct _avitimedindex {
-//   FOURCC   fcc;               // 'indx' or '##ix'
-//   UINT     cb;                // size of this structure
-   WORD     wLongsPerEntry;    // ==3
-   BYTE     bIndexSubType;     // ==0
-   BYTE     bIndexType;        // ==AVI_INDEX_OF_TIMED_CHUNKS
-   DWORD    nEntriesInUse;     // offset of next unused entry in aIndex
-   DWORD    dwChunkId;         // chunk ID of chunks being indexed, (i.e. RGB8)
-   DWORDLONG qwBaseOffset;     // base offset that all index intries are relative to
-   DWORD    dwReserved_3;      // must be 0
-   AVITIMEDINDEX_ENTRY aIndex[NUMINDEX(3)];
-   DWORD adwTrailingFill[NUMINDEXFILL(3)]; // to align struct to correct size
-   } AVITIMEDINDEX;
-
-// structure of a timecode stream
-//
-typedef struct _avitimecodeindex {
-//   FOURCC   fcc;               // 'indx' or '##ix'
-//   UINT     cb;                // size of this structure
-   WORD     wLongsPerEntry;    // ==4
-   BYTE     bIndexSubType;     // ==0
-   BYTE     bIndexType;        // ==AVI_INDEX_IS_DATA
-   DWORD    nEntriesInUse;     // offset of next unused entry in aIndex
-   DWORD    dwChunkId;         // 'time'
-   DWORD    dwReserved[3];     // must be 0
-   TIMECODEDATA aIndex[NUMINDEX(sizeof(TIMECODEDATA)/sizeof(LONG))];
-   } AVITIMECODEINDEX;
-
-// structure of a timecode discontinuity list (when wLongsPerEntry == 7)
-//
-typedef struct _avitcdlindex_entry {
-    DWORD    dwTick;           // stream tick time that maps to this timecode value
-    TIMECODE time;
-    DWORD    dwSMPTEflags;
-    DWORD    dwUser;
-    char    szReelId[12];
-    } AVITCDLINDEX_ENTRY;
-
-typedef struct _avitcdlindex {
-   FOURCC   fcc;               // 'indx' or '##ix'
-   UINT     cb;                // size of this structure
-   WORD     wLongsPerEntry;    // ==7 (must be 4 or more all 'tcdl' indexes
-   BYTE     bIndexSubType;     // ==0
-   BYTE     bIndexType;        // ==AVI_INDEX_IS_DATA
-   DWORD    nEntriesInUse;     // offset of next unused entry in aIndex
-   DWORD    dwChunkId;         // 'tcdl'
-   DWORD    dwReserved[3];     // must be 0
-   AVITCDLINDEX_ENTRY aIndex[NUMINDEX(7)];
-   DWORD adwTrailingFill[NUMINDEXFILL(7)]; // to align struct to correct size
-   } AVITCDLINDEX;
-
-typedef struct _avifieldindex_chunk {
-//   FOURCC   fcc;               // 'ix##'
-//   DWORD    cb;                // size of this structure
-   WORD     wLongsPerEntry;    // must be 3 (size of each entry in
-                               // aIndex array)
-   BYTE     bIndexSubType;     // AVI_INDEX_2FIELD
-   BYTE     bIndexType;        // AVI_INDEX_OF_CHUNKS
-   DWORD    nEntriesInUse;     //
-   DWORD    dwChunkId;         // '##dc' or '##db'
-   DWORDLONG qwBaseOffset;     // offsets in aIndex array are relative to this
-   DWORD    dwReserved3;       // must be 0
-   struct _avifieldindex_entry {
-      DWORD    dwOffset;
-      DWORD    dwSize;         // size of all fields
-                               // (bit 31 set for NON-keyframes)
-      DWORD    dwOffsetField2; // offset to second field
-   } aIndex[];
-} AVIFIELDINDEX, * PAVIFIELDINDEX;
-#endif
 
 
 #undef DVINFO
@@ -862,7 +727,6 @@ public:
 public:
 	struct AVIFileHeader;
 	class Streams {
-		static const FOURCC fccOrder[];
 		AVIFileHeader* m_pAVIDesc;
 	public:
 		typedef std::map<WORD /*nStream*/, AVIStreamHeader*> mStreamNrAVIStreamHeader;
@@ -870,8 +734,6 @@ public:
 		mmFCCTypeStreamNrAVIStreamHeader m_mmStreams;
 		const CAVIParser* m_pParser;
 		bool Create( AVIStreamHeader* pash );
-		bool Renumber();
-		bool Erase( int hti );
 		Streams( const CAVIParser* pParser, AVIFileHeader* pAVIDesc ) { m_pParser = pParser; m_pAVIDesc = pAVIDesc; }
 	};
 
@@ -910,8 +772,6 @@ public:
 			m_pData = pData;
 		}
 		~AVIFrameEntry() { delete[] m_pData; }
-		bool IsStreamEqual( WORD nStream ) const { return HIFCC_NUM( m_fcc ) == nStream; }
-		FOURCC RenumberStream( std::pair<WORD, WORD> StreamNr ) { if ( HIFCC_NUM(m_fcc) == StreamNr.first ) return SETHIFCC_NUM( m_fcc, StreamNr.second ); else return m_fcc; }
 	};
 	struct AVIIndexEntry {
 		WORD  m_nSegment;
@@ -1017,16 +877,8 @@ public:
 	{
 		return (fcc == FCC('LIST') || fcc == FCC('JUNK') || fcc == FCC('RIFF') || fcc == FCC('rec ') || fcc == FCC('idx1') 
 				|| (((LOFCC(fcc) == LOFCC(FCC('##__')) || LOFCC(fcc) == LOFCC(FCC('##32'))) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())
-#if 0
-				|| LOFCC(fcc) == LOFCC(FCC('##wb')) || LOFCC(fcc) == LOFCC(FCC('##db'))
-				|| LOFCC(fcc) == LOFCC(FCC('##ix')) || LOFCC(fcc) == LOFCC(FCC('##dc')) 
-				|| LOFCC(fcc) == LOFCC(FCC('##IV')) || LOFCC(fcc) == LOFCC(FCC('##pc'))  
-				|| LOFCC(fcc) == LOFCC(FCC('##iv')) || LOFCC(fcc) == LOFCC(FCC('##tx'))  
-				|| LOFCC(fcc) == LOFCC(FCC('##HF')) || LOFCC(fcc) == LOFCC(FCC('##YV'))				
-#else
 				|| (isalpha( ((BYTE*)&fcc)[2] ) && isalpha( ((BYTE*)&fcc)[3] ) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())) // '##wb'
 				|| (isalpha( ((BYTE*)&fcc)[0] ) && isalpha( ((BYTE*)&fcc)[1] ) && ISLOFCC_NUM(fcc) && LOFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())); // 'ix##'
-#endif
 	}
 
 
@@ -1095,7 +947,6 @@ protected:
 	
 	void CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const;
 	bool AssignFramesIndex( int hti ) const;
-	bool ExtractAudioFromDVFrame( int hti, DWORD nFrameSize, BYTE** ppAudio, DWORD& nAudioSize ) const;
 	bool ParseMP4Frame( int hti, DWORD nChunkSize ) const;
 	//bool GetFramesFromIndex();
 

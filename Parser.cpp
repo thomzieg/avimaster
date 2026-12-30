@@ -48,17 +48,6 @@ bool CParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n) const
 	return b;
 }
 
-bool CParser::DumpGenericUTF8TextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName)
-{
-	/*static const*/ DDEF ddef = {
-		1, "RIFF File Chunk", "'file'", 2, 0,
-		DDEF::DESC::DT_UTF8STRING_LENGTHINBYTES, 0, 3, "Text", nullptr, nullptr,
-	};
-	const std::string sGUID = FCCToString(fcc); // must outlive Dump()
-	ddef.sGUID = sGUID.c_str();
-	ddef.sName = sName;
-	return (Dump(hti, 8, nSize + 8, &ddef) == nSize);
-}
 bool CParser::DumpGenericUTF16TextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName)
 {
 	/*static const*/ DDEF ddef = {
@@ -362,12 +351,6 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 			ASSERT(ddef->desc[nField].nLen <= 0);
 			ASSERT(ddef->desc[nField].pStoreValue == nullptr);
 			unsigned long l = ConvertExtended((const BYTE*)p);
-#if 0
-			_asm {
-				fld TBYTE PTR xxx;
-				fstp f;
-			}
-#endif
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				OSNodeCreateValue(hticur, sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + ToString(l));
 			}

@@ -1495,7 +1495,6 @@ public:
 	}
 
 	// per container: packed bitstream counts (AVI keeps its own checks)
-	QWORD Packed() const { return m_nPacked; }
 
 private:
 	void Headers( const BYTE* d, size_t nd, bool bConfig )

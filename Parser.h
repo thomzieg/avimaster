@@ -84,7 +84,6 @@ protected:
 
 	DWORD DumpBitmapinfo( DWORD& nWidth, DWORD& nHeight, DWORD nSize, const BYTE *buffer, DWORD pos, int hti, bool bDumpExtraData ) const;
 
-	bool DumpGenericUTF8TextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName);
 	bool DumpGenericUTF16TextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName);
 	bool DumpGenericMBCSTextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName);
 
