@@ -159,7 +159,7 @@ template<typename T> inline DWORD CParser::X( T t, int& hti, const std::string& 
 	if ( desc->nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount ) {
 		std::string s;
 		if ( desc->nLen & DDEF::DESC::DTL_HEX )
-			s = sPrefix + ToString( desc->sDescription ) + ": 0x" + ToHexString( t );
+			s = sPrefix + ToString( desc->sDescription ) + ": " + HexNumber( t );
 		else
 			s = sPrefix + ToString( desc->sDescription ) + ": " + ToString( t );
 		Values( true, hti, t, s, desc->ddefv );
@@ -176,7 +176,7 @@ template<> inline DWORD CParser::X<BYTE>( BYTE t, int& hti, const std::string& s
 	if ( desc->nVerbosity <= Settings.nVerbosity && nLoopCount <= nMaxCount ) {
 		std::string s;
 		if ( desc->nLen == DDEF::DESC::DTL_HEX )
-			s = sPrefix + ToString( desc->sDescription ) + ": 0x" + ToHexString( t );
+			s = sPrefix + ToString( desc->sDescription ) + ": " + HexNumber( t );
 		else
 			s = sPrefix + ToString( desc->sDescription ) + ": " + ToString( t );
 		Values( true, hti, t, s, desc->ddefv );
@@ -394,7 +394,7 @@ DWORD CParser::Dump( int hti, DWORD nFilePosOffset, const void* p, DWORD nSize, 
 				*static_cast<FOURCC*>(ddef->desc[nField].pStoreValue) = t;
 			if (ddef->desc[nField].nVerbosity <= Settings.nVerbosity && nLoopCount < nMaxCount) {
 				if (ddef->desc[nField].nLen == DDEF::DESC::DTL_HEX)
-					s = sPrefix + ToString(ddef->desc[nField].sDescription) + ": 0x" + ToHexString(t) + " " + FCCToString(t);
+					s = sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + HexNumber(t) + " " + FCCToString(t);
 				else
 					s = sPrefix + ToString(ddef->desc[nField].sDescription) + ": " + FCCToString(t);
 				Values(true, hti, t, s, ddef->desc[nField].ddefv);

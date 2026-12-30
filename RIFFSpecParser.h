@@ -29,7 +29,7 @@ protected:
 public:
 	explicit CRIFFSpecParser( CIOService& ioservice );
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 protected:
 		std::string m_sType;

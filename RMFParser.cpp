@@ -7,8 +7,6 @@
 // TODO Man sieht die Version nirgends
 
 
-/*static*/ const WORD CRMFParser::m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) + sizeof( WORD ) );
-
 
 CRMFParser::CRMFParser( CIOService& ioservice ) : CRIFFParser( ioservice )
 {
@@ -1711,9 +1709,9 @@ bool CRMFParser::ReadRaFile( int hti )
 }
 
 
-/*static*/ bool CRMFParser::Probe( BYTE buffer[12] )
+/*static*/ bool CRMFParser::Probe( const BYTE buffer[12] )
 {
-	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
+	const FOURCC* fcc = reinterpret_cast<const FOURCC*>( buffer ); 
 	return (fcc[0] == 0x464d522e /*'.RMF'*/ || fcc[0] == m_fccRealAudio /*'.ra\xfd', standalone RealAudio*/ );
 }
 

@@ -18,7 +18,7 @@ class CMOVParser final : public CRIFFParser
 public:
 	explicit CMOVParser( CIOService& ioservice );
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 protected:
 	bool ReadFile( int hti) override;
@@ -366,5 +366,5 @@ protected:
 	std::vector<std::string> m_vMetaKeys; // 'keys' of a QuickTime 'mdta' meta box, 1-based in 'ilst'
 
 public:
-	static const WORD m_nMinHeaderSize;
+	static constexpr WORD m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) );
 };

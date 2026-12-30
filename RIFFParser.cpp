@@ -296,7 +296,7 @@ bool CRIFFParser::RIFFDumpWaveDispChunk( int hti, DWORD nSize ) const
 std::string s;
 
 	const RIFFWaveDispChunk* p = reinterpret_cast<const RIFFWaveDispChunk*>( buffer );
-	s = "00 Type: 0x" + ToHexString( p->dwType ); 
+	s = "00 Type: " + HexNumber( p->dwType ); 
 	switch ( p->dwType ) {
 	case RIFFWaveDispChunk::CF_TEXT:
 		s += " Text";
@@ -388,9 +388,9 @@ bool CRIFFParser::RIFFDumpVersChunk( int hti, DWORD nSize )
 	else {
 		std::string s;
 		if ( Settings.nVerbosity >= 3 ) {
-			s = "00 : 0x" + ToHexString( ((DMUS_IO_VERSION*)p)->dwVersionMS ); 
+			s = "00 : " + HexNumber( ((DMUS_IO_VERSION*)p)->dwVersionMS ); 
 			OSNodeCreateValue( htitmp, s );
-			s = "04 VersionLS: 0x" + ToHexString( ((DMUS_IO_VERSION*)p)->dwVersionLS ); 
+			s = "04 VersionLS: " + HexNumber( ((DMUS_IO_VERSION*)p)->dwVersionLS ); 
 			OSNodeCreateValue( htitmp, s );
 		}
 		s = "-> Version: " + ToString( ((DMUS_IO_VERSION*)p)->dwVersionMS >> 16 ) + "." + ToString( (((DMUS_IO_VERSION*)p)->dwVersionMS & 0x0000ffff) ) + "." + ToString( ((DMUS_IO_VERSION*)p)->dwVersionLS >> 16 ) + "." + ToString( (((DMUS_IO_VERSION*)p)->dwVersionLS & 0x0000ffff) ); 
@@ -401,9 +401,9 @@ bool CRIFFParser::RIFFDumpVersChunk( int hti, DWORD nSize )
 }
 
 
-/*static*/ bool CRIFFParser::Probe( BYTE buffer[12] )
+/*static*/ bool CRIFFParser::Probe( const BYTE buffer[12] )
 {
-	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
+	const FOURCC* fcc = reinterpret_cast<const FOURCC*>( buffer ); 
 	if ( fcc[0] != FCC('RIFF') && fcc[0] != FCC('FORM') 
 			&& fcc[0] != FCC('LIST') && fcc[0] != FCC('CAT ') && fcc[0] != FCC('RIFX') )
 		return false;

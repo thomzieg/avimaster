@@ -32,8 +32,8 @@
 #endif
 
 // Boxes bigger than this are not read into memory but only skipped.
-static const DWORD MAX_DECODE_BOX_SIZE = 64 * 1024 * 1024;
-static const int MAX_DECODE_DEPTH = 64; // nesting of boxes/descriptors, each level costs only 8 bytes of input
+static constexpr DWORD MAX_DECODE_BOX_SIZE = 64 * 1024 * 1024;
+static constexpr int MAX_DECODE_DEPTH = 64; // nesting of boxes/descriptors, each level costs only 8 bytes of input
 
 // -------------------------------------------------------------------------------------------------------------------------
 // Big endian reader on a memory block. Reading past the end sets the overrun flag and returns zeros.
@@ -143,35 +143,7 @@ static std::string Num( WORD n ) { return ToString( (DWORD)n ); }
 static std::string Num( short n ) { return ToString( (long)n ); }
 static std::string Num( BYTE n ) { return ToString( (DWORD)n ); }
 
-static std::string Hex( QWORD n, int nDigits )
-{
-	std::stringstream s;
-	s << "0x" << std::hex << std::setfill( '0' ) << std::setw( nDigits ) << n;
-	return s.str();
-}
-
-static std::string HexBytes( const BYTE* p, DWORD n )
-{
-	std::stringstream s;
-	s << std::hex << std::setfill( '0' );
-	for ( DWORD i = 0; i < n; ++i )
-		s << std::setw( 2 ) << (DWORD)p[i];
-	return s.str();
-}
-
-static std::string Uuid( const BYTE* p ) // 16 bytes, big endian as stored in ISO files
-{
-	if ( !p )
-		return "?";
-	std::stringstream s;
-	s << std::hex << std::setfill( '0' );
-	for ( int i = 0; i < 16; ++i ) {
-		if ( i == 4 || i == 6 || i == 8 || i == 10 )
-			s << '-';
-		s << std::setw( 2 ) << (DWORD)p[i];
-	}
-	return s.str();
-}
+static std::string Uuid( const BYTE* p ) { return p ? UuidToString( p ) : "?"; } // nullptr: truncated box
 
 static std::string Utf8( const std::string& s ) { return ToStringFromUTF8( s.c_str(), s.length() ); }
 
@@ -207,7 +179,7 @@ std::string FccText( FOURCC fcc ) // like FCCToString, but shows the iTunes copy
 static std::string SampleFlags( DWORD n )
 {
 	static constexpr const char* sDepends[] = { "unknown", "depends on others (not I)", "independent (I)", "reserved" };
-	std::string s = Hex( n, 8 ) + ((n & 0x00010000) ? " non-sync" : " sync");
+	std::string s = HexNumber( n, 8 ) + ((n & 0x00010000) ? " non-sync" : " sync");
 	s += ", ";
 	s += sDepends[(n >> 24) & 3];
 	if ( (n >> 22 & 3) == 2 )
@@ -223,7 +195,7 @@ static std::string SampleFlags( DWORD n )
 
 static const char* DrmSystem( const BYTE* p )
 {
-	static const struct { const char* sId; const char* sName; } systems[] = {
+	static constexpr struct { const char* sId; const char* sName; } systems[] = {
 		{ "edef8ba979d64acea3c827dcd51d21ed", "Widevine" },
 		{ "9a04f07998404286ab92e65be0885f95", "PlayReady" },
 		{ "94ce86fb07ff4f43adb893d2fa968ca2", "Apple FairPlay" },
@@ -237,12 +209,7 @@ static const char* DrmSystem( const BYTE* p )
 	};
 	if ( !p )
 		return "?";
-	std::string s;
-	static const char hexdigits[] = "0123456789abcdef";
-	for ( int i = 0; i < 16; ++i ) {
-		s += hexdigits[p[i] >> 4];
-		s += hexdigits[p[i] & 15];
-	}
+	const std::string s = HexBytes( p, 16, 16, "" );
 	for ( const auto& sys : systems )
 		if ( s == sys.sId )
 			return sys.sName;
@@ -252,25 +219,25 @@ static const char* DrmSystem( const BYTE* p )
 // -------------------------------------------------------------------------------------------------------------------------
 // helpers for HEIF items, metadata and the consistency checks
 
-static const size_t MAX_TRACK_TABLE = 4 * 1024 * 1024; // sample table entries kept per track for the consistency checks
-static const DWORD MAX_CHECK_SAMPLES = 1024 * 1024; // sample ranges checked per track
-static const DWORD MAX_VIDEO_SAMPLES = 2000; // video samples analysed per track (all up to MAX_CHECK_SAMPLES at -v4)
-static const DWORD MAX_AUDIO_SAMPLES = 20000; // audio samples analysed per track (all up to MAX_CHECK_SAMPLES at -v4)
-static const QWORD MAX_AUDIO_READ = 16 * 1024 * 1024; // per track: audio samples read for the analysis
-static const QWORD MAX_VIDEO_READ = 64 * 1024 * 1024; // per track: samples are read completely (up to codec::VIDEO_FRAME_FULL) until this many bytes were read, then 4 KB + tail
-static const size_t MAX_RECORDS = 200000; // fragments, top level boxes, sidx references kept
-static const size_t MAX_TRACKS = 4096;
-static const size_t MAX_HEIF_ENTRIES = 65536; // items, properties, references kept
-static const DWORD MAX_ITEM_READ = 1024 * 1024; // bytes of an item read for decoding
-static const DWORD MAX_IDAT_KEEP = 16 * 1024 * 1024;
-static const int MAX_GPMF_DEPTH = 8;
-static const DWORD MAX_GPMF_NODES = 2000;
-static const DWORD MAX_EXAMPLES = 5; // per problem type in the consistency checks
-static const FOURCC FCC_XYZ = 0x7a7978a9; // "\xa9xyz" as stored in the file
+static constexpr size_t MAX_TRACK_TABLE = 4 * 1024 * 1024; // sample table entries kept per track for the consistency checks
+static constexpr DWORD MAX_CHECK_SAMPLES = 1024 * 1024; // sample ranges checked per track
+static constexpr DWORD MAX_VIDEO_SAMPLES = 2000; // video samples analysed per track (all up to MAX_CHECK_SAMPLES at -v4)
+static constexpr DWORD MAX_AUDIO_SAMPLES = 20000; // audio samples analysed per track (all up to MAX_CHECK_SAMPLES at -v4)
+static constexpr QWORD MAX_AUDIO_READ = 16 * 1024 * 1024; // per track: audio samples read for the analysis
+static constexpr QWORD MAX_VIDEO_READ = 64 * 1024 * 1024; // per track: samples are read completely (up to codec::VIDEO_FRAME_FULL) until this many bytes were read, then 4 KB + tail
+static constexpr size_t MAX_RECORDS = 200000; // fragments, top level boxes, sidx references kept
+static constexpr size_t MAX_TRACKS = 4096;
+static constexpr size_t MAX_HEIF_ENTRIES = 65536; // items, properties, references kept
+static constexpr DWORD MAX_ITEM_READ = 1024 * 1024; // bytes of an item read for decoding
+static constexpr DWORD MAX_IDAT_KEEP = 16 * 1024 * 1024;
+static constexpr int MAX_GPMF_DEPTH = 8;
+static constexpr DWORD MAX_GPMF_NODES = 2000;
+static constexpr DWORD MAX_EXAMPLES = 5; // per problem type in the consistency checks
+static constexpr FOURCC FCC_XYZ = 0x7a7978a9; // "\xa9xyz" as stored in the file
 
-static const CIOService::EPRIORITY MOV_INFO = CIOService::EPRIORITY::EP_INFO;
-static const CIOService::EPRIORITY MOV_WARNING = CIOService::EPRIORITY::EP_WARNING;
-static const CIOService::EPRIORITY MOV_ERROR = CIOService::EPRIORITY::EP_ERROR;
+static constexpr CIOService::EPRIORITY MOV_INFO = CIOService::EPRIORITY::EP_INFO;
+static constexpr CIOService::EPRIORITY MOV_WARNING = CIOService::EPRIORITY::EP_WARNING;
+static constexpr CIOService::EPRIORITY MOV_ERROR = CIOService::EPRIORITY::EP_ERROR;
 
 static std::string Num( int n ) { return ToString( n ); }
 
@@ -318,7 +285,7 @@ static std::string LangCode( WORD n ) // ISO 639-2/T, 3x5 bits
 		const DWORD c = ((DWORD)n >> (5 * i) & 0x1fu) + 0x60u;
 		s += (c >= 0x61 && c <= 0x7a) ? static_cast<char>( c ) : '?';
 	}
-	return s + " (" + Hex( n, 4 ) + ")";
+	return s + " (" + HexNumber( n, 4 ) + ")";
 }
 
 static DWORD MovBE32( const BYTE* p ) { return (DWORD)p[0] << 24 | (DWORD)p[1] << 16 | (DWORD)p[2] << 8 | p[3]; }
@@ -460,9 +427,7 @@ void CMOVParser::HexValue( int hti, int nLevel, const std::string& sName, CBoxRe
 	const BYTE* p = r.Bytes( nBytes );
 	if ( !p || nLevel > Settings.nVerbosity )
 		return;
-	std::string s = HexBytes( p, nBytes < nShowMax ? nBytes : nShowMax );
-	if ( nBytes > nShowMax )
-		s += "...";
+	const std::string s = HexBytes( p, nBytes, nShowMax );
 	OSNodeCreateValue( hti, sName + " (" + Num( nBytes ) + " bytes): " + s );
 }
 
@@ -482,7 +447,7 @@ void CMOVParser::DecodeFullBoxHeader( int hti, CBoxReader& r, BYTE& nVersion, DW
 	nVersion = r.U8();
 	nFlags = r.U24();
 	Value( hti, nLevel, "Version", Num( nVersion ) );
-	Value( hti, nLevel, "Flags", Hex( nFlags, 6 ) );
+	Value( hti, nLevel, "Flags", HexNumber( nFlags, 6 ) );
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -505,7 +470,7 @@ struct CMOVIsoBoxDesc {
 /*static*/ const CMOVIsoBoxDesc* CMOVParser::FindIsoBox( FOURCC fcc )
 {
 	typedef CMOVParser P;
-	static const CMOVIsoBoxDesc boxes[] = {
+	static const CMOVIsoBoxDesc boxes[] = { // not constexpr: built with MSVC v145 most lookups then fail (pointers to members)
 		// fragmented MP4 / segments
 		{ FCC('styp'), "Segment Type", EBoxKind::BK_LEAF, &P::Box_ftyp, true },
 		{ FCC('sidx'), "Segment Index", EBoxKind::BK_LEAF, &P::Box_sidx, true },
@@ -772,7 +737,7 @@ void CMOVParser::DecodeBox( int hti, FOURCC fcc, QWORD nBoxPos, DWORD nHeaderSiz
 	const CMOVIsoBoxDesc* d = FindIsoBox( fcc );
 	if ( !d && r.Size() == 0 && !IsTextFcc( fcc ) ) {
 		const int htiempty = OSNodeCreate( hti, nBoxPos, "Empty Box", FccText( fcc ), (QWORD)nHeaderSize );
-		OSNodeCreateAlert( htiempty, MOV_INFO, "Empty box with a type which is no text (" + Hex( MovBE32( reinterpret_cast<const BYTE*>( &fcc ) ), 8 ) + "), ignored." );
+		OSNodeCreateAlert( htiempty, MOV_INFO, "Empty box with a type which is no text (" + HexNumber( MovBE32( reinterpret_cast<const BYTE*>( &fcc ) ), 8 ) + "), ignored." );
 		return;
 	}
 	if ( !d && m_fccHandler == FCC('soun') && r.Size() <= 4 ) { // QuickTime 'wave': atom named after the sound format, 4 reserved bytes
@@ -1186,7 +1151,7 @@ void CMOVParser::Box_prft( int hti, CBoxReader& r )
 	case 8: sReference = "arbitrary consistent"; break;
 	case 24: sReference = "captured (external time source)"; break;
 	}
-	Value( hti, 2, "Reference", Hex( f, 2 ) + " (" + sReference + ")" );
+	Value( hti, 2, "Reference", HexNumber( f, 2 ) + " (" + sReference + ")" );
 	Value( hti, 2, "ReferenceTrackID", Num( r.U32() ) );
 	const QWORD nNtp = r.U64();
 	// NTP: seconds since 1900-01-01 in the upper 32 bits
@@ -1197,7 +1162,7 @@ void CMOVParser::Box_prft( int hti, CBoxReader& r )
 
 void CMOVParser::Box_uuid( int hti, CBoxReader& r )
 {
-	static const struct { const char* sUuid; const char* sName; } uuids[] = {
+	static constexpr struct { const char* sUuid; const char* sName; } uuids[] = {
 		{ "6d1d9b05-42d5-44e6-80e2-141daff757b2", "Smooth Streaming Fragment Absolute Time ('tfxd')" },
 		{ "d4807ef2-ca39-4695-8e54-26cb9e46a79f", "Smooth Streaming Fragment Reference ('tfrf')" },
 		{ "a2394f52-5a9b-4f14-a244-6c427c648df4", "PIFF Sample Encryption" },
@@ -1877,7 +1842,7 @@ std::string CMOVParser::IlstItemName( FOURCC fcc ) const
 	const DWORD nIndex = (DWORD)p[0] << 24 | (DWORD)p[1] << 16 | (DWORD)p[2] << 8 | p[3];
 	if ( !m_vMetaKeys.empty() && nIndex >= 1 && nIndex <= m_vMetaKeys.size() ) // QuickTime 'mdta': index into 'keys'
 		return Utf8( m_vMetaKeys[nIndex - 1] );
-	static const struct { const char* sFcc; const char* sName; } items[] = { // "\xa9" is the copyright sign
+	static constexpr struct { const char* sFcc; const char* sName; } items[] = { // "\xa9" is the copyright sign
 		{ "\xa9nam", "Title" }, { "\xa9""ART", "Artist" }, { "aART", "Album Artist" }, { "\xa9""alb", "Album" },
 		{ "\xa9""day", "Year" }, { "\xa9gen", "Genre" }, { "gnre", "Genre (ID3)" }, { "\xa9too", "Encoder" },
 		{ "\xa9""cmt", "Comment" }, { "\xa9wrt", "Composer" }, { "\xa9lyr", "Lyrics" }, { "\xa9grp", "Grouping" },
@@ -1942,7 +1907,7 @@ void CMOVParser::DecodeIlstData( int hti, FOURCC fccItem, CBoxReader& r ) const
 	const DWORD nLocale = r.U32();
 	Value( hti, 3, "TypeIndicator", Num( nType ) );
 	if ( nLocale != 0 )
-		Value( hti, 3, "Locale", Hex( nLocale, 8 ) );
+		Value( hti, 3, "Locale", HexNumber( nLocale, 8 ) );
 	const DWORD n = r.Remaining();
 	switch ( nType ) {
 	case 1: // UTF-8
@@ -2028,12 +1993,12 @@ enum class ESampleEntry { SE_VIDEO, SE_AUDIO, SE_TIMECODE, SE_TX3G, SE_WVTT, SE_
 
 static ESampleEntry SampleEntryType( FOURCC fccHandler, FOURCC fcc )
 {
-	static const FOURCC video[] = { FCC('avc1'), FCC('avc2'), FCC('avc3'), FCC('avc4'), FCC('hvc1'), FCC('hev1'), FCC('dvh1'), FCC('dvhe'),
+	static constexpr FOURCC video[] = { FCC('avc1'), FCC('avc2'), FCC('avc3'), FCC('avc4'), FCC('hvc1'), FCC('hev1'), FCC('dvh1'), FCC('dvhe'),
 		FCC('dva1'), FCC('dvav'), FCC('av01'), FCC('vp08'), FCC('vp09'), FCC('mp4v'), FCC('encv'), FCC('s263'), FCC('h263'), FCC('jpeg'),
 		FCC('mjpa'), FCC('mjpb'), FCC('apch'), FCC('apcn'), FCC('apcs'), FCC('apco'), FCC('ap4h'), FCC('ap4x'), FCC('SVQ1'), FCC('SVQ3'),
 		FCC('raw '), FCC('rle '), FCC('cvid'), FCC('dvc '), FCC('dvcp'), FCC('dvpp'), FCC('dv5n'), FCC('dv5p'), FCC('xdvc'), FCC('mx5p'),
 		FCC('AVdn'), FCC('AVdh'), FCC('vvc1'), FCC('vvi1'), FCC('mjp2'), FCC('evc1'), FCC('uncv') };
-	static const FOURCC audio[] = { FCC('mp4a'), FCC('ac-3'), FCC('ec-3'), FCC('ac-4'), FCC('Opus'), FCC('fLaC'), FCC('alac'), FCC('lpcm'),
+	static constexpr FOURCC audio[] = { FCC('mp4a'), FCC('ac-3'), FCC('ec-3'), FCC('ac-4'), FCC('Opus'), FCC('fLaC'), FCC('alac'), FCC('lpcm'),
 		FCC('sowt'), FCC('twos'), FCC('ipcm'), FCC('fpcm'), FCC('in24'), FCC('in32'), FCC('fl32'), FCC('fl64'), FCC('.mp3'), FCC('samr'),
 		FCC('sawb'), FCC('ulaw'), FCC('alaw'), FCC('ima4'), FCC('enca'), FCC('mha1'), FCC('mha2'), FCC('mhm1'), FCC('mhm2'), FCC('dtsc'),
 		FCC('dtsh'), FCC('dtsl'), FCC('dtse'), FCC('dtsx'), FCC('raw '), FCC('NONE'), FCC('aac '), FCC('mp3 '), FCC('mlpa'), FCC('iamf'), FCC('dtsy') };
@@ -2109,7 +2074,7 @@ void CMOVParser::DecodeSampleEntry( int hti, FOURCC fcc, CBoxReader& r )
 	case ESampleEntry::SE_TIMECODE: {
 		r.Skip( 4 ); // reserved
 		const DWORD nFlags = r.U32();
-		std::string s = Hex( nFlags, 8 );
+		std::string s = HexNumber( nFlags, 8 );
 		if ( nFlags & 1 ) s += " drop frame";
 		if ( nFlags & 2 ) s += " 24h max";
 		if ( nFlags & 4 ) s += " negative times";
@@ -2135,17 +2100,17 @@ void CMOVParser::DecodeSampleEntry( int hti, FOURCC fcc, CBoxReader& r )
 		}
 		break; }
 	case ESampleEntry::SE_TX3G: {
-		Value( hti, 3, "DisplayFlags", Hex( r.U32(), 8 ) );
+		Value( hti, 3, "DisplayFlags", HexNumber( r.U32(), 8 ) );
 		const BYTE nHor = r.U8(), nVer = r.U8();
 		Value( hti, 3, "Justification (horizontal/vertical)", Num( (long)(signed char)nHor ) + "/" + Num( (long)(signed char)nVer ) );
-		Value( hti, 3, "BackgroundColor (RGBA)", Hex( r.U32(), 8 ) );
+		Value( hti, 3, "BackgroundColor (RGBA)", HexNumber( r.U32(), 8 ) );
 		const short t = r.S16(), l = r.S16(), b = r.S16(), rr = r.S16();
 		Value( hti, 3, "DefaultTextBox (t,l,b,r)", Num( t ) + "," + Num( l ) + "," + Num( b ) + "," + Num( rr ) );
 		r.Skip( 4 ); // startChar, endChar
 		Value( hti, 3, "FontID", Num( r.U16() ) );
-		Value( hti, 3, "FaceStyleFlags", Hex( r.U8(), 2 ) );
+		Value( hti, 3, "FaceStyleFlags", HexNumber( r.U8(), 2 ) );
 		Value( hti, 3, "FontSize", Num( r.U8() ) );
-		Value( hti, 3, "TextColor (RGBA)", Hex( r.U32(), 8 ) );
+		Value( hti, 3, "TextColor (RGBA)", HexNumber( r.U32(), 8 ) );
 		DecodeChildBoxes( hti, r );
 		break; }
 	case ESampleEntry::SE_WVTT:
@@ -2222,7 +2187,7 @@ void CMOVParser::DecodeAudioSampleEntry( int hti, CBoxReader& r )
 		}
 		r.Skip( 4 ); // always 0x7F000000
 		Value( hti, 2, "BitsPerChannel", Num( r.U32() ) );
-		Value( hti, 3, "FormatSpecificFlags", Hex( r.U32(), 8 ) );
+		Value( hti, 3, "FormatSpecificFlags", HexNumber( r.U32(), 8 ) );
 		Value( hti, 3, "BytesPerAudioPacket", Num( r.U32() ) );
 		Value( hti, 3, "LPCMFramesPerAudioPacket", Num( r.U32() ) );
 	}
@@ -2355,7 +2320,7 @@ void CMOVParser::DecodeDescriptors( int hti, CBoxReader& r, BYTE nObjectType )
 			if ( MOVTrack* t = CurTrack(); t && t->nObjectType == 0 )
 				t->nObjectType = nOTI;
 			const int htid = OSNodeCreateValue( hti, 3, "Decoder Config Descriptor (" + Num( nLen ) + ")" );
-			Value( hti, 2, "ObjectType", Hex( nOTI, 2 ) + " (" + ObjectTypeName( nOTI ) + ")" );
+			Value( hti, 2, "ObjectType", HexNumber( nOTI, 2 ) + " (" + ObjectTypeName( nOTI ) + ")" );
 			const BYTE b = d.U8();
 			static constexpr const char* sStreams[] = { "?", "ObjectDescriptor", "ClockReference", "SceneDescription", "Visual", "Audio", "MPEG-7", "IPMP", "OCI", "MPEG-J" };
 			const DWORD nStream = b >> 2;
@@ -2392,7 +2357,7 @@ void CMOVParser::DecodeDescriptors( int hti, CBoxReader& r, BYTE nObjectType )
 			d.Skip( d.Remaining() );
 			break;
 		default:
-			HexValue( hti, 3, "Descriptor Tag " + Hex( nTag, 2 ), d, d.Remaining() );
+			HexValue( hti, 3, "Descriptor Tag " + HexNumber( nTag, 2 ), d, d.Remaining() );
 			break;
 		}
 	}
@@ -2458,17 +2423,17 @@ void CMOVParser::Box_chan( int hti, CBoxReader& r )
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	const DWORD nTag = r.U32();
-	std::string s = Hex( nTag, 8 );
+	std::string s = HexNumber( nTag, 8 );
 	if ( nTag == 0 ) s += " (use channel descriptions)";
 	else if ( nTag == 0x10000 ) s += " (use bitmap)";
 	else s += " (" + Num( nTag & 0xffff ) + " channels)";
 	Value( hti, 2, "ChannelLayoutTag", s );
-	Value( hti, 3, "ChannelBitmap", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "ChannelBitmap", HexNumber( r.U32(), 8 ) );
 	const DWORD nCount = r.U32();
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
 		const DWORD nLabel = r.U32(), nFlags = r.U32();
 		r.Skip( 12 ); // coordinates
-		OSNodeCreateValue( hti, 3, "Channel #" + Num( i + 1 ) + ": Label " + Num( nLabel ) + ", Flags " + Hex( nFlags, 8 ) );
+		OSNodeCreateValue( hti, 3, "Channel #" + Num( i + 1 ) + ": Label " + Num( nLabel ) + ", Flags " + HexNumber( nFlags, 8 ) );
 	}
 	if ( r.Remaining() > 0 && AllZero( r.Data(), r.Remaining() ) ) { // seen: space for one description, but count 0
 		Value( hti, 3, "Unused (zero filled)", Num( r.Remaining() ) + " bytes" );
@@ -2605,7 +2570,7 @@ void CMOVParser::Box_hex( int hti, CBoxReader& r )
 
 static const char* ItemTypeName( FOURCC fcc )
 {
-	static const struct { FOURCC fcc; const char* sName; } types[] = {
+	static constexpr struct { FOURCC fcc; const char* sName; } types[] = {
 		{ FCC('hvc1'), "HEVC image" }, { FCC('av01'), "AV1 image" }, { FCC('avc1'), "AVC image" }, { FCC('vvc1'), "VVC image" },
 		{ FCC('evc1'), "EVC image" }, { FCC('jpeg'), "JPEG image" }, { FCC('j2k1'), "JPEG 2000 image" }, { FCC('unci'), "uncompressed image" },
 		{ FCC('grid'), "image grid" }, { FCC('iden'), "identity derivation" }, { FCC('iovl'), "image overlay" },
@@ -3180,7 +3145,7 @@ void CMOVParser::DecodeItemData( int hti, DWORD nItemID, FOURCC fccType, const B
 	CBoxReader r( p, n, 0 );
 	if ( fccType == FCC('grid') || fccType == FCC('iovl') ) {
 		const BYTE v = r.U8(), f = r.U8();
-		Value( h, 3, "Version/Flags", Num( v ) + "/" + Hex( f, 2 ) );
+		Value( h, 3, "Version/Flags", Num( v ) + "/" + HexNumber( f, 2 ) );
 		if ( fccType == FCC('grid') ) {
 			const DWORD nRows = (DWORD)r.U8() + 1, nCols = (DWORD)r.U8() + 1;
 			Value( h, 2, "Layout", Num( nRows ) + " rows x " + Num( nCols ) + " columns (" + Num( nRows * nCols ) + " tiles)" );
@@ -3268,7 +3233,7 @@ void CMOVParser::DecodeExif( int hti, const BYTE* p, DWORD n ) const
 	}
 
 	// field access, all bounded by the TIFF data
-	static const BYTE nTypeSize[] = { 0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 }; // TIFF field types 1..12
+	static constexpr BYTE nTypeSize[] = { 0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8 }; // TIFF field types 1..12
 	auto Data = [&]( const BYTE* e, WORD nType, DWORD nCount, DWORD nMin ) -> const BYTE* {
 		if ( nType == 0 || nType >= _countof( nTypeSize ) || nCount < nMin || nCount > nTiff )
 			return nullptr;
@@ -3753,7 +3718,7 @@ void CMOVParser::Box_evcC( int hti, CBoxReader& r )
 	Value( hti, 2, "Profile", Num( nProfile ) + " (" + (nProfile < 4 ? sProfiles[nProfile] : "?") + ")" );
 	Value( hti, 2, "Level", Num( (DWORD)(nLevel / 30) ) + "." + Num( (DWORD)(nLevel % 30 / 3) ) + " (" + Num( nLevel ) + ")" );
 	const DWORD nToolsH = r.U32(), nToolsL = r.U32();
-	Value( hti, 3, "Toolset (high/low)", Hex( nToolsH, 8 ) + "/" + Hex( nToolsL, 8 ) );
+	Value( hti, 3, "Toolset (high/low)", HexNumber( nToolsH, 8 ) + "/" + HexNumber( nToolsL, 8 ) );
 	const BYTE b = r.U8();
 	static constexpr const char* sChroma[] = { "4:0:0", "4:2:0", "4:2:2", "4:4:4" };
 	Value( hti, 2, "ChromaFormat", sChroma[b >> 6] );
@@ -3786,7 +3751,7 @@ void CMOVParser::Box_mhaC( int hti, CBoxReader& r )
 	Value( hti, 3, "ConfigurationVersion", Num( r.U8() ) );
 	const BYTE nProfile = r.U8();
 	const char* sProfile = (nProfile >= 0x0b && nProfile <= 0x0f) ? "Low Complexity" : (nProfile >= 0x10 && nProfile <= 0x14) ? "Baseline" : "?";
-	Value( hti, 2, "ProfileLevelIndication", Hex( nProfile, 2 ) + " (" + sProfile + ")" );
+	Value( hti, 2, "ProfileLevelIndication", HexNumber( nProfile, 2 ) + " (" + sProfile + ")" );
 	const BYTE nLayout = r.U8();
 	Value( hti, 2, "ReferenceChannelLayout (CICP)", Num( nLayout ) + (nLayout == 1 ? " (mono)" : nLayout == 2 ? " (stereo)" : nLayout == 6 ? " (5.1)"
 		: nLayout == 12 ? " (7.1)" : nLayout == 13 ? " (22.2)" : nLayout == 16 ? " (5.1+4)" : nLayout == 19 ? " (7.1+4)" : "") );
@@ -3868,7 +3833,7 @@ void CMOVParser::Box_uncC( int hti, CBoxReader& r )
 	Value( hti, 2, "SamplingType", Num( nSampling ) + " (" + (nSampling < 4 ? sSampling[nSampling] : "?") + ")" );
 	Value( hti, 2, "InterleaveType", Num( nInterleave ) + " (" + (nInterleave < 6 ? sInterleave[nInterleave] : "?") + ")" );
 	Value( hti, 3, "BlockSize", Num( nBlock ) );
-	std::string s = Hex( nFlags, 2 );
+	std::string s = HexNumber( nFlags, 2 );
 	if ( nFlags & 0x80 ) s += " components_little_endian";
 	if ( nFlags & 0x40 ) s += " block_pad_lsb";
 	if ( nFlags & 0x20 ) s += " block_little_endian";
@@ -3994,7 +3959,7 @@ void CMOVParser::Box_chpl( int hti, CBoxReader& r )
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	const DWORD nReserved = v == 1 ? 4u : 0u;
-	static const DWORD nCountSizes[] = { 1, 4 };
+	static constexpr DWORD nCountSizes[] = { 1, 4 };
 	DWORD nSkip = nReserved, nCountSize = 1, nCount = 0;
 	bool bFits = false;
 	for ( DWORD k = 0; k < 4 && !bFits; ++k ) {
@@ -4212,7 +4177,7 @@ static double GpmfValue( CBoxReader& r, BYTE t )
 
 static const char* GpmfKeyName( FOURCC fcc )
 {
-	static const struct { FOURCC fcc; const char* s; } keys[] = {
+	static constexpr struct { FOURCC fcc; const char* s; } keys[] = {
 		{ FCC('DEVC'), "Device" }, { FCC('DVID'), "Device ID" }, { FCC('DVNM'), "Device Name" }, { FCC('STRM'), "Stream" },
 		{ FCC('STNM'), "Stream Name" }, { FCC('SIUN'), "SI Units" }, { FCC('UNIT'), "Units" }, { FCC('SCAL'), "Scale" },
 		{ FCC('TSMP'), "Total Samples" }, { FCC('STMP'), "Timestamp (us)" }, { FCC('TYPE'), "Structure Type" }, { FCC('EMPT'), "Empty Payloads" },
@@ -4282,8 +4247,8 @@ void CMOVParser::DecodeGpmf( int hti, CBoxReader& r, int nDepth, DWORD& nNodes )
 			continue;
 		}
 		if ( nElemSize == 0 || nSize % nElemSize != 0 ) { // complex structures ('?' with TYPE) not decoded
-			std::string s = "type " + Hex( nType, 2 ) + ", " + Num( nSize ) + " bytes x " + Num( nRepeat ) + ": ";
-			s += HexBytes( d.Data(), std::min<DWORD>( nData, 16 ) ) + (nData > 16 ? "..." : "");
+			std::string s = "type " + HexNumber( nType, 2 ) + ", " + Num( nSize ) + " bytes x " + Num( nRepeat ) + ": ";
+			s += HexBytes( d.Data(), nData, 16 );
 			Value( hti, 3, sKey, s );
 			continue;
 		}
@@ -4330,7 +4295,7 @@ void CMOVParser::DecodeCamm( int hti, const BYTE* p, DWORD n ) const
 		return;
 	}
 	const WORD nType = MovLE16( p + 2 ); // little endian
-	static const struct { const char* sName; DWORD nSize; } types[] = {
+	static constexpr struct { const char* sName; DWORD nSize; } types[] = {
 		{ "angle axis (rad)", 12 }, { "exposure time / rolling shutter skew (ns)", 8 }, { "gyroscope (rad/s)", 12 }, { "acceleration (m/s2)", 12 },
 		{ "position (m)", 12 }, { "GPS (latitude, longitude, altitude)", 24 },
 		{ "GPS (time, fix, latitude, longitude, altitude, h/v accuracy, velocity east/north/up, speed accuracy)", 56 }, { "magnetic field (uT)", 12 } };
@@ -5574,7 +5539,7 @@ void CMOVParser::Box_stri( int hti, CBoxReader& r )
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
 	const BYTE b = r.U8();
-	std::string s = Hex( b, 2 );
+	std::string s = HexNumber( b, 2 );
 	if ( b & 1 ) s += " left eye";
 	if ( b & 2 ) s += " right eye";
 	if ( b & 4 ) s += " additional views";
@@ -5687,7 +5652,7 @@ void CMOVParser::Box_wfex( int hti, CBoxReader& r )
 		return;
 	const WORD nTag = static_cast<WORD>( p[0] | p[1] << 8 );
 	const char* sTag = codec::WaveFormatTagName( nTag ); // shared table (CodecNames.h)
-	Value( hti, 2, "FormatTag", Hex( nTag, 4 ) + (sTag ? " (" + std::string( sTag ) + ")" : std::string()) );
+	Value( hti, 2, "FormatTag", HexNumber( nTag, 4 ) + (sTag ? " (" + std::string( sTag ) + ")" : std::string()) );
 	Value( hti, 2, "Channels", Num( (DWORD)(p[2] | p[3] << 8) ) );
 	Value( hti, 2, "SamplesPerSec", Num( MovLE32( p + 4 ) ) );
 	Value( hti, 3, "AvgBytesPerSec", Num( MovLE32( p + 8 ) ) );
@@ -5747,7 +5712,7 @@ void CMOVParser::Box_ID32( int hti, CBoxReader& r )
 	const BYTE* p = r.Data();
 	if ( r.Remaining() >= 10 && p[0] == 'I' && p[1] == 'D' && p[2] == '3' ) {
 		const DWORD nSize = (DWORD)(p[6] & 0x7f) << 21 | (DWORD)(p[7] & 0x7f) << 14 | (DWORD)(p[8] & 0x7f) << 7 | (DWORD)(p[9] & 0x7f);
-		Value( hti, 2, "ID3 Tag", "version 2." + Num( p[3] ) + "." + Num( p[4] ) + ", flags " + Hex( p[5], 2 ) + ", size " + Num( nSize ) );
+		Value( hti, 2, "ID3 Tag", "version 2." + Num( p[3] ) + "." + Num( p[4] ) + ", flags " + HexNumber( p[5], 2 ) + ", size " + Num( nSize ) );
 	}
 	HexValue( hti, 3, "ID3v2 Data", r, r.Remaining() );
 }
@@ -5766,9 +5731,9 @@ void CMOVParser::Box_tcmi( int hti, CBoxReader& r )
 	DecodeFullBoxHeader( hti, r, v, f );
 	const WORD nFont = r.U16(), nFace = r.U16(), nSize = r.U16();
 	r.Skip( 2 ); // reserved
-	Value( hti, 3, "TextFont/Face/Size", Num( nFont ) + "/" + Hex( nFace, 4 ) + "/" + Num( nSize ) );
+	Value( hti, 3, "TextFont/Face/Size", Num( nFont ) + "/" + HexNumber( nFace, 4 ) + "/" + Num( nSize ) );
 	const WORD r1 = r.U16(), g1 = r.U16(), b1 = r.U16(), r2 = r.U16(), g2 = r.U16(), b2 = r.U16();
-	Value( hti, 3, "TextColor/BackgroundColor (RGB)", Hex( r1, 4 ) + "," + Hex( g1, 4 ) + "," + Hex( b1, 4 ) + " / " + Hex( r2, 4 ) + "," + Hex( g2, 4 ) + "," + Hex( b2, 4 ) );
+	Value( hti, 3, "TextColor/BackgroundColor (RGB)", HexNumber( r1, 4 ) + "," + HexNumber( g1, 4 ) + "," + HexNumber( b1, 4 ) + " / " + HexNumber( r2, 4 ) + "," + HexNumber( g2, 4 ) + "," + HexNumber( b2, 4 ) );
 	if ( r.Remaining() > 0 ) {
 		const BYTE nLen = r.U8();
 		Value( hti, 3, "FontName", "\"" + Utf8( r.String( std::min<DWORD>( nLen, r.Remaining() ) ) ) + "\"" );
@@ -5832,7 +5797,7 @@ void CMOVParser::Box_dref( int hti, CBoxReader& r ) // in 'mdra', the 'dref' in 
 void CMOVParser::Box_rdrf( int hti, CBoxReader& r )
 {
 	const DWORD nFlags = r.U32();
-	Value( hti, 2, "Flags", Hex( nFlags, 8 ) + ((nFlags & 1) ? " (movie is in this file)" : "") );
+	Value( hti, 2, "Flags", HexNumber( nFlags, 8 ) + ((nFlags & 1) ? " (movie is in this file)" : "") );
 	const FOURCC fccType = r.Fcc();
 	Value( hti, 2, "ReferenceType", DataRefTypeText( fccType ) );
 	const DWORD nSize = r.U32();
@@ -5848,53 +5813,53 @@ void CMOVParser::Box_rmqu( int hti, CBoxReader& r )
 
 void CMOVParser::Box_rmcs( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	Value( hti, 2, "CPUSpeed", Num( r.U16() ) + " (100 slowest .. 500 fastest)" );
 }
 
 void CMOVParser::Box_rmvc( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	Value( hti, 2, "SoftwarePackage", FccText( r.Fcc() ) );
 	const DWORD n1 = r.U32(), n2 = r.U32();
 	const WORD nCheck = r.U16();
 	if ( nCheck == 1 )
-		Value( hti, 2, "Check", "1 (version & " + Hex( n2, 8 ) + " == " + Hex( n1, 8 ) + ")" );
+		Value( hti, 2, "Check", "1 (version & " + HexNumber( n2, 8 ) + " == " + HexNumber( n1, 8 ) + ")" );
 	else {
-		Value( hti, 2, "Check", Num( nCheck ) + (nCheck == 0 ? " (minimum version " + Hex( n1, 8 ) + ")" : std::string( " (unknown), version " ) + Hex( n1, 8 )) );
-		Value( hti, 3, "Mask", Hex( n2, 8 ) );
+		Value( hti, 2, "Check", Num( nCheck ) + (nCheck == 0 ? " (minimum version " + HexNumber( n1, 8 ) + ")" : std::string( " (unknown), version " ) + HexNumber( n1, 8 )) );
+		Value( hti, 3, "Mask", HexNumber( n2, 8 ) );
 	}
 }
 
 void CMOVParser::Box_rmcd( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	Value( hti, 2, "ComponentType", FccText( r.Fcc() ) );
 	Value( hti, 2, "ComponentSubtype", FccText( r.Fcc() ) );
 	const FOURCC fcc = r.Fcc();
 	Value( hti, 2, "ComponentManufacturer", fcc ? FccText( fcc ) : "0 (any)" );
-	Value( hti, 3, "ComponentFlags", Hex( r.U32(), 8 ) );
-	Value( hti, 3, "ComponentFlagsMask", Hex( r.U32(), 8 ) );
-	Value( hti, 2, "MinimumVersion", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "ComponentFlags", HexNumber( r.U32(), 8 ) );
+	Value( hti, 3, "ComponentFlagsMask", HexNumber( r.U32(), 8 ) );
+	Value( hti, 2, "MinimumVersion", HexNumber( r.U32(), 8 ) );
 }
 
 void CMOVParser::Box_rmdr( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	const DWORD nRate = r.U32(); // in hundreds of bits per second
 	Value( hti, 2, "DataRate", Num( nRate ) + (nRate == 0x7fffffff ? std::string( " (no limit, LAN)" ) : " (" + Num( (QWORD)nRate * 100 ) + " bit/s)") );
 }
 
 void CMOVParser::Box_rmla( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	const WORD nLanguage = r.U16();
 	Value( hti, 2, "Language", Num( nLanguage ) + " (" + codec::QuickTimeLanguageName( nLanguage ) + ")" );
 }
 
 void CMOVParser::Box_rmag( int hti, CBoxReader& r )
 {
-	Value( hti, 3, "Flags", Hex( r.U32(), 8 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U32(), 8 ) );
 	Value( hti, 2, "AlternateGroup", Num( r.U16() ) );
 }
 
@@ -5970,19 +5935,19 @@ void CMOVParser::Box_load( int hti, CBoxReader& r )
 	for ( const auto& [nBit, sName] : { std::pair<DWORD, const char*>{ 0x4, "keep in buffer" }, { 0x100, "high quality" }, { 0x100000, "single field playback" }, { 0x4000000, "deinterlace fields" } } )
 		if ( nHints & nBit )
 			s += (s.empty() ? "" : ", ") + std::string( sName );
-	Value( hti, 2, "DefaultHints", Hex( nHints, 8 ) + (s.empty() ? s : " (" + s + ")") );
+	Value( hti, 2, "DefaultHints", HexNumber( nHints, 8 ) + (s.empty() ? s : " (" + s + ")") );
 }
 
 void CMOVParser::Box_ctab( int hti, CBoxReader& r )
 {
 	Value( hti, 3, "Seed", Num( r.U32() ) );
-	Value( hti, 3, "Flags", Hex( r.U16(), 4 ) );
+	Value( hti, 3, "Flags", HexNumber( r.U16(), 4 ) );
 	const DWORD nCount = (DWORD)r.U16() + 1; // stored: index of the last entry
 	Value( hti, 2, "Colors", Num( nCount ) );
 	for ( DWORD i = 0; i < nCount && !r.Overrun(); ++i ) {
 		const WORD nIndex = r.U16(), nRed = r.U16(), nGreen = r.U16(), nBlue = r.U16();
 		if ( !r.Overrun() && ShowEntry( i ) )
-			OSNodeCreateValue( hti, "Color #" + Num( i ) + ": value " + Num( nIndex ) + ", RGB " + Hex( nRed, 4 ) + "," + Hex( nGreen, 4 ) + "," + Hex( nBlue, 4 ) );
+			OSNodeCreateValue( hti, "Color #" + Num( i ) + ": value " + Num( nIndex ) + ", RGB " + HexNumber( nRed, 4 ) + "," + HexNumber( nGreen, 4 ) + "," + HexNumber( nBlue, 4 ) );
 	}
 	MoreEntries( hti, Settings.nTraceIdx1Entries, nCount );
 }

@@ -9,7 +9,7 @@ COGGParser::COGGParser( CIOService& ioservice ) : CParser(ioservice)
 {
 }
 
-/*static*/ bool COGGParser::Probe(BYTE buffer[12])
+/*static*/ bool COGGParser::Probe(const BYTE buffer[12])
 {
 	return buffer[0] == 'O' && buffer[1] == 'g' && buffer[2] == 'g' && buffer[3] == 'S' && buffer[4] == 0;
 }
@@ -182,7 +182,7 @@ void COGGParser::DecodeSkeleton(int hti, const BYTE* p, DWORD n) const
 	} else if (n >= 52 && memcmp(p, "fisbone", 8) == 0) {
 		const DWORD nMsgOffset = CFLACParser::LE32(p + 8);
 		const DWORD nSerial = CFLACParser::LE32(p + 12);
-		OSNodeCreateValue(hti, "Skeleton fisbone: serial 0x" + ToHexString(nSerial) + ", header packets " + ToString(CFLACParser::LE32(p + 16)) + ", granule rate " + ToString(CFLACParser::LE64(p + 20)) + "/" + ToString(CFLACParser::LE64(p + 28))
+		OSNodeCreateValue(hti, "Skeleton fisbone: serial " + HexNumber(nSerial) + ", header packets " + ToString(CFLACParser::LE32(p + 16)) + ", granule rate " + ToString(CFLACParser::LE64(p + 20)) + "/" + ToString(CFLACParser::LE64(p + 28))
 			+ ", base granule " + ToString(CFLACParser::LE64(p + 36)) + ", preroll " + ToString(CFLACParser::LE32(p + 44)) + ", granule shift " + ToString((unsigned)p[48]));
 		if (nMsgOffset > n - 8)
 			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Message header offset exceeds the packet!");
@@ -291,7 +291,7 @@ void COGGParser::DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, 
 			break;
 		}
 		if ((nIndex == 1 && p[0] != nComment) || (nIndex == 2 && p[0] != nSetup))
-			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Unexpected header packet type 0x" + ToHexString(p[0]) + "!");
+			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Unexpected header packet type " + HexNumber(p[0]) + "!");
 		if (p[0] == nComment) {
 			OSNodeCreateValue(hti, "Comment header");
 			if (s.eCodec != ECODEC::DAALA)
@@ -358,7 +358,7 @@ void COGGParser::DecodeHeaderPacket(int hti, STREAM& s, const BYTE* p, DWORD n, 
 
 std::string COGGParser::StreamName(const STREAM& s)
 {
-	return "serial 0x" + ToHexString(s.nSerial) + " (" + (!s.sCodec.empty() ? s.sCodec : s.bBOS ? std::string("new") : std::string("no BOS")) + ")";
+	return "serial " + HexNumber(s.nSerial) + " (" + (!s.sCodec.empty() ? s.sCodec : s.bBOS ? std::string("new") : std::string("no BOS")) + ")";
 }
 
 void COGGParser::Packet(int hti, STREAM& s, const BYTE* p, DWORD n, QWORD nSize, QWORD nPagePos)
@@ -480,9 +480,9 @@ COGGParser::EPAGE COGGParser::ReadPage(int hti, QWORD& nPos, bool bResync)
 			sFlags += (sFlags.empty() ? "" : ", ") + std::string("BOS");
 		if (nFlags & 0x04)
 			sFlags += (sFlags.empty() ? "" : ", ") + std::string("EOS");
-		OSNodeCreateValue(htiPage, "Version " + ToString((unsigned)nVersion) + ", header type 0x" + ToHexString(nFlags) + (sFlags.empty() ? std::string() : " (" + sFlags + ")")
+		OSNodeCreateValue(htiPage, "Version " + ToString((unsigned)nVersion) + ", header type " + HexNumber(nFlags) + (sFlags.empty() ? std::string() : " (" + sFlags + ")")
 			+ ", granule position " + (nGranule == -1 ? std::string("-1 (no packet ends on this page)") : ToString(nGranule)));
-		OSNodeCreateValue(htiPage, "Serial 0x" + ToHexString(nSerial) + ", sequence " + ToString(nSeq) + ", CRC 0x" + ToHexString(nCRC) + (bCRC ? std::string(" ok") : " ERROR (calculated 0x" + ToHexString(nCalc) + ")")
+		OSNodeCreateValue(htiPage, "Serial " + HexNumber(nSerial) + ", sequence " + ToString(nSeq) + ", CRC " + HexNumber(nCRC) + (bCRC ? std::string(" ok") : " ERROR (calculated " + HexNumber(nCalc) + ")")
 			+ ", " + ToString(nSegments) + " segments, " + ToString(nBody) + " bytes payload, " + ToString(nComplete) + " packets end on this page");
 		if (Settings.nVerbosity >= 3 && nSegments > 0) {
 			std::string s;
@@ -493,7 +493,7 @@ COGGParser::EPAGE COGGParser::ReadPage(int hti, QWORD& nPos, bool bResync)
 	}
 	if (!bCRC) {
 		++m_nCRCErrors;
-		Example(m_vCRCExamples, "Page #" + ToString(nPageIndex) + " at " + ToString(nPagePos) + ": CRC 0x" + ToHexString(nCRC) + ", calculated 0x" + ToHexString(nCalc));
+		Example(m_vCRCExamples, "Page #" + ToString(nPageIndex) + " at " + ToString(nPagePos) + ": CRC " + HexNumber(nCRC) + ", calculated " + HexNumber(nCalc));
 		if (bTrace)
 			OSNodeCreateAlert(htiPage, CIOService::EPRIORITY::EP_ERROR, "CRC error!");
 	}

@@ -293,8 +293,8 @@ static bool ParseSequenceHeader( const BYTE* p, size_t n, Av1Seq& s, CCodecOutpu
 	}
 	if ( s.nOps > 1 || s.aOpIdc[0] ) {
 		for ( unsigned i = 0; i < s.nOps; ++i )
-			out.Value( 3, "Operating point " + Num( i ) + ": idc 0x" + ToHexString( (WORD)s.aOpIdc[i] ) + " (temporal layers 0x" + ToHexString( (BYTE)(s.aOpIdc[i] & 0xFF) )
-				+ ", spatial layers 0x" + ToHexString( (BYTE)(s.aOpIdc[i] >> 8) ) + "), level " + Av1LevelName( s.aLevel[i] ) + (s.aTier[i] ? " High tier" : "")
+			out.Value( 3, "Operating point " + Num( i ) + ": idc " + HexNumber( (WORD)s.aOpIdc[i] ) + " (temporal layers " + HexNumber( (BYTE)(s.aOpIdc[i] & 0xFF) )
+				+ ", spatial layers " + HexNumber( (BYTE)(s.aOpIdc[i] >> 8) ) + "), level " + Av1LevelName( s.aLevel[i] ) + (s.aTier[i] ? " High tier" : "")
 				+ (s.aDecModel[i] ? ", decoder model" : "") );
 	}
 	out.Value( 3, "Colour config: BitDepth " + Num( s.nBitDepth ) + ", mono_chrome " + Flag( s.bMono ) + ", subsampling " + Num( s.nSubX ) + "," + Num( s.nSubY )

@@ -12,12 +12,12 @@
 #define AVI_HEADERSIZE  2048                    // size of AVI header list
 
 // Frame types from the bitstream, CAVIParser::AVIFrameEntry::m_nFrameType, index into Analysis::nFrameTypes[]
-static const BYTE AVI_FT_UNKNOWN = 0;
-static const BYTE AVI_FT_KEY = 1; // I-VOP, IDR, intra-only codec
-static const BYTE AVI_FT_RECOVERY = 2; // H.264 recovery point SEI
-static const BYTE AVI_FT_INONIDR = 3; // H.264 I slice without IDR
-static const BYTE AVI_FT_INTER = 4; // P/B/S-VOP, H.264 P/B slice
-static const BYTE AVI_FT_NOTCODED = 5; // N-VOP or empty chunk
+static constexpr BYTE AVI_FT_UNKNOWN = 0;
+static constexpr BYTE AVI_FT_KEY = 1; // I-VOP, IDR, intra-only codec
+static constexpr BYTE AVI_FT_RECOVERY = 2; // H.264 recovery point SEI
+static constexpr BYTE AVI_FT_INONIDR = 3; // H.264 I slice without IDR
+static constexpr BYTE AVI_FT_INTER = 4; // P/B/S-VOP, H.264 P/B slice
+static constexpr BYTE AVI_FT_NOTCODED = 5; // N-VOP or empty chunk
 
 struct  AVIMAINHEADER {
 	DWORD  dwMicroSecPerFrame;     // frame display rate (or 0L)
@@ -711,7 +711,7 @@ public:
 	explicit CAVIParser( CIOService& ioservice );
 	~CAVIParser() override;
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 	struct DVFRAMEINFO {
 		bool b16to9;
@@ -877,8 +877,8 @@ public:
 	{
 		return (fcc == FCC('LIST') || fcc == FCC('JUNK') || fcc == FCC('RIFF') || fcc == FCC('rec ') || fcc == FCC('idx1') 
 				|| (((LOFCC(fcc) == LOFCC(FCC('##__')) || LOFCC(fcc) == LOFCC(FCC('##32'))) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())
-				|| (isalpha( ((BYTE*)&fcc)[2] ) && isalpha( ((BYTE*)&fcc)[3] ) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())) // '##wb'
-				|| (isalpha( ((BYTE*)&fcc)[0] ) && isalpha( ((BYTE*)&fcc)[1] ) && ISLOFCC_NUM(fcc) && LOFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())); // 'ix##'
+				|| (isalpha( ((const BYTE*)&fcc)[2] ) && isalpha( ((const BYTE*)&fcc)[3] ) && ISHIFCC_NUM(fcc) && HIFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())) // '##wb'
+				|| (isalpha( ((const BYTE*)&fcc)[0] ) && isalpha( ((const BYTE*)&fcc)[1] ) && ISLOFCC_NUM(fcc) && LOFCC_NUM(fcc) < m_pAVIDesc->GetStreamCount())); // 'ix##'
 	}
 
 
@@ -957,5 +957,5 @@ public:
 	bool m_bIsAVI, m_bPaletteChange, m_bHasSubtitles;
 
 public:
-	static const WORD m_nMinHeaderSize;
+	static constexpr WORD m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) );
 };

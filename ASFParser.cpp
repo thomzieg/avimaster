@@ -378,11 +378,11 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 		OSNodeCreateValue( hti, "--> Number of data packets unknown (broadcast), parsing up to the end of the data" );
 	if ( !ReadBytes( p, sizeof( BYTE ), hti ) )
 		return false;
-	OSNodeCreateValue( hti, "24 Alignment: " + ToHexString( *reinterpret_cast<const BYTE*>( p ) ) );
+	OSNodeCreateValue( hti, "24 Alignment: " + HexNumber( *reinterpret_cast<const BYTE*>( p ) ) );
 	// should be 0x01
 	if ( !ReadBytes( p, sizeof( BYTE ), hti ) )
 		return false;
-	OSNodeCreateValue( hti, "25 PacketAlignment: " + ToHexString( *reinterpret_cast<const BYTE*>( p ) ) );
+	OSNodeCreateValue( hti, "25 PacketAlignment: " + HexNumber( *reinterpret_cast<const BYTE*>( p ) ) );
 	// should be 0x01
 
 	int htiorg = hti;
@@ -398,7 +398,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 			BYTE nErrorCorrectionLen = *p & 0x0fu;
 			BYTE elt = *p & 0x60u;
 			int htiec = OSNodeCreateValue( hti, "ErrorCorrection" );
-			htitmp = OSNodeCreateValue( htiec, "ErrorCorrectionFlags: 0x" + ToHexString( *p ) );
+			htitmp = OSNodeCreateValue( htiec, "ErrorCorrectionFlags: " + HexNumber( *p ) );
 			// Len is only valid, if "Error Correction Length Type" is == 0
 			OSNodeCreateValue( htitmp, "ErrorCorrectionDataLength: " + ToString( nErrorCorrectionLen ) );
 			if ( (elt == 0 && nErrorCorrectionLen != 2) || (elt != 0 && nErrorCorrectionLen != 0) ) {
@@ -468,7 +468,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 		}
 		hti = OSNodeCreate( hti, GetReadPos(), "PayloadParsingInformation" );
 		BYTE ltf = *p;
-		s = "LengthTypeFlags: 0x" + ToHexString( *p );
+		s = "LengthTypeFlags: " + HexNumber( *p );
 		htitmp = OSNodeCreateValue( hti, s );
 		OSNodeCreateValue( htitmp, "MultiplePayloadsPresent", ((ltf & 0x01) != 0) );
 		OSNodeCreateValue( htitmp, "SequenceType: " + ToString( (ltf & 0x06)>>1 ) );
@@ -488,7 +488,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 		if ( !ReadBytes( p, sizeof( BYTE ), hti ) )
 			return false;
 		BYTE pf = *p;
-		s = "PropertyFlags: 0x" + ToHexString( *p );
+		s = "PropertyFlags: " + HexNumber( *p );
 		htitmp = OSNodeCreateValue( hti, s );
 		OSNodeCreateValue( htitmp, "ReplicatedDataLengthType: " + ToString( (*p & 0x03)>>0 ) );
 		if ( (*p & 0x03)>>0 != 0x01 ) {
@@ -615,7 +615,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 			if ( !ReadBytes( p, sizeof( BYTE ), hti ) )
 				return false;
 			pl = *p;
-			s = "PayloadFlags: 0x" + ToHexString( pl );
+			s = "PayloadFlags: " + HexNumber( pl );
 			htitmp = OSNodeCreateValue( hti, s );
 			nNumberOfPayloads = pl & 0x3fu;
 			OSNodeCreateValue( htitmp, "NumberOfPayloads: " + ToString( nNumberOfPayloads ) );
@@ -642,7 +642,7 @@ bool CASFParser::DumpDataObject( int hti, QWORD nSize, QWORD nDeclaredSize )
 			if ( !ReadBytes( p, sizeof( BYTE ), hti ) )
 				return false;
 			const BYTE nStreamNumber = (BYTE)(*p & 0x7f);
-			s = "StreamNumber: 0x" + ToHexString( *reinterpret_cast<const BYTE*>( p ) );
+			s = "StreamNumber: " + HexNumber( *reinterpret_cast<const BYTE*>( p ) );
 			htitmp = OSNodeCreateValue( hti, s );
 			OSNodeCreateValue( htitmp, "StreamNumber: " + ToString( *p & 0x7f ) );
 			OSNodeCreateValue( htitmp, "Keyframe", ((*p & 0x80) != 0) );
@@ -1409,7 +1409,7 @@ bool CASFParser::DumpStreamPropertiesObject( int hti, DWORD nSize, const BYTE* b
 					}
 				}
 			} else if ( si.nType == 2 && nLength >= 16 )
-				si.sFormat = "FormatTag 0x" + ToHexString( GetLE16( t ) ) + ", " + ToString( GetLE16( t + 2 ) ) + " ch, " + ToString( GetLE32( t + 4 ) )
+				si.sFormat = "FormatTag " + HexNumber( GetLE16( t ) ) + ", " + ToString( GetLE16( t + 2 ) ) + " ch, " + ToString( GetLE32( t + 4 ) )
 					+ " Hz, " + ToString( GetLE16( t + 14 ) ) + " bit";
 		}
 		bool bKnown = false;
@@ -2162,12 +2162,7 @@ bool CASFParser::DumpFilePropertiesObject( int hti, DWORD nSize )
 
 /*static*/ std::string CASFParser::BytesToHex( const BYTE* p, DWORD nSize, DWORD nMax )
 {
-	std::string s;
-	for ( DWORD i = 0; i < nSize && i < nMax; ++i )
-		s += (i > 0 ? " " : "") + ToHexString( p[i] );
-	if ( nSize > nMax )
-		s += " ... (" + ToString( nSize ) + " bytes)";
-	return s;
+	return HexBytes( p, nSize, nMax ) + (nSize > nMax ? " (" + ToString( nSize ) + " bytes)" : "");
 }
 
 /*static*/ std::string CASFParser::XmlGetElement( const std::string& sXml, const std::string& sTag )
@@ -2211,7 +2206,7 @@ bool CASFParser::DumpFilePropertiesObject( int hti, DWORD nSize )
 /*static*/ std::string CASFParser::GetMediaClassName( const std::string& sGuid )
 {
 	// WM/MediaClassPrimaryID and WM/MediaClassSecondaryID values (Windows Media Format SDK)
-	static const struct { const char* sGuid; const char* sName; } names[] = {
+	static constexpr struct { const char* sGuid; const char* sName; } names[] = {
 		{ "{db9830bd-3ab3-4fab-8a37-1a995f7ff74b}", "Video" },
 		{ "{d1607dbc-e323-4be2-86a1-48a42a28441e}", "Music" },
 		{ "{01cd0f29-da4e-4157-897b-6275d50c4f11}", "Audio (not music)" },
@@ -2569,7 +2564,7 @@ void CASFParser::DumpWMPicture( const BYTE* p, DWORD nSize, int hti ) const
 /*static*/ const char* CASFParser::GetAttributeDescription( const std::string& sName )
 {
 	// attributes defined by Microsoft (Windows Media Format SDK, attribute list), without the TV attributes (IsTVAttribute())
-	static const struct { const char* sName; const char* sDescription; } names[] = {
+	static constexpr struct { const char* sName; const char* sDescription; } names[] = {
 		{ "Title", "title" }, { "Author", "author" }, { "Copyright", "copyright" },
 		{ "Description", "description" }, { "Rating", "rating" },
 		{ "Bitrate", "total bitrate (bps)" }, { "Duration", "duration (100 ns)" }, { "FileSize", "file size" },
@@ -2696,12 +2691,12 @@ void CASFParser::DumpPayloadExtension( int hti, const GUID& guid, const BYTE* p,
 	if ( sGuid == "{399595ec-8667-4e2d-8fdb-98814ce76c1e}" && nSize >= 14 ) { // WMT_TIMECODE_EXTENSION_DATA, BCD hh:mm:ss:ff
 		const DWORD nTimecode = GetLE32( p + 2 );
 		s = "RD: Timecode: Range " + ToString( GetLE16( p ) ) + ", Timecode " + ToHexString( (BYTE)(nTimecode >> 24) ) + ":" + ToHexString( (BYTE)(nTimecode >> 16) )
-			+ ":" + ToHexString( (BYTE)(nTimecode >> 8) ) + ":" + ToHexString( (BYTE)nTimecode ) + " (0x" + ToHexString( nTimecode ) + "), Userbits 0x"
-			+ ToHexString( GetLE32( p + 6 ) ) + ", AmFlags 0x" + ToHexString( GetLE32( p + 10 ) );
+			+ ":" + ToHexString( (BYTE)(nTimecode >> 8) ) + ":" + ToHexString( (BYTE)nTimecode ) + " (" + HexNumber( nTimecode ) + "), Userbits "
+			+ HexNumber( GetLE32( p + 6 ) ) + ", AmFlags " + HexNumber( GetLE32( p + 10 ) );
 	} else if ( sGuid == "{e165ec0e-19ed-45d7-b4a7-25cbd1e28e9b}" )
 		s = "RD: FileName: \"" + UTF16ToString( p, nSize ) + "\"";
 	else if ( sGuid == "{d590dc20-07bc-436c-9cf7-f3bbfbf1a4dc}" && nSize >= 1 ) {
-		s = "RD: ContentType: 0x" + ToHexString( p[0] );
+		s = "RD: ContentType: " + HexNumber( p[0] );
 		if ( p[0] & 0x80 ) s += " Interlaced";
 		if ( p[0] & 0x40 ) s += " TopFieldFirst";
 		if ( p[0] & 0x20 ) s += " BottomFieldFirst";
@@ -2954,9 +2949,9 @@ void CASFParser::DumpPlayReadyObjectData( const BYTE* p, DWORD nSize, int hti ) 
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, ToString( nLength - nPos ) + " bytes after last PlayReady Record!" );
 }
 
-/*static*/ bool CASFParser::Probe( BYTE buffer[12] )
+/*static*/ bool CASFParser::Probe( const BYTE buffer[12] )
 {
-	DWORD* fcc = reinterpret_cast<DWORD*>( buffer ); 
+	const DWORD* fcc = reinterpret_cast<const DWORD*>( buffer ); 
 	return (fcc[0] == 0x75b22630);
 }
 

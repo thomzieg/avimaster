@@ -162,7 +162,7 @@ static bool RawHeaderOk(EH26x e, const BYTE* p, size_t n, bool& bVcl, bool& bSps
 	return true;
 }
 
-/*static*/ bool CRawVideoParser::Probe(BYTE buffer[12], const std::string& sFilename)
+/*static*/ bool CRawVideoParser::Probe(const BYTE buffer[12], const std::string& sFilename)
 {
 	// start code (with leading zero bytes) at the beginning, MPEG-1/2 system and video start codes are handled by the MPEG parser
 	size_t i = 0;

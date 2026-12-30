@@ -21,8 +21,6 @@
 #undef min
 #undef max
 
-/*static*/ const WORD CAVIParser::m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) );
-
 
 
 CAVIParser::CAVIParser( CIOService& ioservice ) : CRIFFParser( ioservice )
@@ -83,7 +81,7 @@ bool CAVIParser::RIFFReadAvi_IdxxChunk( int hti, DWORD nSize )
 			++nWrong;
 		if ( i < Settings.nTraceIdx1Entries ) {
 			const int htitmp = OSNodeCreate( hti, GetReadPos() - sizeof( e ), "'idxx' Entry #" + ToString( i ), e.chunkId, sizeof( e ) );
-			OSNodeCreateValue( htitmp, 4, "Flags: 0x" + ToHexString( e.flags ) );
+			OSNodeCreateValue( htitmp, 4, "Flags: " + HexNumber( e.flags ) );
 			OSNodeCreateValue( htitmp, 4, "File Position: " + ToString( e.filePos ) );
 			OSNodeCreateValue( htitmp, 4, "Size: " + ToString( e.size ) );
 			if ( !bOk )
@@ -244,32 +242,23 @@ static bool ClampMetaIndex( AVIMetaIndex* mi, DWORD nSize )
 // ---------------------------------------------------------------------------------------------
 // Helpers for the payload analysis (MPEG-4 ASP, H.264, MJPEG, MPEG audio, AC-3, DTS, GAB2, camera data)
 
-static const int AVI_CODEC_NONE = 0;
-static const int AVI_CODEC_MPEG4ASP = 1;
-static const int AVI_CODEC_H264 = 2;
-static const int AVI_CODEC_MJPEG = 3;
-static const int AVI_CODEC_HEVC = 4;
-static const int AVI_CODEC_VVC = 5;
-static const int AVI_CODEC_VIDEO = 6; // other codecs of the shared codec module (CodecVideo.h): MPEG-1/2, VC-1, WMV7/8, MS-MPEG-4, H.263, AV1, VP8/VP9
+static constexpr int AVI_CODEC_NONE = 0;
+static constexpr int AVI_CODEC_MPEG4ASP = 1;
+static constexpr int AVI_CODEC_H264 = 2;
+static constexpr int AVI_CODEC_MJPEG = 3;
+static constexpr int AVI_CODEC_HEVC = 4;
+static constexpr int AVI_CODEC_VVC = 5;
+static constexpr int AVI_CODEC_VIDEO = 6; // other codecs of the shared codec module (CodecVideo.h): MPEG-1/2, VC-1, WMV7/8, MS-MPEG-4, H.263, AV1, VP8/VP9
 static constexpr QWORD AVI_AUDIO_READ_BUDGET = 32 * 1024 * 1024; // sync word based audio chunks are read for the whole stream analysis until this many bytes were read
 static constexpr QWORD AVI_VIDEO_READ_BUDGET = 256 * 1024 * 1024; // MPEG-4 ASP/AVI_CODEC_VIDEO chunks are read completely (head and tail above codec::VIDEO_FRAME_FULL) until this many bytes were read
 static bool AVIIsH26x( int nKind ) { return nKind == AVI_CODEC_H264 || nKind == AVI_CODEC_HEVC || nKind == AVI_CODEC_VVC; }
-static const DWORD AVI_MAX_CHECKED_CHUNKS = 16; // H.264 (SPS search) and MJPEG chunks analyzed per stream
+static constexpr DWORD AVI_MAX_CHECKED_CHUNKS = 16; // H.264 (SPS search) and MJPEG chunks analyzed per stream
 
 
 static WORD AVIGetLE16( const BYTE* p ) { return (WORD)(p[0] | (p[1] << 8)); }
 static WORD AVIGetBE16( const BYTE* p ) { return (WORD)((p[0] << 8) | p[1]); }
 static DWORD AVIGetLE32( const BYTE* p ) { return (DWORD)p[0] | ((DWORD)p[1] << 8) | ((DWORD)p[2] << 16) | ((DWORD)p[3] << 24); }
 static DWORD AVIGetBE32( const BYTE* p ) { return ((DWORD)p[0] << 24) | ((DWORD)p[1] << 16) | ((DWORD)p[2] << 8) | (DWORD)p[3]; }
-
-static std::string AVIHex( DWORD n, int nDigits )
-{
-	std::stringstream s;
-	s.fill( '0' );
-	s.flags( std::ios::right );
-	s << std::hex << std::setw( nDigits ) << n;
-	return s.str();
-}
 
 // Position of the next start code prefix 00 00 01 at or after nFrom, nSize if there is none
 static DWORD AVIFindStartCode( const BYTE* p, DWORD nSize, DWORD nFrom ) { return (DWORD)codec::FindStartCode( p, nSize, nFrom ); }
@@ -306,12 +295,7 @@ static std::string AVITagValueText( const BYTE* p, DWORD nSize, bool bBigEndian 
 		return ToString( bBigEndian ? AVIGetBE32( p ) : AVIGetLE32( p ) );
 	if ( nSize == 8 )
 		return ToString( bBigEndian ? AVIGetBE32( p ) : AVIGetLE32( p ) ) + "/" + ToString( bBigEndian ? AVIGetBE32( p + 4 ) : AVIGetLE32( p + 4 ) );
-	std::string s = "0x";
-	for ( DWORD i = 0; i < nSize && i < 16; ++i )
-		s += AVIHex( p[i], 2 );
-	if ( nSize > 16 )
-		s += "...";
-	return s + " (" + ToString( nSize ) + " Bytes)";
+	return HexBytes( p, nSize, 16 ) + " (" + ToString( nSize ) + " Bytes)";
 }
 
 static const char* AVIVideoCodecName( FOURCC fcc ) { return codec::VideoFourCCName( fcc ); } // shared table (CodecNames.h)
@@ -320,7 +304,7 @@ static const char* AVIVideoCodecName( FOURCC fcc ) { return codec::VideoFourCCNa
 // KSDATAFORMAT_SUBTYPE_xxx GUIDs are {tttttttt-0000-0010-8000-00AA00389B71} with the format tag in Data1, 0 if not
 static WORD AVIGuidToFormatTag( const GUID& g )
 {
-	static const BYTE aData4[8] = { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 };
+	static constexpr BYTE aData4[8] = { 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 };
 	if ( g.Data2 == 0x0000 && g.Data3 == 0x0010 && memcmp( g.Data4, aData4, sizeof( aData4 ) ) == 0 && g.Data1 <= 0xFFFF )
 		return (WORD)g.Data1;
 	return 0;
@@ -383,10 +367,10 @@ static int AVIStreamCodecKind( const AVIStreamHeader* pash )
 // Does the video chunk payload have to be read for the analysis?
 static bool AVIAudioNeedsPayload( AVIStreamHeader* pash ); // defined further below
 
-static const DWORD AVI_MAX_FRAMETYPES = 4u * 1024u * 1024u; // video chunks classified per stream
-static const DWORD AVI_H264_SCAN = 4096; // bytes of a H.264 chunk scanned for the frame type
-static const DWORD AVI_ODML_FULLCHECK = 100000; // OpenDML index entries checked at the chunk header, then sampled
-static const DWORD AVI_ODML_MAXCHUNK = 16u * 1024u * 1024u; // max. size of an 'ix##' chunk read for the super index check
+static constexpr DWORD AVI_MAX_FRAMETYPES = 4u * 1024u * 1024u; // video chunks classified per stream
+static constexpr DWORD AVI_H264_SCAN = 4096; // bytes of a H.264 chunk scanned for the frame type
+static constexpr DWORD AVI_ODML_FULLCHECK = 100000; // OpenDML index entries checked at the chunk header, then sampled
+static constexpr DWORD AVI_ODML_MAXCHUNK = 16u * 1024u * 1024u; // max. size of an 'ix##' chunk read for the super index check
 
 static double AVIAbs( double d ) { return d < 0.0 ? -d : d; }
 
@@ -397,12 +381,7 @@ static std::string AVIMsText( double d )
 	return s.str();
 }
 
-static std::string AVIHex64( QWORD n )
-{
-	std::stringstream s;
-	s << "0x" << std::hex << n;
-	return s.str();
-}
+static std::string AVIHex64( QWORD n ) { return HexNumber( n, 8 ); } // file positions
 
 // Stream time of tick nTick (frames, blocks or samples) in ms, dwStart included
 static double AVIStreamTime( const AVISTREAMHEADER& sh, double dTick )
@@ -489,7 +468,7 @@ static DWORD AVIVideoTail( const AVIStreamHeader* pash, DWORD nSize, DWORD nRead
 // XSUB time code "HH:MM:SS.mmm" in ms
 static bool AVIParseXsubTime( const BYTE* p, DWORD& nMs )
 {
-	static const char sMask[] = "99:99:99.999";
+	static constexpr char sMask[] = "99:99:99.999";
 	for ( int i = 0; i < 12; ++i ) {
 		if ( sMask[i] == '9' ? (p[i] < '0' || p[i] > '9') : p[i] != (BYTE)sMask[i] )
 			return false;
@@ -539,9 +518,9 @@ struct AVIRangeDecoder {
 			m_pEnd = m_p;
 		}
 		// ff_build_rac_states( c, 0.05 * (1LL << 32), 256 - 8 )
-		const long long one = 1LL << 32;
-		const long long factor = 214748364; // 0.05 * 2^32
-		const int max_p = 256 - 8;
+		constexpr long long one = 1LL << 32;
+		constexpr long long factor = 214748364; // 0.05 * 2^32
+		constexpr int max_p = 256 - 8;
 		memset( m_aZero, 0, sizeof( m_aZero ) );
 		memset( m_aOne, 0, sizeof( m_aOne ) );
 		int last_p8 = 0;
@@ -2065,7 +2044,7 @@ int htitmp;
 	s = "08 Padding Granularity: " + ToString( mh->dwPaddingGranularity );
 	OSNodeCreateValue( hti, s );
 	}
-	s = "12 Flags: 0x" + ToHexString( mh->dwFlags );
+	s = "12 Flags: " + HexNumber( mh->dwFlags );
 	htitmp = OSNodeCreateValue( hti, s );
 	OSNodeCreateValue( htitmp, "HasIndex", (mh->dwFlags & AVIMAINHEADER::AVIF_HASINDEX) != 0 );
 	OSNodeCreateValue( htitmp, "MustUseIndex", (mh->dwFlags & AVIMAINHEADER::AVIF_MUSTUSEINDEX) != 0 );
@@ -2161,10 +2140,10 @@ int htitmp;
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( pash->fccType == FCC('iavs') && (pash->fccHandler != FCC('dvsd') && pash->fccHandler != FCC('DVSD') && pash->fccHandler != FCC('dv25') && pash->fccHandler != FCC('dv50') && pash->fccHandler != FCC('CDVC')) )
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unknown DV Type 1 Handler!" );
-	s = "04 Handler: 0x" + ToHexString( pash->fccHandler ) + " " + FCCToString( pash->fccHandler );
+	s = "04 Handler: " + HexNumber( pash->fccHandler ) + " " + FCCToString( pash->fccHandler );
 	s += GetVideoFormat( pash->fccHandler );
 	OSNodeCreateValue( hti, s );
-	s = "08 Flags: 0x" + ToHexString( pash->dwFlags );
+	s = "08 Flags: " + HexNumber( pash->dwFlags );
 	htitmp = OSNodeCreateValue( hti, s );
 	OSNodeCreateValue( htitmp, "Disabled", (pash->dwFlags & AVISTREAMHEADER::AVISF_DISABLED) != 0 );
 	OSNodeCreateValue( htitmp, "VideoPaletteChanges", (pash->dwFlags & AVISTREAMHEADER::AVISF_VIDEO_PALCHANGES) != 0 );
@@ -2300,7 +2279,7 @@ int htitmp;
 			// 2 Byte reserved, danach Table mit Huffmancodes (ExtraData entfällt, wenn (biBitCount & 0x07) != 0 
 		} else if ( (pash->fccHandler == FCC('MSZH') || pash->fccHandler == FCC('ZLIB')) && sf->m_size > sizeof ( my::BITMAPINFOHEADER ) ) {
 			auto zbh = (ZLIBMSZH_BITMAPINFOHEADER const*)bh;
-			s = "40 ExtraData MagicValue: 0x" + ToHexString( *((DWORD const*)zbh->unknown) );
+			s = "40 ExtraData MagicValue: " + HexNumber( *((DWORD const*)zbh->unknown) );
 			htitmp = OSNodeCreateValue( hti, s );
 			if ( *((DWORD const*)zbh->unknown) != 0x00000004 )
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Magic Value, expected 0x00000004!" );
@@ -2333,7 +2312,7 @@ int htitmp;
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "46 ExtraData Flags: 0x" + ToHexString( zbh->flags );
+				s = "46 ExtraData Flags: " + HexNumber( zbh->flags );
 				if ( (zbh->flags & ZLIBMSZH_BITMAPINFOHEADER::multithread_used) != 0 )
 					s += " Multithreaded used";
 				if ( (zbh->flags & ZLIBMSZH_BITMAPINFOHEADER::nullframe_insertion_used) != 0 )
@@ -2449,7 +2428,7 @@ s = "DV Info Header (" + ToString( nSize ) + ")";
 	if ( nSize != sizeof( DVINFO ) && nSize != sizeof( DVINFO ) - 8 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown token Size, expected " + ToString( sizeof( DVINFO ) ) + "!" );
 
-	s = "00 DVAAuxSrc: 0x" + ToHexString( di->dwDVAAuxSrc );
+	s = "00 DVAAuxSrc: " + HexNumber( di->dwDVAAuxSrc );
 	int htitmp = OSNodeCreateValue(hti, s);
 	if ( Settings.nVerbosity >= 2 ) {
 	if ( di->bfDVAAuxSrc.smp == 0x02 )
@@ -2476,9 +2455,9 @@ s = "DV Info Header (" + ToString( nSize ) + ")";
 	else	
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "STYPE undefined" );
 	}
-	s = "04 DVAAuxCtl: 0x" + ToHexString( di->dwDVAAuxCtl );
+	s = "04 DVAAuxCtl: " + HexNumber( di->dwDVAAuxCtl );
 	htitmp = OSNodeCreateValue( hti, s );
-	s = "08 DVAAuxSrc1: 0x" + ToHexString( di->dwDVAAuxSrc1 );
+	s = "08 DVAAuxSrc1: " + HexNumber( di->dwDVAAuxSrc1 );
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( Settings.nVerbosity >= 2 ) {
 	if ( di->bfDVAAuxSrc1.smp == 0x02 )
@@ -2503,9 +2482,9 @@ s = "DV Info Header (" + ToString( nSize ) + ")";
 	else	
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "STYPE undefined" );
 	}
-	s = "12 DVAAuxCtl1: 0x" + ToHexString( di->dwDVAAuxCtl1  );
+	s = "12 DVAAuxCtl1: " + HexNumber( di->dwDVAAuxCtl1  );
 	htitmp = OSNodeCreateValue( hti, s );
-	s = "16 DVVAuxSrc: 0x" + ToHexString( di->dwDVVAuxSrc );
+	s = "16 DVVAuxSrc: " + HexNumber( di->dwDVVAuxSrc );
 
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( Settings.nVerbosity >= 2 ) {
@@ -2527,7 +2506,7 @@ s = "DV Info Header (" + ToString( nSize ) + ")";
 	else	
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "STYPE undefined" );
 	}
-	s = "20 DVVAuxCtl: 0x" + ToHexString( di->dwDVVAuxCtl );
+	s = "20 DVVAuxCtl: " + HexNumber( di->dwDVVAuxCtl );
 	htitmp = OSNodeCreateValue( hti, s );
 	if ( Settings.nVerbosity >= 2 ) {
 	if ( di->bfDVVAuxCtl.bcsys == 0x01 )
@@ -2544,9 +2523,9 @@ s = "DV Info Header (" + ToString( nSize ) + ")";
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "DISP Aspect Ratio undefined" );
 	}
 	if ( Settings.nVerbosity >= 2 && nSize == sizeof( DVINFO ) && (di->dwDVReserved[0] || di->dwDVReserved[1]) ) {
-		s = "24 DVReserved[0]: 0x" + ToHexString( di->dwDVReserved[0] );
+		s = "24 DVReserved[0]: " + HexNumber( di->dwDVReserved[0] );
 		OSNodeCreateValue( hti, s );
-		s = "28 DVReserved[1]: 0x" + ToHexString( di->dwDVReserved[1] );
+		s = "28 DVReserved[1]: " + HexNumber( di->dwDVReserved[1] );
 		OSNodeCreateValue( hti, s );
 	}
 }
@@ -2695,7 +2674,7 @@ r2:				if ( mi->wLongsPerEntry == sizeof( mi->TimecodeIndex.aIndex[0] ) / sizeof
 					OSNodeCreateValue( htitmp, s );
 					OSNodeCreateValue( htitmp, "02 time.FrameFract: " + ToString( mi->TimecodeIndex.aIndex[i].time.wFrameFract ) );
 					OSNodeCreateValue( htitmp, "04 time.Frames: " + ToString( mi->TimecodeIndex.aIndex[i].time.dwFrames ) );
-					s = "08 SMPTEFlags: 0x" + ToHexString( mi->TimecodeIndex.aIndex[i].dwSMPTEflags );
+					s = "08 SMPTEFlags: " + HexNumber( mi->TimecodeIndex.aIndex[i].dwSMPTEflags );
 					if ( mi->TimecodeIndex.aIndex[i].dwSMPTEflags & TIMECODEDATA::TIMECODE_SMPTE_BINARY_GROUP )
 						s += " Binary Group";
 					if ( mi->TimecodeIndex.aIndex[i].dwSMPTEflags & TIMECODEDATA::TIMECODE_SMPTE_COLOR_FRAME )
@@ -2713,7 +2692,7 @@ r2:				if ( mi->wLongsPerEntry == sizeof( mi->TimecodeIndex.aIndex[0] ) / sizeof
 					OSNodeCreateValue( htitmp, s );
 					OSNodeCreateValue( htitmp, "06 time.FrameFract: " + ToString( mi->TimecodeDiscontinuityIndex.aIndex[i].time.wFrameFract ) );
 					OSNodeCreateValue( htitmp, "08 time.Frames: " + ToString( mi->TimecodeDiscontinuityIndex.aIndex[i].time.dwFrames ) );
-					s = "12 SMPTEFlags: 0x" + ToHexString( mi->TimecodeDiscontinuityIndex.aIndex[i].dwSMPTEflags );
+					s = "12 SMPTEFlags: " + HexNumber( mi->TimecodeDiscontinuityIndex.aIndex[i].dwSMPTEflags );
 					if ( mi->TimecodeDiscontinuityIndex.aIndex[i].dwSMPTEflags & TIMECODEDATA::TIMECODE_SMPTE_BINARY_GROUP )
 						s += " Binary Group";
 					if ( mi->TimecodeDiscontinuityIndex.aIndex[i].dwSMPTEflags & TIMECODEDATA::TIMECODE_SMPTE_COLOR_FRAME )
@@ -2879,7 +2858,7 @@ void CAVIParser::RIFFDumpAvi_MoviPALChangeEntry( int hti, const AVIPALCHANGE* pc
 		return;
 	}
 	const DWORD nCount = (p[1] == 0 ? 256u : p[1]);
-	const int htitmp = OSNodeCreateValue( hti, "Palette Change: FirstEntry " + ToString( (DWORD)p[0] ) + ", NumEntries " + ToString( (DWORD)p[1] ) + (p[1] == 0 ? " (256)" : "") + ", Flags 0x" + AVIHex( AVIGetLE16( p + 2 ), 4 ) );
+	const int htitmp = OSNodeCreateValue( hti, "Palette Change: FirstEntry " + ToString( (DWORD)p[0] ) + ", NumEntries " + ToString( (DWORD)p[1] ) + (p[1] == 0 ? " (256)" : "") + ", Flags " + HexNumber( AVIGetLE16( p + 2 ), 4 ) );
 	const std::string sErr = AVICheckPalChange( p, nSize );
 	if ( !sErr.empty() )
 		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Invalid palette change: " + sErr + "!" );
@@ -2887,7 +2866,7 @@ void CAVIParser::RIFFDumpAvi_MoviPALChangeEntry( int hti, const AVIPALCHANGE* pc
 		const DWORD nShow = std::min<DWORD>( std::min<DWORD>( nCount, (nSize - 4) / 4 ), 16 );
 		for ( DWORD i = 0; i < nShow; ++i ) {
 			const BYTE* e = p + 4 + 4 * i;
-			OSNodeCreateValue( htitmp, "Entry " + ToString( (DWORD)p[0] + i ) + ": RGB " + ToString( (DWORD)e[0] ) + "," + ToString( (DWORD)e[1] ) + "," + ToString( (DWORD)e[2] ) + ", Flags 0x" + AVIHex( e[3], 2 ) );
+			OSNodeCreateValue( htitmp, "Entry " + ToString( (DWORD)p[0] + i ) + ": RGB " + ToString( (DWORD)e[0] ) + "," + ToString( (DWORD)e[1] ) + "," + ToString( (DWORD)e[2] ) + ", Flags " + HexNumber( e[3], 2 ) );
 		}
 		if ( nShow < std::min<DWORD>( nCount, (nSize - 4) / 4 ) )
 			OSNodeCreateValue( htitmp, "..." );
@@ -2975,7 +2954,7 @@ std::string s;
 	OSNodeCreateValue( hti, s );
 	s = "16 VTotalInLines: " + ToString( p->dwVTotalInLines ); 
 	OSNodeCreateValue( hti, s );
-	s = "20 FrameAspectRatio: 0x" + ToHexString( p->dwFrameAspectRatio ) + " " + ToString( HIWORD(p->dwFrameAspectRatio) ) + ":" + ToString( LOWORD(p->dwFrameAspectRatio) ); 
+	s = "20 FrameAspectRatio: " + HexNumber( p->dwFrameAspectRatio ) + " " + ToString( HIWORD(p->dwFrameAspectRatio) ) + ":" + ToString( LOWORD(p->dwFrameAspectRatio) ); 
 	OSNodeCreateValue( hti, s );
 	s = "24 FrameWidthInPixels: " + ToString( p->dwFrameWidthInPixels ); 
 	OSNodeCreateValue( hti, s );
@@ -3013,7 +2992,7 @@ std::string s;
 if ( Settings.nVerbosity >= 2 ) {
 		s = "00 ckid: " + FCCToString( ie->ckid );
 		OSNodeCreateValue( hti, s );
-		s = "04 Flags: 0x" + ToHexString( ie->dwFlags );
+		s = "04 Flags: " + HexNumber( ie->dwFlags );
 		int htitmp = OSNodeCreateValue(hti, s);
 		OSNodeCreateValue( htitmp, "'LIST'-chunk", (ie->dwFlags & AVIINDEXENTRY::AVIIF_LIST) != 0 );
 		OSNodeCreateValue( htitmp, "KeyFrame", (ie->dwFlags & AVIINDEXENTRY::AVIIF_KEYFRAME) != 0 );
@@ -3545,9 +3524,9 @@ void CAVIParser::DumpWriteIndexEntry( int hti, const AVIIndexEntry* ie, DWORD nI
 	std::string s;
 	int htitmp = OSNodeCreate( hti, 0, "Index Entry #" + ToString( nIndex ) );
 #ifdef _DEBUG
-	s = "assigned: " + ToString( ie->m_nAssigned ) + ", flags: 0x" + ToHexString( ie->m_nFlags ) + ", idx1: " + ToString( ie->m_bIdx1 );
+	s = "assigned: " + ToString( ie->m_nAssigned ) + ", flags: " + HexNumber( ie->m_nFlags ) + ", idx1: " + ToString( ie->m_bIdx1 );
 #else
-	s = "assigned: " + ToString( ie->m_nAssigned ) + ", flags: 0x" + ToHexString( ie->m_nFlags );
+	s = "assigned: " + ToString( ie->m_nAssigned ) + ", flags: " + HexNumber( ie->m_nFlags );
 #endif
 	OSNodeCreateValue( htitmp, s );
 	s = "Segment: " + ToString( ie->m_nSegment );
@@ -3825,7 +3804,7 @@ int htitmp;
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "20 Flags: 0x" + ToHexString( mwf->fdwFlags ); 
+				s = "20 Flags: " + HexNumber( mwf->fdwFlags ); 
 				if ( mwf->fdwFlags == MPEGLAYER3WAVEFORMAT::MPEGLAYER3_FLAG_PADDING_ISO )
 					s += " (Padding ISO)";
 				else if ( mwf->fdwFlags == MPEGLAYER3WAVEFORMAT::MPEGLAYER3_FLAG_PADDING_ON )
@@ -3886,7 +3865,7 @@ int htitmp;
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "30 HeadFlags: 0x" + ToHexString( mwf->fwHeadFlags ); 
+				s = "30 HeadFlags: " + HexNumber( mwf->fwHeadFlags ); 
 				htitmp = OSNodeCreateValue( hti, s );
 				OSNodeCreateValue( htitmp, "PrivateBit", (mwf->fwHeadFlags & MPEG1WAVEFORMAT::ACM_MPEG_PRIVATEBIT) != 0 );
 				OSNodeCreateValue( htitmp, "Copyright", (mwf->fwHeadFlags & MPEG1WAVEFORMAT::ACM_MPEG_COPYRIGHT) != 0 );
@@ -3910,7 +3889,7 @@ int htitmp;
 				htitmp = OSNodeCreateValue( hti, s );
 				if ( wf->wBitsPerSample && (mwf->Samples.wValidBitsPerSample > wf->wBitsPerSample || wf->wBitsPerSample % 8 != 0) )
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "ValidBitsPerSample must be less or equal BitsPerSample and BitsPerSample a multiple of 8 bits!" );
-				s = "20 ChannelMask: 0x" + ToHexString( mwf->dwChannelMask ); 
+				s = "20 ChannelMask: " + HexNumber( mwf->dwChannelMask ); 
 				htitmp = OSNodeCreateValue( hti, s );
 				if ( mwf->dwChannelMask == (DWORD)-1 )
 					OSNodeCreateValue( htitmp, "All Channel Configurations supported" );
@@ -4046,7 +4025,7 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 	switch ( a.nCodecKind ) {
 	case AVI_CODEC_MPEG4ASP: case AVI_CODEC_VIDEO: { // shared codec module (CodecVideo.h)
 		const AVIStreamElement& sf = pash->m_AVIStrfChunk;
-		const DWORD nBih = (DWORD)sizeof( my::BITMAPINFOHEADER );
+		constexpr DWORD nBih = (DWORD)sizeof( my::BITMAPINFOHEADER );
 		if ( !a.pVideo ) {
 			codec::EVideo e = codec::VideoFromVfwFourCC( sf.data.pb && sf.m_size >= 20 ? (FOURCC)sf.data.pbh->biCompression : 0 );
 			if ( e == codec::EVideo::Unknown || codec::IsH26x( e ) )
@@ -4105,7 +4084,7 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 		if ( !a.pH26x ) {
 			a.pH26x = std::make_shared<codec::CH26xStream>( a.nCodecKind == AVI_CODEC_H264 ? codec::EH26x::Avc : (a.nCodecKind == AVI_CODEC_HEVC ? codec::EH26x::Hevc : codec::EH26x::Vvc) );
 			const AVIStreamElement& sf = pash->m_AVIStrfChunk;
-			const DWORD nBih = (DWORD)sizeof( my::BITMAPINFOHEADER );
+			constexpr DWORD nBih = (DWORD)sizeof( my::BITMAPINFOHEADER );
 			codec::CCodecOutput out;
 			bool bConfig = false;
 			if ( sf.data.pb && sf.m_size > nBih + 4 ) { // 'strf' extra data: decoder configuration record or parameter sets with start codes
@@ -4397,14 +4376,14 @@ int htitmp;
 					DWORD nLen = (bBE ? AVIGetBE16( pb + i + 2 ) : AVIGetLE16( pb + i + 2 ));
 					i += 4;
 					if ( nLen > nSize - i ) {
-						OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Tag 0x" + AVIHex( nId, 4 ) + " size " + ToString( nLen ) + " exceeds the chunk size, truncated!" );
+						OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Tag " + HexNumber( nId, 4 ) + " size " + ToString( nLen ) + " exceeds the chunk size, truncated!" );
 						nLen = nSize - i;
 					}
 					const char* sName = AVINctgTagName( nId );
 					if ( sName && Settings.nVerbosity >= 2 )
 						OSNodeCreateValue( htitmp, std::string( sName ) + ": " + AVITagValueText( pb + i, nLen, bBE ) );
 					else if ( !sName && Settings.nVerbosity >= 3 )
-						OSNodeCreateValue( htitmp, "Tag 0x" + AVIHex( nId, 4 ) + ": " + AVITagValueText( pb + i, nLen, bBE ) );
+						OSNodeCreateValue( htitmp, "Tag " + HexNumber( nId, 4 ) + ": " + AVITagValueText( pb + i, nLen, bBE ) );
 					i += nLen;
 				}
 				break; }
@@ -4497,10 +4476,7 @@ void CAVIParser::RIFFDumpAvi_AACConfig( int hti, const WAVEFORMATEX* wf, DWORD n
 		return;
 	}
 	const BYTE* p = reinterpret_cast<const BYTE*>( wf ) + sizeof( WAVEFORMATEX );
-	std::string s = "18 AudioSpecificConfig: 0x";
-	for ( DWORD i = 0; i < nLen && i < 16; ++i )
-		s += AVIHex( p[i], 2 );
-	int htitmp = OSNodeCreateValue( hti, s );
+	int htitmp = OSNodeCreateValue( hti, "18 AudioSpecificConfig: " + HexBytes( p, nLen, 16 ) );
 	if ( Settings.nVerbosity < 2 )
 		return;
 	codec::CCodecOutput out;
@@ -4621,7 +4597,7 @@ void CAVIParser::CheckStreamAnalysis( int hti, const AVIStreamHeader* pash ) con
 
 void CAVIParser::CheckFileLimits( int hti ) const
 {
-	const QWORD nGiB = (QWORD)1 << 30;
+	constexpr QWORD nGiB = (QWORD)1 << 30;
 	const AVIFileHeader* d = m_pAVIDesc;
 
 	// RIFF segment sizes
@@ -5017,7 +4993,7 @@ void CAVIParser::AnalyzeXsubChunk( int hti, AVIStreamHeader* pash, const BYTE* p
 			+ ", right/bottom " + ToString( (DWORD)AVIGetLE16( q + 8 ) ) + "," + ToString( (DWORD)AVIGetLE16( q + 10 ) ) + ", second field offset " + ToString( (DWORD)AVIGetLE16( q + 12 ) ) );
 		std::string s = "Palette (RGB):";
 		for ( DWORD i = 0; i < 4; ++i )
-			s += " #" + AVIHex( ((DWORD)q[14 + 3 * i] << 16) | ((DWORD)q[15 + 3 * i] << 8) | q[16 + 3 * i], 6 );
+			s += " #" + HexDigits( ((DWORD)q[14 + 3 * i] << 16) | ((DWORD)q[15 + 3 * i] << 8) | q[16 + 3 * i], 6 );
 		if ( bAlpha )
 			s += ", Alpha " + ToString( (DWORD)q[26] ) + "/" + ToString( (DWORD)q[27] ) + "/" + ToString( (DWORD)q[28] ) + "/" + ToString( (DWORD)q[29] );
 		OSNodeCreateValue( htisub, s );
@@ -5162,7 +5138,7 @@ bool CAVIParser::RIFFDumpAvi_VideoExtraData( int hti, const my::BITMAPINFOHEADER
 		const DWORD nVersion = ((bh->biBitCount & 7) != 0 && bh->biBitCount != 12) ? 1u : (p[3] == 0 ? 2u : 3u);
 		htitmp = OSNodeCreateValue( hti, "40 ExtraData Huffyuv: Version " + ToString( nVersion ) + " (" + ToString( n ) + " bytes)" );
 		const DWORD nPredictor = p[0] & 63u;
-		OSNodeCreateValue( htitmp, "Method 0x" + AVIHex( p[0], 2 ) + ": Predictor " + ToString( nPredictor ) + " (" + (nPredictor < 3 ? asHfyuPredictor[nPredictor] : "unknown") + "), Decorrelate " + ((p[0] & 64) ? "yes" : "no") );
+		OSNodeCreateValue( htitmp, "Method " + HexNumber( p[0], 2 ) + ": Predictor " + ToString( nPredictor ) + " (" + (nPredictor < 3 ? asHfyuPredictor[nPredictor] : "unknown") + "), Decorrelate " + ((p[0] & 64) ? "yes" : "no") );
 		if ( nVersion == 3 )
 			OSNodeCreateValue( htitmp, "Bits per sample " + ToString( (DWORD)(p[1] >> 4) + 1 ) + ", Chroma shift h/v " + ToString( (DWORD)(p[1] & 3) ) + "/" + ToString( (DWORD)((p[1] >> 2) & 3) ) + ", YUV " + ((p[2] & 1) ? "yes" : "no") + ", Alpha " + ((p[2] & 4) ? "yes" : "no") );
 		else
@@ -5208,11 +5184,11 @@ bool CAVIParser::RIFFDumpAvi_VideoExtraData( int hti, const my::BITMAPINFOHEADER
 		return true;
 	}
 	if ( (HIFCC(fcc) == HIFCC(FCC('UL##')) || HIFCC(fcc) == HIFCC(FCC('UQ##')) || HIFCC(fcc) == HIFCC(FCC('UM##'))) && AVIVideoCodecName( fcc ) != nullptr ) { // FFmpeg utvideodec.c
-		const std::string sOrig = (n >= 8 ? "0x" + AVIHex( AVIGetBE32( p + 4 ), 8 ) : std::string());
+		const std::string sOrig = (n >= 8 ? HexNumber( AVIGetBE32( p + 4 ), 8 ) : std::string());
 		if ( n >= 16 ) {
 			const DWORD nFlags = AVIGetLE32( p + 12 );
 			htitmp = OSNodeCreateValue( hti, "40 ExtraData Ut Video: Encoder version " + ToString( (DWORD)p[3] ) + "." + ToString( (DWORD)p[2] ) + "." + ToString( (DWORD)p[1] ) + "." + ToString( (DWORD)p[0] ) + ", Original format " + sOrig + " (" + AVIBytesToText( p + 4, 4, false ) + ")" );
-			OSNodeCreateValue( htitmp, "Frame info size " + ToString( AVIGetLE32( p + 8 ) ) + ", Flags 0x" + AVIHex( nFlags, 8 ) + ": Slices " + ToString( (nFlags >> 24) + 1 ) + ", Compression " + ((nFlags & 1) ? "Huffman" : "none") + ", Interlaced " + ((nFlags & 0x800) ? "yes" : "no") );
+			OSNodeCreateValue( htitmp, "Frame info size " + ToString( AVIGetLE32( p + 8 ) ) + ", Flags " + HexNumber( nFlags, 8 ) + ": Slices " + ToString( (nFlags >> 24) + 1 ) + ", Compression " + ((nFlags & 1) ? "Huffman" : "none") + ", Interlaced " + ((nFlags & 0x800) ? "yes" : "no") );
 			if ( AVIGetLE32( p + 8 ) != 4 )
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected frame info size, 4 expected!" );
 		} else if ( n >= 8 ) // Ut Video Pro
@@ -5224,7 +5200,7 @@ bool CAVIParser::RIFFDumpAvi_VideoExtraData( int hti, const my::BITMAPINFOHEADER
 	if ( HIFCC(fcc) == HIFCC(FCC('M8##')) && AVIVideoCodecName( fcc ) != nullptr ) { // layout as written by FFmpeg magicyuvenc.c
 		if ( n >= 10 && memcmp( p, "MAGY", 4 ) == 0 ) {
 			static constexpr const char* asFormat[] = { "GBRP", "GBRAP", "YUV444P", "YUV422P", "YUV420P", "YUVA444P", "GRAY8" }; // 0x65..0x6b
-			htitmp = OSNodeCreateValue( hti, "40 ExtraData MagicYUV: Header size " + ToString( AVIGetLE32( p + 4 ) ) + ", Version " + ToString( (DWORD)p[8] ) + ", Format 0x" + AVIHex( p[9], 2 ) + " (" + (p[9] >= 0x65 && p[9] <= 0x6b ? asFormat[p[9] - 0x65] : "other") + ")" );
+			htitmp = OSNodeCreateValue( hti, "40 ExtraData MagicYUV: Header size " + ToString( AVIGetLE32( p + 4 ) ) + ", Version " + ToString( (DWORD)p[8] ) + ", Format " + HexNumber( p[9], 2 ) + " (" + (p[9] >= 0x65 && p[9] <= 0x6b ? asFormat[p[9] - 0x65] : "other") + ")" );
 			if ( n >= 24 )
 				OSNodeCreateValue( htitmp, "Size " + ToString( AVIGetLE32( p + 16 ) ) + "x" + ToString( AVIGetLE32( p + 20 ) ) + " (layout of FFmpeg's encoder, other encoders may differ)" );
 		} else
@@ -5327,9 +5303,9 @@ void CAVIParser::RIFFDumpAvi_AudioExtraData( int hti, const WAVEFORMATEX* wf, DW
 {
 	return GetAudioFormat( nTag ); // shared table (CodecNames.h)
 }
-/*static*/ bool CAVIParser::Probe( BYTE buffer[12] )
+/*static*/ bool CAVIParser::Probe( const BYTE buffer[12] )
 {
-	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
+	const FOURCC* fcc = reinterpret_cast<const FOURCC*>( buffer ); 
 	return ((fcc[0] == FCC('RIFF') || fcc[0] == FCC('RIFX')) && fcc[2] == FCC('AVI '));
 }
 

@@ -511,7 +511,7 @@ static std::string Vp9Text( const Vp9Frame& f )
 	if ( f.bSize )
 		s += ", " + Num( f.nW ) + "x" + Num( f.nH ) + (f.nRenderW && (f.nRenderW != f.nW || f.nRenderH != f.nH) ? " (render " + Num( f.nRenderW ) + "x" + Num( f.nRenderH ) + ")" : std::string());
 	if ( !f.bKey )
-		s += ", refresh 0x" + ToHexString( (BYTE)f.nRefresh );
+		s += ", refresh " + HexNumber( (BYTE)f.nRefresh );
 	if ( !f.bOk )
 		s += " (truncated)";
 	return s;

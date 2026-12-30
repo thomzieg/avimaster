@@ -112,7 +112,7 @@ bool CID3Parser::ReadID3v2(int hti, QWORD nMaxSize)
 			OSNodeCreateFlag(htitmp, "Flag Footer present", (flags & 0x10) != 0);
 	}
 	if ((flags & (nVersionMajor == 2 ? 0x3f : (nVersionMajor == 3 ? 0x1f : 0x0f))) != 0)
-		OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_WARNING, "Undefined header flags set: 0x" + ToHexString(flags));
+		OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_WARNING, "Undefined header flags set: " + HexNumber(flags));
 	if (((h[6] | h[7] | h[8] | h[9]) & 0x80) != 0)
 		OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_WARNING, "Tag size is not a valid syncsafe integer");
 	OSNodeCreateValue(htitmp, 3, "Tag size: " + ToString(nDeclared) + " (excl. header" + (bFooter ? " and footer)" : ")"));
@@ -158,7 +158,7 @@ bool CID3Parser::ReadID3v2(int hti, QWORD nMaxSize)
 					OSNodeCreateValue(htitmpeh, "Padding size: " + ToString(BE32(p + 6)));
 					if ((ef & 0x8000) != 0) {
 						if (ehs >= 10u)
-							OSNodeCreateValue(htitmpeh, "CRC: 0x" + ToHexString(BE32(p + 10)));
+							OSNodeCreateValue(htitmpeh, "CRC: " + HexNumber(BE32(p + 10)));
 						else
 							OSNodeCreateAlert(htitmpeh, CIOService::EPRIORITY::EP_ERROR, "CRC data missing");
 					}
@@ -178,7 +178,7 @@ bool CID3Parser::ReadID3v2(int hti, QWORD nMaxSize)
 					OSNodeCreateFlag(htitmpeh, "Flag CRC data present", (ef & 0x20) != 0);
 					OSNodeCreateFlag(htitmpeh, "Flag Tag restrictions", (ef & 0x10) != 0);
 					DWORD o = 5u + nFlagBytes;
-					static const BYTE bits[3] = { 0x40, 0x20, 0x10 };
+					static constexpr BYTE bits[3] = { 0x40, 0x20, 0x10 };
 					for (int i = 0; i < 3; ++i) {
 						if ((ef & bits[i]) == 0)
 							continue;
@@ -189,11 +189,11 @@ bool CID3Parser::ReadID3v2(int hti, QWORD nMaxSize)
 						const BYTE l = p[o];
 						if (bits[i] == 0x20 && l == 5) {
 							const QWORD crc = ((QWORD)(p[o + 1] & 0x7f) << 28) | SyncSafe(p + o + 2);
-							OSNodeCreateValue(htitmpeh, "CRC: 0x" + ToHexString(crc));
+							OSNodeCreateValue(htitmpeh, "CRC: " + HexNumber(crc));
 						} else if (bits[i] == 0x10 && l == 1) {
 							const BYTE r = p[o + 1];
-							static const char* sTagSize[4] = { "max 128 frames/1 MB", "max 64 frames/128 KB", "max 32 frames/40 KB", "max 32 frames/4 KB" };
-							OSNodeCreateValue(htitmpeh, "Restrictions: 0x" + ToHexString(r) + " (" + ToString(sTagSize[r >> 6]) + ", text encoding " + ((r & 0x20) ? "ISO-8859-1/UTF-8" : "any") + ")");
+							static constexpr const char* sTagSize[4] = { "max 128 frames/1 MB", "max 64 frames/128 KB", "max 32 frames/40 KB", "max 32 frames/4 KB" };
+							OSNodeCreateValue(htitmpeh, "Restrictions: " + HexNumber(r) + " (" + ToString(sTagSize[r >> 6]) + ", text encoding " + ((r & 0x20) ? "ISO-8859-1/UTF-8" : "any") + ")");
 						} else if (l > 0)
 							DumpBytes(p + o + 1, l, htitmpeh);
 						o += 1u + l;
@@ -465,7 +465,7 @@ void CID3Parser::DecodeFrame(int hti, const std::string& sId, const BYTE* p, DWO
 			}
 			const BYTE nFlags = p[o];
 			const BYTE nCount = p[o + 1];
-			OSNodeCreateValue(hti, "Flags: 0x" + ToHexString(nFlags));
+			OSNodeCreateValue(hti, "Flags: " + HexNumber(nFlags));
 			OSNodeCreateFlag(hti, "Flag Top-level", (nFlags & 0x02) != 0);
 			OSNodeCreateFlag(hti, "Flag Ordered", (nFlags & 0x01) != 0);
 			OSNodeCreateValue(hti, "Entry count: " + ToString(nCount));
@@ -531,7 +531,7 @@ void CID3Parser::DecodeTextFrame(int hti, const std::string& sId, BYTE enc, cons
 
 void CID3Parser::DecodeAPIC(int hti, const BYTE* p, DWORD n, bool bV22) const
 {
-	static const char* sTypes[21] = { "Other", "32x32 pixels file icon (PNG only)", "Other file icon", "Cover (front)", "Cover (back)", "Leaflet page",
+	static constexpr const char* sTypes[21] = { "Other", "32x32 pixels file icon (PNG only)", "Other file icon", "Cover (front)", "Cover (back)", "Leaflet page",
 		"Media (e.g. label side of CD)", "Lead artist/lead performer/soloist", "Artist/performer", "Conductor", "Band/Orchestra", "Composer",
 		"Lyricist/text writer", "Recording Location", "During recording", "During performance", "Movie/video screen capture",
 		"A bright coloured fish", "Illustration", "Band/artist logotype", "Publisher/Studio logotype" };
@@ -711,8 +711,8 @@ std::string CID3Parser::NextString(BYTE nEncoding, const BYTE* p, DWORD n, DWORD
 
 /*static*/ std::string CID3Parser::EncodingName(BYTE nEncoding)
 {
-	static const char* s[4] = { "ISO-8859-1", "UTF-16 with BOM", "UTF-16BE", "UTF-8" };
-	return "0x" + ToHexString(nEncoding) + " (" + (nEncoding < 4 ? ToString(s[nEncoding]) : std::string("undefined")) + ")";
+	static constexpr const char* s[4] = { "ISO-8859-1", "UTF-16 with BOM", "UTF-16BE", "UTF-8" };
+	return HexNumber(nEncoding) + " (" + (nEncoding < 4 ? ToString(s[nEncoding]) : std::string("undefined")) + ")";
 }
 
 /*static*/ bool CID3Parser::IsValidFrameId(const BYTE* p, int nLen)
@@ -992,7 +992,7 @@ bool CID3Parser::ReadID3v1Ext(int hti, const TRAILINGTAG& t) const
 	Field("Title", 4, 60);
 	Field("Artist", 64, 60);
 	Field("Album", 124, 60);
-	static const char* sSpeed[5] = { "unset", "slow", "medium", "fast", "hardcore" };
+	static constexpr const char* sSpeed[5] = { "unset", "slow", "medium", "fast", "hardcore" };
 	OSNodeCreateValue(htitmp, "Speed: " + ToString(b[184]) + " (" + (b[184] < 5 ? ToString(sSpeed[b[184]]) : std::string("undefined")) + ")");
 	Field("Genre", 185, 30);
 	Field("Start time", 215, 6);
@@ -1017,7 +1017,7 @@ bool CID3Parser::ReadAPEv2(int hti, const TRAILINGTAG& t) const
 	OSNodeCreateValue(htitmp, "Version: " + ToString(nVersion) + (nVersion == 2000 ? " (APEv2)" : (nVersion == 1000 ? " (APEv1)" : " (unknown)")));
 	OSNodeCreateValue(htitmp, 3, "Size: " + ToString(nSize) + " (items + footer)");
 	OSNodeCreateValue(htitmp, "Item count: " + ToString(nCount));
-	OSNodeCreateValue(htitmp, 3, "Flags: 0x" + ToHexString(nFlags));
+	OSNodeCreateValue(htitmp, 3, "Flags: " + HexNumber(nFlags));
 	OSNodeCreateFlag(htitmp, "Flag Header present", bHeader);
 	OSNodeCreateFlag(htitmp, "Flag Read only", (nFlags & 0x01) != 0);
 	if (bHeader && (memcmp(v.data(), "APETAGEX", 8) != 0 || (LE32(v.data() + 20) & 0x20000000) == 0))

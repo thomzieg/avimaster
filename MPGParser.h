@@ -19,7 +19,7 @@ public:
 	bool ReadFile(int hti) override;
 	bool ReadChunk(int hti, QWORD nChunkSize) override;
 	bool ESVideoAnalysis(int hti) const; // raw MPEG-1/2 video, MPEG-4 Visual or VC-1 elementary stream: whole stream through the codec module
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 	bool ParseMuxFrame( int hti, DWORD& nSize );
 
 protected:
@@ -247,5 +247,5 @@ protected:
 	bool LATMFile( int hti, QWORD nStart, QWORD nEnd );
 
 public:
-	static const WORD m_nMinHeaderSize;
+	static constexpr WORD m_nMinHeaderSize = 4;
 };

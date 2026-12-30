@@ -11,7 +11,7 @@ class CMKVParser final : public CParser
 public:
 	explicit CMKVParser( CIOService& ioservice );
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 protected:
 	bool ReadFile(int hti) override;
@@ -297,5 +297,5 @@ protected:
 	static constexpr size_t m_nMaxBlockAddDecoded = 3; // decoded BlockAdditions shown per track
 
 public:
-	static const WORD m_nMinHeaderSize;
+	static constexpr WORD m_nMinHeaderSize = static_cast<WORD>(sizeof(DWORD) + sizeof(DWORD) + sizeof(WORD));
 };

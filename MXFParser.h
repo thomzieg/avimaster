@@ -13,7 +13,7 @@ public:
 	explicit CMXFParser(CIOService& ioservice);
 
 	// header partition pack key at the start, or after a run-in of less than 64 KB
-	static bool Probe(BYTE buffer[12], const std::string& sFilename);
+	static bool Probe(const BYTE buffer[12], const std::string& sFilename);
 
 	using UL = std::array<BYTE, 16>;
 
@@ -136,8 +136,6 @@ protected:
 	static std::string Timestamp(const BYTE* p);
 	static std::string Version(const BYTE* p);
 	static std::string Rational(DWORD nNum, DWORD nDen);
-	static std::string Hex(const BYTE* p, size_t n, size_t nMax);
-	static std::string Hex32(DWORD n);
 	static std::string Timecode(__int64 nFrames, DWORD nBase, bool bDrop);
 	static std::string ElementName(const BYTE* key);
 	static std::string AVCProfileName(DWORD n);

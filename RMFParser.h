@@ -7,7 +7,7 @@ class CRMFParser final : public CRIFFParser
 public:
 	explicit CRMFParser( CIOService& ioservice );
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 protected:
 	bool ReadFile(int hti) override;
@@ -114,7 +114,7 @@ protected:
 	DWORD m_nMdprCount = 0;
 
 public:
-	static const WORD m_nMinHeaderSize;
+	static constexpr WORD m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) + sizeof( WORD ) );
 	static constexpr FOURCC m_fccRealAudio = 0xfd61722e; // '.ra\xfd'
 	static constexpr DWORD m_nId3v1Size = 128;
 	static constexpr DWORD m_nRmjeSize = 12;

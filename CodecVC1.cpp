@@ -120,10 +120,7 @@ static bool ParseStructC( const BYTE* p, size_t n, Vc1Seq& s )
 static void StructCLines( const Vc1Seq& s, const BYTE* p, size_t n, CCodecOutput& out )
 {
 	static constexpr const char* s_aQ[] = { "implicit", "explicit", "non-uniform", "uniform" };
-	std::string sHex;
-	for ( size_t i = 0; i < std::min<size_t>( n, 4 ); ++i )
-		sHex += ToHexString( p[i] );
-	out.Value( 2, "STRUCT_C (SMPTE 421M Annex J) " + sHex + ": profile " + Named( s.nProfile, Vc1ProfileName( s.nProfile ) ) + ", max B-frames " + Num( s.nMaxBFrames )
+	out.Value( 2, "STRUCT_C (SMPTE 421M Annex J) " + HexBytes( p, std::min<size_t>( n, 4 ) ) + ": profile " + Named( s.nProfile, Vc1ProfileName( s.nProfile ) ) + ", max B-frames " + Num( s.nMaxBFrames )
 		+ ", quantizer " + Named( s.nQuantizer, s_aQ[s.nQuantizer & 3] ) + ", FRMRTQ_POSTPROC " + Num( s.nFrmRtq ) + ", BITRTQ_POSTPROC " + Num( s.nBitRtq ) );
 	out.Value( 3, "LOOPFILTER " + Flag( s.bLoopFilter ) + ", MULTIRES " + Flag( s.bMultiRes ) + ", FASTUVMC " + Flag( s.bFastUvmc ) + ", EXTENDED_MV " + Flag( s.bExtendedMv )
 		+ ", DQUANT " + Num( s.nDquant ) + ", VSTRANSFORM " + Flag( s.bVsTransform ) + ", OVERLAP " + Flag( s.bOverlap ) + ", SYNCMARKER " + Flag( s.bSyncMarker )
@@ -390,13 +387,13 @@ bool DecodeVc1Advanced( std::span<const BYTE> data, CCodecOutput& out, VideoInfo
 			out.Value( 3, std::string( Vc1StartCodeName( c ) ) + " (" + Num( n ) + " bytes)" + (t.size() >= 4 ? ": \"" + t + "\"" : std::string()) );
 		} else {
 			const char* sName = Vc1StartCodeName( c );
-			out.Value( 3, "Start code 0x" + ToHexString( c ) + (sName ? " (" + std::string( sName ) + ")" : std::string( " (reserved)" )) );
+			out.Value( 3, "Start code " + HexNumber( c ) + (sName ? " (" + std::string( sName ) + ")" : std::string( " (reserved)" )) );
 		}
 	} );
 	if ( !bSeq )
-		out.Alert( ESeverity::Warning, "No VC-1 sequence header (0x0000010F) found!" );
+		out.Alert( ESeverity::Warning, "No VC-1 sequence header (0x0000010f) found!" );
 	else if ( !bEntry )
-		out.Alert( ESeverity::Info, "No entry point header (0x0000010E) after the sequence header." );
+		out.Alert( ESeverity::Info, "No entry point header (0x0000010e) after the sequence header." );
 	return bSeq && s.bValid;
 }
 
@@ -418,10 +415,7 @@ bool DecodeVc1StructC( std::span<const BYTE> data, CCodecOutput& out, VideoInfo*
 	if ( pInfo )
 		FillInfo( s, *pInfo );
 	if ( data.size() > 4 ) {
-		std::string sHex;
-		for ( size_t i = 4; i < data.size() && i < 36; ++i )
-			sHex += ToHexString( data[i] );
-		out.Value( 3, "Additional bytes after STRUCT_C (" + Num( data.size() - 4 ) + "): " + sHex + (data.size() > 36 ? "..." : "") );
+		out.Value( 3, "Additional bytes after STRUCT_C (" + Num( data.size() - 4 ) + "): " + HexBytes( data.data() + 4, data.size() - 4, 32 ) );
 	}
 	return true;
 }

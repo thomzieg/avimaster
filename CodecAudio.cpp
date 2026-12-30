@@ -9,28 +9,6 @@ namespace codec {
 std::string AudioNum( QWORD n ) { return ToString( n ); }
 void AudioAppend( std::string& s, const std::string& t, const char* sSep ) { if ( !t.empty() ) s += (s.empty() ? "" : sSep) + t; }
 
-std::string AudioHex( QWORD n, int nDigits )
-{
-	std::stringstream s;
-	s << "0x" << std::hex << std::uppercase << std::setfill( '0' ) << std::setw( nDigits ) << n;
-	return s.str();
-}
-
-std::string AudioHexBytes( const BYTE* p, size_t n, size_t nMax )
-{
-	static constexpr char s_x[] = "0123456789ABCDEF";
-	std::string s;
-	for ( size_t i = 0; i < n && i < nMax; ++i ) {
-		if ( i )
-			s += ' ';
-		s += s_x[p[i] >> 4];
-		s += s_x[p[i] & 15];
-	}
-	if ( n > nMax )
-		s += "...";
-	return s;
-}
-
 static std::string Seconds( double f )
 {
 	const QWORD ms = (QWORD)(f * 1000.0 + 0.5);
@@ -693,25 +671,14 @@ static void Flag( CCodecOutput& out, const char* s, bool b )
 		out.Value( 3, "- " + std::string( s ) );
 }
 
-static std::string GuidText( const BYTE* p )
-{
-	std::stringstream s;
-	s << std::hex << std::setfill( '0' ) << "{" << std::setw( 8 ) << LE32( p ) << "-" << std::setw( 4 ) << LE16( p + 4 ) << "-" << std::setw( 4 ) << LE16( p + 6 ) << "-";
-	for ( int i = 8; i < 16; ++i ) {
-		if ( i == 10 )
-			s << "-";
-		s << std::setw( 2 ) << (unsigned)p[i];
-	}
-	s << "}";
-	return s.str();
-}
+static std::string GuidText( const BYTE* p ) { GUID g; memcpy( &g, p, sizeof( g ) ); return ToString( g ); }
 
 bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutput& out, AudioInfo* pInfo )
 {
 	const BYTE* p = extra.data();
 	const size_t nSize = extra.size();
 	auto WmaOptions = [&out]( WORD w ) {
-		out.Begin( 1, "EncodeOptions: 0x" + ToHexString( w ) );
+		out.Begin( 1, "EncodeOptions: " + HexNumber( w ) );
 		Flag( out, "UseExpVLC", (w & 0x0001) != 0 );
 		Flag( out, "UseBitReservoir", (w & 0x0002) != 0 );
 		Flag( out, "UseVariableBlockLength", (w & 0x0004) != 0 );
@@ -742,16 +709,16 @@ bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutpu
 		nExpected = 18;
 		if ( nSize >= nExpected ) {
 			out.Value( 1, "ValidBitsPerSample: " + AudioNum( LE16( p ) ) );
-			out.Value( 1, "ChannelMask: 0x" + ToHexString( LE32( p + 2 ) ) + " (" + ChannelMaskText( LE32( p + 2 ) ) + ")" );
-			out.Value( 1, "Reserved1: 0x" + ToHexString( LE32( p + 6 ) ) );
-			out.Value( 1, "Reserved2: 0x" + ToHexString( LE32( p + 10 ) ) );
+			out.Value( 1, "ChannelMask: " + HexNumber( LE32( p + 2 ) ) + " (" + ChannelMaskText( LE32( p + 2 ) ) + ")" );
+			out.Value( 1, "Reserved1: " + HexNumber( LE32( p + 6 ) ) );
+			out.Value( 1, "Reserved2: " + HexNumber( LE32( p + 10 ) ) );
 			const WORD w = LE16( p + 14 );
-			out.Begin( 1, "EncodeOptions: 0x" + ToHexString( w ) );
+			out.Begin( 1, "EncodeOptions: " + HexNumber( w ) );
 			out.Value( 1, "MaxSubframes: " + AudioNum( 1ull << ((w & 0x0038) >> 3) ) );
 			Flag( out, "LengthPrefix", (w & 0x0040) != 0 );
 			Flag( out, "DynamicRangeCompression", (w & 0x0080) != 0 );
 			out.End();
-			out.Value( 1, "Reserved3: 0x" + ToHexString( LE16( p + 16 ) ) );
+			out.Value( 1, "Reserved3: " + HexNumber( LE16( p + 16 ) ) );
 			if ( pInfo )
 				pInfo->nChannelMask = LE32( p + 2 );
 			bDecoded = true;
@@ -761,7 +728,7 @@ bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutpu
 		nExpected = 12;
 		if ( nSize >= nExpected ) {
 			out.Value( 1, "ID: " + AudioNum( LE16( p ) ) + (LE16( p ) == 1 ? " (MPEGLAYER3_ID_MPEG)" : "") );
-			out.Value( 1, "Flags: 0x" + ToHexString( LE32( p + 2 ) ) );
+			out.Value( 1, "Flags: " + HexNumber( LE32( p + 2 ) ) );
 			out.Value( 1, "BlockSize: " + AudioNum( LE16( p + 6 ) ) );
 			out.Value( 1, "FramesPerBlock: " + AudioNum( LE16( p + 8 ) ) );
 			out.Value( 1, "CodecDelay: " + AudioNum( LE16( p + 10 ) ) );
@@ -772,10 +739,10 @@ bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutpu
 		nExpected = 22;
 		if ( nSize >= nExpected ) {
 			const WORD nLayer = LE16( p );
-			out.Value( 1, "HeadLayer: 0x" + ToHexString( nLayer ) + (nLayer == 1 ? " (Layer I)" : nLayer == 2 ? " (Layer II)" : nLayer == 4 ? " (Layer III)" : "") );
+			out.Value( 1, "HeadLayer: " + HexNumber( nLayer ) + (nLayer == 1 ? " (Layer I)" : nLayer == 2 ? " (Layer II)" : nLayer == 4 ? " (Layer III)" : "") );
 			out.Value( 1, "HeadBitrate: " + AudioNum( LE32( p + 2 ) ) );
-			out.Value( 1, "HeadMode: 0x" + ToHexString( LE16( p + 6 ) ) + ", HeadModeExt: 0x" + ToHexString( LE16( p + 8 ) ) + ", HeadEmphasis: " + AudioNum( LE16( p + 10 ) )
-				+ ", HeadFlags: 0x" + ToHexString( LE16( p + 12 ) ) );
+			out.Value( 1, "HeadMode: " + HexNumber( LE16( p + 6 ) ) + ", HeadModeExt: " + HexNumber( LE16( p + 8 ) ) + ", HeadEmphasis: " + AudioNum( LE16( p + 10 ) )
+				+ ", HeadFlags: " + HexNumber( LE16( p + 12 ) ) );
 			bDecoded = true;
 		}
 		break;
@@ -784,7 +751,7 @@ bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutpu
 		if ( nSize >= nExpected ) {
 			static constexpr const char* s_aType[] = { "raw", "ADTS", "ADIF", "LOAS" };
 			const WORD nType = LE16( p );
-			out.Value( 1, "PayloadType: " + AudioNum( nType ) + (nType < 4 ? " (" + std::string( s_aType[nType] ) + ")" : std::string()) + ", AudioProfileLevelIndication: 0x" + ToHexString( LE16( p + 2 ) )
+			out.Value( 1, "PayloadType: " + AudioNum( nType ) + (nType < 4 ? " (" + std::string( s_aType[nType] ) + ")" : std::string()) + ", AudioProfileLevelIndication: " + HexNumber( LE16( p + 2 ) )
 				+ ", StructType: " + AudioNum( LE16( p + 4 ) ) );
 			if ( nSize > 12 && nType == 0 )
 				DecodeAudioSpecificConfig( extra.subspan( 12 ), out, pInfo );
@@ -801,11 +768,11 @@ bool DecodeWaveFormatExtra( DWORD nTag, std::span<const BYTE> extra, CCodecOutpu
 		nExpected = 22;
 		if ( nSize >= nExpected ) {
 			out.Value( 1, "ValidBitsPerSample: " + AudioNum( LE16( p ) ) );
-			out.Value( 1, "ChannelMask: 0x" + ToHexString( LE32( p + 2 ) ) + " (" + ChannelMaskText( LE32( p + 2 ) ) + ")" );
+			out.Value( 1, "ChannelMask: " + HexNumber( LE32( p + 2 ) ) + " (" + ChannelMaskText( LE32( p + 2 ) ) + ")" );
 			const std::string sGuid = GuidText( p + 6 );
 			std::string s = "SubFormat: " + sGuid;
 			if ( sGuid.length() == 38 && sGuid.substr( 9 ) == "-0000-0010-8000-00aa00389b71}" )
-				s += " (FormatTag 0x" + ToHexString( LE16( p + 6 ) ) + ")";
+				s += " (FormatTag " + HexNumber( LE16( p + 6 ) ) + ")";
 			out.Value( 1, s );
 			if ( pInfo ) {
 				pInfo->nChannelMask = LE32( p + 2 );
@@ -838,7 +805,7 @@ bool DecodeDvdLpcmHeader( std::span<const BYTE> pl, CCodecOutput& out, LpcmInfo*
 	out.Value( 2, "LPCM: " + (nBits ? AudioNum( nBits ) + " bit" : std::string( "reserved quantization" )) + ", " + AudioNum( nRate ) + " Hz, " + AudioNum( nCh ) + " channel(s)"
 		+ (nBits ? ", " + AudioNum( (QWORD)nBits * nRate * nCh / 1000 ) + " kbit/s" : std::string()) );
 	out.Value( 3, "number_of_frame_headers " + AudioNum( pl[0] ) + ", first_access_unit_pointer " + AudioNum( BE16( pl.data() + 1 ) ) + ", emphasis " + AudioNum( pl[3] >> 7 ) + ", mute " + AudioNum( (pl[3] >> 6) & 1 )
-		+ ", frame_number " + AudioNum( pl[3] & 0x1F ) + ", dynamic_range " + AudioHex( pl[5], 2 ) );
+		+ ", frame_number " + AudioNum( pl[3] & 0x1F ) + ", dynamic_range " + HexNumber( pl[5], 2 ) );
 	const bool bValid = nQuant != 3 && nCh <= 8;
 	if ( !bValid )
 		out.Alert( ESeverity::Warning, "Invalid LPCM header" );

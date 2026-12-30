@@ -20,14 +20,6 @@ namespace codec {
 static std::string Num( QWORD n ) { return ToString( n ); }
 static std::string SNum( long long n ) { return ToString( n ); }
 static std::string Flag( bool b ) { return b ? "1" : "0"; }
-static std::string Hex( QWORD n, int nDigits )
-{
-	std::stringstream s;
-	s.fill( '0' );
-	s.flags( std::ios::right );
-	s << std::hex << std::uppercase << std::setw( nDigits ) << n;
-	return "0x" + s.str();
-}
 static std::string Fixed( double f, int nDigits )
 {
 	std::stringstream s;
@@ -1087,7 +1079,7 @@ static void AvcSpsOutput( const AvcSps& s, CCodecOutput& out )
 	std::string sFlags;
 	for ( int i = 0; i < 6; ++i )
 		sFlags += (s.nConstraints & (0x80 >> i)) ? "1" : "0";
-	out.Value( 3, "profile_idc " + Named( s.nProfile, p ) + ", constraint_set0..5 flags " + sFlags + " (" + Hex( s.nConstraints, 2 ) + "), level_idc " + Num( s.nLevel )
+	out.Value( 3, "profile_idc " + Named( s.nProfile, p ) + ", constraint_set0..5 flags " + sFlags + " (" + HexNumber( s.nConstraints, 2 ) + "), level_idc " + Num( s.nLevel )
 		+ " (" + AvcLevelName( s.nLevel, s.nConstraints, s.nProfile ) + ")" );
 	if ( !p )
 		out.Alert( ESeverity::Warning, "Unknown profile_idc " + Num( s.nProfile ) + "!" );
@@ -1717,7 +1709,7 @@ static void HevcSpsOutput( const HevcSps& s, CCodecOutput& out )
 	if ( s.bExtPresent ) {
 		std::string e;
 		if ( s.bRangeExt )
-			Append( e, "range extension (flags " + Hex( s.nRangeFlags, 3 ) + ")" );
+			Append( e, "range extension (flags " + HexNumber( s.nRangeFlags, 3 ) + ")" );
 		if ( s.bMultilayerExt )
 			Append( e, "multi-layer" );
 		if ( s.b3dExt )
@@ -2671,17 +2663,17 @@ static std::string DecodeT35Ex( const BYTE* p, size_t n, T35Facts& f )
 		return "empty";
 	size_t pos = 0;
 	const unsigned nCountry = p[pos++];
-	std::string s = "country code 0x" + ToHexString( (BYTE)nCountry ) + (nCountry == 0xB5 ? " (United States)" : nCountry == 0x26 ? " (China)" : "");
+	std::string s = "country code " + HexNumber( (BYTE)nCountry ) + (nCountry == 0xB5 ? " (United States)" : nCountry == 0x26 ? " (China)" : "");
 	if ( nCountry == 0xFF ) {
 		if ( pos >= n )
 			return s + ", truncated!";
-		s += ", extension 0x" + ToHexString( p[pos++] );
+		s += ", extension " + HexNumber( p[pos++] );
 	}
 	if ( pos + 2 > n )
 		return s + ", truncated!";
 	const DWORD nProvider = BE16( p + pos );
 	pos += 2;
-	s += ", provider code 0x" + ToHexString( (WORD)nProvider ) + (nProvider == 0x003C ? " (Samsung)" : nProvider == 0x003B ? " (Dolby)"
+	s += ", provider code " + HexNumber( (WORD)nProvider ) + (nProvider == 0x003C ? " (Samsung)" : nProvider == 0x003B ? " (Dolby)"
 		: (nCountry == 0xB5 && nProvider == 0x0031) ? " (ATSC)" : (nCountry == 0xB5 && nProvider == 0x002F) ? " (DirecTV)" : "");
 	if ( nCountry == 0xB5 && (nProvider == 0x0031 || nProvider == 0x002F) ) {
 		if ( nProvider == 0x002F ) { // DirecTV: user_data_type_code directly
@@ -2703,7 +2695,7 @@ static std::string DecodeT35Ex( const BYTE* p, size_t n, T35Facts& f )
 				f.bBar = true;
 				return s + ", GA94, bar data";
 			}
-			return s + ", GA94, user_data_type_code " + Hex( nType, 2 );
+			return s + ", GA94, user_data_type_code " + HexNumber( nType, 2 );
 		}
 		if ( nId == 0x44544731 ) { // 'DTG1'
 			f.bAfd = true;
@@ -2716,13 +2708,13 @@ static std::string DecodeT35Ex( const BYTE* p, size_t n, T35Facts& f )
 			f.nAfd = p[pos + 1] & 0x0F;
 			return s + ", active format description (DTG1): " + Named( (unsigned)f.nAfd, AfdName( (unsigned)f.nAfd ) );
 		}
-		return s + ", user identifier " + Hex( nId, 8 ) + ", " + Num( n - pos ) + " payload bytes";
+		return s + ", user identifier " + HexNumber( nId, 8 ) + ", " + Num( n - pos ) + " payload bytes";
 	}
 	if ( pos + 2 > n )
 		return s + ", truncated!";
 	const DWORD nOriented = BE16( p + pos );
 	pos += 2;
-	s += ", provider oriented code 0x" + ToHexString( (WORD)nOriented );
+	s += ", provider oriented code " + HexNumber( (WORD)nOriented );
 	if ( nCountry == 0x26 && nProvider == 0x0004 && nOriented == 0x0005 ) {
 		f.bHdrVivid = true;
 		return s + " (HDR Vivid, CUVA 005), " + Num( n - pos ) + " payload bytes";
@@ -2870,9 +2862,7 @@ static void DecodeSeiPayload( EH26x e, unsigned nType, const BYTE* p, size_t n, 
 			m.sText = "truncated!";
 			break;
 		}
-		std::string sUuid;
-		for ( int i = 0; i < 16; ++i )
-			sUuid += ToHexString( p[i] ) + ((i == 3 || i == 5 || i == 7 || i == 9) ? "-" : "");
+		const std::string sUuid = UuidToString( p );
 		bool bPrintable = false;
 		const std::string s = AsciiText( p + 16, n - 16, 65536, bPrintable );
 		if ( bPrintable && IsEncoderString( s ) ) {
@@ -4766,7 +4756,7 @@ struct CH26xStream::CImpl {
 		const unsigned nLen = r.U8() & 3u;
 		info.bConfig = true;
 		o.Value( 2, "configurationVersion " + Num( nVersion ) + ", AVCProfileIndication " + Named( nProfile, AvcProfileName( nProfile, nCompat ) ) + ", profile_compatibility "
-			+ Hex( nCompat, 2 ) + ", AVCLevelIndication " + Num( nLevel ) + " (" + AvcLevelName( nLevel, nCompat, nProfile ) + "), NAL length size " + Num( nLen + 1 ) );
+			+ HexNumber( nCompat, 2 ) + ", AVCLevelIndication " + Num( nLevel ) + " (" + AvcLevelName( nLevel, nCompat, nProfile ) + "), NAL length size " + Num( nLen + 1 ) );
 		if ( nVersion != 1 )
 			o.Alert( ESeverity::Warning, "configurationVersion " + Num( nVersion ) + " is not 1!" );
 		LengthSize( nLen, o );
@@ -4821,7 +4811,7 @@ struct CH26xStream::CImpl {
 			if ( ps->nLevel != nLevel )
 				o.Alert( ESeverity::Warning, "AVCLevelIndication " + Num( nLevel ) + " differs from level_idc " + Num( ps->nLevel ) + " of the SPS!" );
 			if ( ps->nConstraints != nCompat )
-				o.Alert( ESeverity::Info, "profile_compatibility " + Hex( nCompat, 2 ) + " differs from the constraint flags " + Hex( ps->nConstraints, 2 ) + " of the SPS." );
+				o.Alert( ESeverity::Info, "profile_compatibility " + HexNumber( nCompat, 2 ) + " differs from the constraint flags " + HexNumber( ps->nConstraints, 2 ) + " of the SPS." );
 		}
 		TrailingBytes( r, o );
 		return true;
@@ -4846,7 +4836,7 @@ struct CH26xStream::CImpl {
 		const unsigned nConst = c >> 6, nTemporal = (c >> 3) & 7, bNested = (c >> 2) & 1;
 		info.bConfig = true;
 		o.Value( 2, "configurationVersion " + Num( nVersion ) + ", general_profile_space " + Num( nSpace ) + ", tier " + (nTier ? "High" : "Main") + ", general_profile_idc "
-			+ Named( nProfile, HevcProfileName( nProfile ) ) + ", compatibility flags " + Hex( nCompat, 8 ) + ", constraint flags " + Hex( nConstraint, 12 ) + ", general_level_idc "
+			+ Named( nProfile, HevcProfileName( nProfile ) ) + ", compatibility flags " + HexNumber( nCompat, 8 ) + ", constraint flags " + HexNumber( nConstraint, 12 ) + ", general_level_idc "
 			+ Num( nLevel ) + " (" + HevcLevelName( nLevel ) + ")" );
 		static constexpr const char* s_aPar[] = { "mixed/unknown", "slice", "tile", "wavefront" };
 		o.Value( 2, "chroma_format_idc " + Named( nChroma, ChromaFormatName( nChroma ) ) + ", bit depth luma " + Num( nDepthY ) + ", chroma " + Num( nDepthC )
@@ -4894,7 +4884,7 @@ struct CH26xStream::CImpl {
 	bool VvcC( const BYTE* p, size_t n, CCodecOutput& o )
 	{
 		if ( n >= 4 && p[0] == 0 ) { // FullBox version and flags (ISO/IEC 14496-15 11.2.4.2)
-			o.Value( 3, "version " + Num( p[0] ) + ", flags " + Hex( BE24( p + 1 ), 6 ) );
+			o.Value( 3, "version " + Num( p[0] ) + ", flags " + HexNumber( BE24( p + 1 ), 6 ) );
 			p += 4;
 			n -= 4;
 		}

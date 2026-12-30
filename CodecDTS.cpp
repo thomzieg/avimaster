@@ -219,7 +219,7 @@ bool DecodeDdts( std::span<const BYTE> p, CCodecOutput& out, AudioInfo* pInfo, s
 			AudioAppend( s, s_asSpeakers[i], " " );
 			nChannels += strchr( s_asSpeakers[i], '/' ) ? 2u : 1u;
 		}
-	out.Value( 2, "ChannelLayout: " + AudioHex( nLayout, 4 ) + (s.empty() ? std::string() : " (" + s + ", " + AudioNum( nChannels ) + " channels)") );
+	out.Value( 2, "ChannelLayout: " + HexNumber( nLayout, 4 ) + (s.empty() ? std::string() : " (" + s + ", " + AudioNum( nChannels ) + " channels)") );
 	out.Value( 3, "MultiAssetFlag: " + AudioNum( b.Bits( 1 ) ) );
 	out.Value( 3, "LBRDurationMod: " + AudioNum( b.Bits( 1 ) ) );
 	const bool bReservedBox = b.Bit();

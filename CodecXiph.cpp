@@ -261,7 +261,7 @@ bool DecodeFlacStreamInfo( std::span<const BYTE> s, CCodecOutput& out, AudioInfo
 	out.Value( 2, "Channels: " + AudioNum( nChannels ) );
 	out.Value( 2, "BitsPerSample: " + AudioNum( nBits ) );
 	out.Value( 2, "TotalSamples: " + AudioNum( nTotal ) );
-	out.Value( 3, "MD5 (16 bytes): " + AudioHexBytes( p + 18, 16 ) );
+	out.Value( 3, "MD5 (16 bytes): " + HexBytes( p + 18, 16, 16, "" ) );
 	if ( pInfo ) {
 		pInfo->bHeader = true;
 		pInfo->nSampleRate = nRate;
@@ -289,7 +289,7 @@ bool DecodeFlacMetadata( std::span<const BYTE> s, CCodecOutput& out, AudioInfo* 
 		if ( nType == 0 && nLen >= 34 )
 			bStreamInfo = DecodeFlacStreamInfo( std::span<const BYTE>( p, nLen ), out, pInfo );
 		else
-			out.Value( 3, "Metadata Block Type " + AudioNum( nType ) + " (" + AudioNum( nLen ) + " bytes): " + AudioHexBytes( p, nLen ) );
+			out.Value( 3, "Metadata Block Type " + AudioNum( nType ) + " (" + AudioNum( nLen ) + " bytes): " + HexBytes( p, nLen, 32 ) );
 		i += 4 + nLen;
 	}
 	if ( !bStreamInfo )

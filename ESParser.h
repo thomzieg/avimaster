@@ -13,7 +13,7 @@ class CRawVideoParser final : public CParser
 public:
 	explicit CRawVideoParser( CIOService& ioservice );
 
-	static bool Probe(BYTE buffer[12], const std::string& sFilename);
+	static bool Probe(const BYTE buffer[12], const std::string& sFilename);
 
 protected:
 	bool ReadFile(int hti) override;

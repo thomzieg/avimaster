@@ -224,7 +224,7 @@ bool DecodeAudioSpecificConfig( std::span<const BYTE> asc, CCodecOutput& out, Au
 	CBitReader b( asc );
 	AacConfig c;
 	const bool bOK = ParseAudioSpecificConfig( b, c, &out, asc.size() * 8 );
-	out.Value( 3, "AudioSpecificConfig: " + AudioHexBytes( asc.data(), asc.size(), 64 ) );
+	out.Value( 3, "AudioSpecificConfig: " + HexBytes( asc.data(), asc.size(), 64 ) );
 	if ( pConfig )
 		*pConfig = c;
 	if ( pInfo && bOK ) {

@@ -259,6 +259,9 @@ struct GUID {
 		const PathParts p = SplitPath( sFilepath );
 		return p.sName + p.sExt;
 	}
+	// Hexadecimal output of the whole program: lower case digits.
+	// ToHexString()/HexDigits(): digits only, HexNumber(): numbers, flags, IDs and positions as 0x + padded digits,
+	// HexBytes(): raw data as "0a 1b 2c ...", UuidToString(): 16 bytes in file order (GUIDs in Microsoft byte order: ToString( GUID ))
 	// zero padded to the size of the type, negative values as two's complement
 	template<typename T> static inline std::string ToHexString( T t )
 	{
@@ -272,6 +275,27 @@ struct GUID {
 			s << std::hex << std::setw( sizeof( t ) * 2 ) << t;
 			return s.str();
 		}
+	}
+	template<typename T> inline std::string HexNumber( T t ) { return "0x" + ToHexString( t ); }
+	inline std::string HexDigits( QWORD n, int nDigits ) { return std::format( "{:0{}x}", n, nDigits ); }
+	inline std::string HexNumber( QWORD n, int nDigits ) { return "0x" + HexDigits( n, nDigits ); }
+	inline std::string HexBytes( const BYTE* p, size_t n, size_t nMax = static_cast<size_t>( -1 ), std::string_view sSeparator = " " )
+	{
+		static constexpr char s_aDigits[] = "0123456789abcdef";
+		std::string s;
+		for ( size_t i = 0; i < n && i < nMax; ++i ) {
+			if ( i > 0 )
+				s += sSeparator;
+			s += s_aDigits[p[i] >> 4];
+			s += s_aDigits[p[i] & 15];
+		}
+		if ( n > nMax )
+			s += " ...";
+		return s;
+	}
+	inline std::string UuidToString( const BYTE* p )
+	{
+		return HexBytes( p, 4, 4, "" ) + '-' + HexBytes( p + 4, 2, 2, "" ) + '-' + HexBytes( p + 6, 2, 2, "" ) + '-' + HexBytes( p + 8, 2, 2, "" ) + '-' + HexBytes( p + 10, 6, 6, "" );
 	}
 	inline std::string FCCToString( FOURCC fcc ) { const BYTE* p = reinterpret_cast<const BYTE*>( &fcc ); std::string s = "'"; s += !isprint(p[0]) ? ' ' : (char)p[0]; s += !isprint(p[1]) ? ' ' : (char)p[1]; s += !isprint(p[2]) ? ' ' : (char)p[2]; s += !isprint(p[3]) ? ' ' : (char)p[3]; s+= '\''; return s; };
 	inline std::string DurationToLengthString( DWORD lengthms, double fps ) { if ( fps < 0.01 ) return "\?\?\? fps < 0.01"; std::stringstream s; s.fill( '0' ); s.flags( std::ios::right ); s << (int)((double)lengthms / 1000 / 60 / 60) << ':' << std::setw(2) << (int)((double)lengthms / 1000 / 60)%60 << ':' << std::setw(2) << (int)((double)lengthms / 1000)%60 << ':' << std::setw(2) << (int)(fmod( (double)lengthms / 1000, fps ) + .5); s << std::setiosflags(std::ios::fixed) << std::setw(0) << std::setprecision(2) << " (" << fps << " fps" << (fps == 25.0 ? ", PAL)" : ((int)(fps * 100) == 2997 || fps == 30.0 ? ", NTSC)" : ")")); return s.str(); }

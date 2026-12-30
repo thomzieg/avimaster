@@ -498,7 +498,7 @@ public:
 		if ( m_nSecondField )
 			out.Alert( ESeverity::Warning, Num( m_nSecondField ) + " samples start with the second field of an interlaced frame" + First( m_nFirstSecondField ) + "!" );
 		if ( m_nNoEof )
-			out.Alert( ESeverity::Warning, Num( m_nNoEof ) + " of " + Num( m_nEofChecked ) + " frames do not end with the end of frame marker 0x600DC0DE (truncated or padded)"
+			out.Alert( ESeverity::Warning, Num( m_nNoEof ) + " of " + Num( m_nEofChecked ) + " frames do not end with the end of frame marker 0x600dc0de (truncated or padded)"
 				+ First( m_nFirstNoEof ) + "!" );
 		if ( m_nNoHeader )
 			out.Alert( ESeverity::Error, Num( m_nNoHeader ) + " samples without a VC-3 header prefix" + First( m_nFirstNoHeader ) + "!" );

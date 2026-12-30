@@ -12,7 +12,7 @@ class CFLVParser final : public CParser
 public:
 	explicit CFLVParser( CIOService& ioservice );
 
-	static bool Probe(BYTE buffer[12]); // "FLV" + version 1
+	static bool Probe(const BYTE buffer[12]); // "FLV" + version 1
 
 protected:
 	bool ReadFile(int hti) override;

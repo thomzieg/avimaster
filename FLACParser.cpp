@@ -9,12 +9,12 @@ CFLACParser::CFLACParser( CIOService& ioservice ) : CParser(ioservice)
 {
 }
 
-/*static*/ bool CFLACParser::Probe(BYTE buffer[12])
+/*static*/ bool CFLACParser::Probe(const BYTE buffer[12])
 {
 	return buffer[0] == 'f' && buffer[1] == 'L' && buffer[2] == 'a' && buffer[3] == 'C';
 }
 
-/*static*/ bool CFLACParser::ProbeID3(BYTE buffer[12], const std::string& sFilename)
+/*static*/ bool CFLACParser::ProbeID3(const BYTE buffer[12], const std::string& sFilename)
 {
 	if (buffer[0] != 'I' || buffer[1] != 'D' || buffer[2] != '3')
 		return false;
@@ -112,7 +112,7 @@ CFLACParser::CFLACParser( CIOService& ioservice ) : CParser(ioservice)
 	return false;
 }
 
-/*static*/ bool CFLACParser::ProbeOther(BYTE buffer[12], const std::string& sFilename)
+/*static*/ bool CFLACParser::ProbeOther(const BYTE buffer[12], const std::string& sFilename)
 {
 	const bool bSync = (buffer[0] == 0xFF && (buffer[1] & 0xFE) == 0xF8);
 	const bool bExt = HasFlacExtension(sFilename);
@@ -163,14 +163,6 @@ CFLACParser::CFLACParser( CIOService& ioservice ) : CParser(ioservice)
 	std::stringstream s;
 	s << std::fixed << std::setprecision(nDigits) << f;
 	return s.str();
-}
-
-/*static*/ std::string CFLACParser::HexBytes(const BYTE* p, size_t n)
-{
-	std::string s;
-	for (size_t i = 0; i < n; ++i)
-		s += ToHexString(p[i]);
-	return s;
 }
 
 /*static*/ std::string CFLACParser::BlockTypeName(BYTE nType)
@@ -349,7 +341,7 @@ void CFLACParser::DecodeStreamInfo(int hti, const BYTE* p, DWORD n)
 	bool bZero = true;
 	for (DWORD i = 18; i < 34; ++i)
 		bZero &= (p[i] == 0);
-	OSNodeCreateValue(hti, "MD5 of the unencoded audio: " + (bZero ? std::string("not set (all zero)") : HexBytes(p + 18, 16)));
+	OSNodeCreateValue(hti, "MD5 of the unencoded audio: " + (bZero ? std::string("not set (all zero)") : HexBytes(p + 18, 16, 16, "")));
 	if (si.nMinBlock < 16)
 		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "Minimum block size < 16!");
 	if (si.nMaxBlock < si.nMinBlock)
@@ -382,7 +374,7 @@ void CFLACParser::DecodeApplication(int hti, const BYTE* p, DWORD n) const
 	case 0x696d6167: sName = " (image)"; break; // 'imag'
 	default: break;
 	}
-	OSNodeCreateValue(hti, "Application ID: '" + AsciiText(p, 4) + "' (0x" + ToHexString(nID) + ")" + sName + ", " + ToString(n - 4) + " bytes of data");
+	OSNodeCreateValue(hti, "Application ID: '" + AsciiText(p, 4) + "' (" + HexNumber(nID) + ")" + sName + ", " + ToString(n - 4) + " bytes of data");
 	if (n > 4 && Settings.nVerbosity >= 3)
 		DumpBytes(p + 4, std::min<DWORD>(n - 4, 32), hti);
 }
@@ -658,7 +650,7 @@ void CFLACParser::FinishFrame(int hti, QWORD nPos, QWORD nEnd, const FRAMEHEADER
 		OSNodeCreateValue(htiFrame, (h.bVariable ? "variable blocksize, sample number " : "fixed blocksize, frame number ") + ToString(h.nNumber)
 			+ ", block size " + ToString(h.nBlockSize) + ", sample rate " + (h.nSampleRate ? ToString(h.nSampleRate) + " Hz" : std::string("from STREAMINFO"))
 			+ ", channels " + ToString(h.nChannels) + " (" + ChannelAssignmentName(h.nChannelAssignment) + "), bits per sample " + (h.nBits ? ToString(h.nBits) : std::string("from STREAMINFO")));
-		OSNodeCreateValue(htiFrame, "Header " + ToString(h.nHeaderSize) + " bytes, CRC-8 0x" + ToHexString(h.nCRC8) + " ok, CRC-16 " + (bCRC16Ok ? "ok" : "ERROR")
+		OSNodeCreateValue(htiFrame, "Header " + ToString(h.nHeaderSize) + " bytes, CRC-8 " + HexNumber(h.nCRC8) + " ok, CRC-16 " + (bCRC16Ok ? "ok" : "ERROR")
 			+ (nSub >= 0 ? ", first subframe " + SubframeTypeName((BYTE)nSub) : std::string()));
 		if (!sProblem.empty())
 			OSNodeCreateAlert(htiFrame, CIOService::EPRIORITY::EP_ERROR, sProblem + "!");
@@ -701,7 +693,7 @@ bool CFLACParser::ScanFrames(int hti, QWORD nStart, QWORD nEnd)
 		FRAMEHEADER h;
 		const DWORD n = (DWORD)std::min<QWORD>(sizeof(hb), nEnd - S);
 		if (n >= 6 && ReadAt(S, hb, n) && ParseFrameHeader(hb, n, h))
-			OSNodeCreateAlert(htiFrames, CIOService::EPRIORITY::EP_ERROR, "CRC-8 error in the first frame header (0x" + ToHexString(h.nCRC8) + ", calculated 0x" + ToHexString(codec::Crc8(hb, h.nHeaderSize - 1)) + ")!");
+			OSNodeCreateAlert(htiFrames, CIOService::EPRIORITY::EP_ERROR, "CRC-8 error in the first frame header (" + HexNumber(h.nCRC8) + ", calculated " + HexNumber(codec::Crc8(hb, h.nHeaderSize - 1)) + ")!");
 		else
 			OSNodeCreateAlert(htiFrames, CIOService::EPRIORITY::EP_ERROR, "No valid frame header at the start of the audio data!");
 		QWORD p = S + 1;

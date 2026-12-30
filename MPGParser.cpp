@@ -61,8 +61,6 @@
 // -v4 -o -mt -rs0x200 "d:\testavis\mpeg\priv_dat.ts" output.0x200.mpg >priv_dat.txt
 
 
-/*static*/ const WORD CMPGParser::m_nMinHeaderSize = 4;
-
 #define TRANSPORT_SYNC_BYTE      0x47
 #define PROGRAM_STREAM_MAP       0xBC
 #define PRIVATE_STREAM_1         0xBD
@@ -391,36 +389,36 @@ bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 // Transport Stream / Program Stream analysis: PSI/SI tables, elementary stream headers, timeline
 // All decoders work on bounded memory buffers, file data never triggers ASSERTs (alerts instead).
 
-static const DWORD MPG_MAX_PES_DECODE = 3;          // PES packets per stream analysed in detail
-static const DWORD MPG_MAX_PES_BUFFER = 64 * 1024;  // bytes collected per PES packet for the ES analysis
-static const DWORD MPG_MAX_SECTION = 4096;          // private sections (ISO 13818-1: section_length <= 4093)
-static const DWORD MPG_MAX_SECTION_PSI = 1024;      // PAT, CAT, PMT (section_length <= 1021)
-static const size_t MPG_MAX_PCR_SAMPLES = 200000;   // PCR samples kept for the accuracy estimate
-static const size_t MPG_MAX_POSITIONS = 5;          // error positions remembered
-static const QWORD MPG_PTS_MASK = 0x1FFFFFFFFull;   // 33 bit
-static const QWORD MPG_PCR_MOD = 0x200000000ull * 300ull;
+static constexpr DWORD MPG_MAX_PES_DECODE = 3;          // PES packets per stream analysed in detail
+static constexpr DWORD MPG_MAX_PES_BUFFER = 64 * 1024;  // bytes collected per PES packet for the ES analysis
+static constexpr DWORD MPG_MAX_SECTION = 4096;          // private sections (ISO 13818-1: section_length <= 4093)
+static constexpr DWORD MPG_MAX_SECTION_PSI = 1024;      // PAT, CAT, PMT (section_length <= 1021)
+static constexpr size_t MPG_MAX_PCR_SAMPLES = 200000;   // PCR samples kept for the accuracy estimate
+static constexpr size_t MPG_MAX_POSITIONS = 5;          // error positions remembered
+static constexpr QWORD MPG_PTS_MASK = 0x1FFFFFFFFull;   // 33 bit
+static constexpr QWORD MPG_PCR_MOD = 0x200000000ull * 300ull;
 
-static const BYTE TK_UNKNOWN = 0;
-static const BYTE TK_PAT = 1;
-static const BYTE TK_CAT = 2;
-static const BYTE TK_PMT = 3;
-static const BYTE TK_NIT = 4;
-static const BYTE TK_SDT = 5;
-static const BYTE TK_EIT = 6;
-static const BYTE TK_TDT = 7;
-static const BYTE TK_ATSC = 8;
-static const BYTE TK_SCTE35 = 9;
-static const BYTE TK_ECM = 10;
-static const BYTE TK_EMM = 11;
-static const BYTE TK_PES = 20;
-static const BYTE TK_OTHER = 21;
-static const BYTE TK_NULL = 22;
+static constexpr BYTE TK_UNKNOWN = 0;
+static constexpr BYTE TK_PAT = 1;
+static constexpr BYTE TK_CAT = 2;
+static constexpr BYTE TK_PMT = 3;
+static constexpr BYTE TK_NIT = 4;
+static constexpr BYTE TK_SDT = 5;
+static constexpr BYTE TK_EIT = 6;
+static constexpr BYTE TK_TDT = 7;
+static constexpr BYTE TK_ATSC = 8;
+static constexpr BYTE TK_SCTE35 = 9;
+static constexpr BYTE TK_ECM = 10;
+static constexpr BYTE TK_EMM = 11;
+static constexpr BYTE TK_PES = 20;
+static constexpr BYTE TK_OTHER = 21;
+static constexpr BYTE TK_NULL = 22;
 
-static const int DC_PROGRAM = 0; // PMT program loop
-static const int DC_ES = 1;      // PMT ES loop
-static const int DC_CAT = 2;
-static const int DC_SI = 3;      // DVB SI (NIT, SDT, EIT, TOT)
-static const int DC_PSM = 4;     // Program Stream Map
+static constexpr int DC_PROGRAM = 0; // PMT program loop
+static constexpr int DC_ES = 1;      // PMT ES loop
+static constexpr int DC_CAT = 2;
+static constexpr int DC_SI = 3;      // DVB SI (NIT, SDT, EIT, TOT)
+static constexpr int DC_PSM = 4;     // Program Stream Map
 
 static bool MPGIsPSIKind( BYTE n ) { return n >= TK_PAT && n <= TK_EMM; }
 
@@ -430,15 +428,6 @@ static DWORD MPGBE32( const BYTE* p ) { return ((DWORD)p[0] << 24) | ((DWORD)p[1
 
 // CRC-32/MPEG-2, 0 over a section including its CRC_32
 static DWORD MPGCRC32( const BYTE* p, size_t n ) { return codec::Crc32Mpeg2( p, n ); }
-
-static std::string MPGHex( QWORD n, int nDigits )
-{
-	std::stringstream s;
-	s.fill( '0' );
-	s.flags( std::ios::right );
-	s << std::hex << std::uppercase << std::setw( nDigits ) << n;
-	return "0x" + s.str();
-}
 
 static std::string MPGFixed( double f, int nDecimals )
 {
@@ -524,14 +513,10 @@ static std::string MPGPrintable( const BYTE* p, DWORD n )
 	return s;
 }
 
-static std::string MPGHexBytes( const BYTE* p, DWORD n, DWORD nMax )
+static std::string MPGMatrixRow( QWORD n ) // 8 entries of a quantiser matrix, first one in the high byte
 {
-	std::string s;
-	for ( DWORD i = 0; i < n && i < nMax; ++i )
-		s += MPGHex( p[i], 2 ).substr( 2 ) + (i + 1 < n ? " " : "");
-	if ( n > nMax )
-		s += "...";
-	return s;
+	const QWORD q = FlipBytes( &n );
+	return HexBytes( reinterpret_cast<const BYTE*>( &q ), sizeof( q ) );
 }
 
 static void MPGAdd( CMPGParser::LINES& v, int nLevel, const std::string& s ) { v.push_back( std::make_pair( nLevel, s ) ); }
@@ -565,7 +550,7 @@ static std::string MPGDVBString( const BYTE* p, DWORD n )
 		else
 			nTable = -1;
 		if ( nTable == -1 )
-			return "[character table " + MPGHex( b, 2 ) + "] " + MPGHexBytes( p + i, n - i, 64 );
+			return "[character table " + HexNumber( b, 2 ) + "] " + HexBytes( p + i, n - i, 64 );
 	}
 	if ( nTable == 0x15 ) { // UTF-8, control characters dropped
 		std::string s;
@@ -617,7 +602,7 @@ static std::string MPGDVBString( const BYTE* p, DWORD n )
 			default: c = b; break;
 			}
 		} else { // other ISO-8859 parts: upper half shown as hex
-			const std::string sHex = "\\x" + MPGHex( b, 2 ).substr( 2 );
+			const std::string sHex = "\\x" + HexDigits( b, 2 );
 			for ( size_t k = 0; k < sHex.length(); ++k )
 				w += (char16_t)sHex[k];
 			continue;
@@ -1291,7 +1276,7 @@ static bool MPGDecodeTeletext( const BYTE* p, DWORD n, CMPGParser::LINES& v )
 		default: ++nOther; break;
 		}
 	}
-	MPGAdd( v, 2, "EBU Teletext PES: data_identifier " + MPGHex( p[0], 2 ) + ", data units: teletext " + ToString( nText ) + ", subtitle " + ToString( nSub ) + ", stuffing " + ToString( nStuff ) + ", other " + ToString( nOther ) );
+	MPGAdd( v, 2, "EBU Teletext PES: data_identifier " + HexNumber( p[0], 2 ) + ", data units: teletext " + ToString( nText ) + ", subtitle " + ToString( nSub ) + ", stuffing " + ToString( nStuff ) + ", other " + ToString( nOther ) );
 	return true;
 }
 
@@ -1601,7 +1586,7 @@ bool CMPGParser::ParseTransportDump( int hti )
 QWORD CMPGParser::TSResync( BLOCK& b, QWORD nFrom, DWORD nPaketSize, DWORD nPrefix ) const
 {
 	const QWORD nFileSize = GetReadFileSize();
-	const DWORD nChunk = 65536;
+	constexpr DWORD nChunk = 65536;
 	for ( QWORD nBase = nFrom; nBase + nPrefix < nFileSize; nBase += nChunk ) {
 		const DWORD n = (DWORD)std::min<QWORD>( (QWORD)nChunk + nPaketSize + 8, nFileSize - nBase );
 		const BYTE* p = BlockGet( b, nBase, n );
@@ -1643,7 +1628,7 @@ CMPGParser::TSPID& CMPGParser::TSGetPID( WORD pid )
 void CMPGParser::TSRegisterPSI( WORD pid, BYTE nKind, WORD nProgram )
 {
 	if ( pid == 0x1FFF || (pid < 0x0010 && nKind != TK_CAT) || pid == 0x1FFB ) {
-		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "Table signalled on reserved PID " + MPGHex( pid, 4 ) + ", ignored" );
+		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "Table signalled on reserved PID " + HexNumber( pid, 4 ) + ", ignored" );
 		return;
 	}
 	TSPID& t = TSGetPID( pid );
@@ -1652,7 +1637,7 @@ void CMPGParser::TSRegisterPSI( WORD pid, BYTE nKind, WORD nProgram )
 		return;
 	}
 	if ( t.nKind != TK_UNKNOWN && (pid < 0x0020 || MPGIsPSIKind( t.nKind )) ) {
-		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + MPGHex( pid, 4 ) + " is already used as " + TSPIDLabel( pid ) + ", not redefined" );
+		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + HexNumber( pid, 4 ) + " is already used as " + TSPIDLabel( pid ) + ", not redefined" );
 		return;
 	}
 	t.nKind = nKind;
@@ -1793,7 +1778,7 @@ void CMPGParser::TSPacket( int hti, const BYTE* p, QWORD nPos, bool bTrace, QWOR
 		OSNodeCreateValue( hticur, 3, "Payload Unit Start Indicator (PES header or start of PSI table): " + ToString( bPUSI ) );
 		OSNodeCreateValue( hticur, 3, "Transport Priority: " + ToString( bPrio ) );
 		const std::string sLabel = TSPIDLabel( pid );
-		OSNodeCreateValue( hticur, 3, "PID: " + MPGHex( pid, 4 ) + (sLabel.empty() ? "" : " (" + sLabel + ")") );
+		OSNodeCreateValue( hticur, 3, "PID: " + HexNumber( pid, 4 ) + (sLabel.empty() ? "" : " (" + sLabel + ")") );
 		OSNodeCreateValue( hticur, 3, "Transport Scrambling Control: " + ToString( (int)tsc ) );
 		OSNodeCreateValue( hticur, 3, "Adaption Field Control: " + ToString( (int)afc ) );
 		OSNodeCreateValue( hticur, 3, "Continuity Counter: " + ToString( (int)cc ) + sCC );
@@ -1929,7 +1914,7 @@ void CMPGParser::TSPacket( int hti, const BYTE* p, QWORD nPos, bool bTrace, QWOR
 			t.eCodec = ECODEC::EC_MPEGA;
 		else if ( pl[3] == PRIVATE_STREAM_1 )
 			t.eCodec = ECODEC::EC_PRIVATE;
-		t.sLabel = "PES stream_id " + MPGHex( pl[3], 2 ) + " (not in PMT)";
+		t.sLabel = "PES stream_id " + HexNumber( pl[3], 2 ) + " (not in PMT)";
 		TSFeedPES( t, pid, pl, nl, bPUSI, nPos, htipl, bCCError, bTrace );
 	} else if ( bTrace && t.nKind == TK_UNKNOWN && bPUSI )
 		OSNodeCreateValue( htipl, 3, "PID not (yet) signalled in PAT/PMT" );
@@ -1951,7 +1936,7 @@ void CMPGParser::TSFeedPSI( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 		if ( 1 + nPointer > n ) {
 			++m_nTSSectionErrors;
 			if ( htipl || t.nSectionErrors++ < MPG_MAX_POSITIONS )
-				OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + MPGHex( pid, 4 ) + ": pointer_field " + ToString( nPointer ) + " points beyond the packet payload at " + ToString( nPos ) );
+				OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + HexNumber( pid, 4 ) + ": pointer_field " + ToString( nPointer ) + " points beyond the packet payload at " + ToString( nPos ) );
 			t.bSection = false;
 			t.vSection.clear();
 			return;
@@ -1961,7 +1946,7 @@ void CMPGParser::TSFeedPSI( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 			if ( t.bSection ) {
 				++m_nTSSectionErrors;
 				if ( htipl || t.nSectionErrors++ < MPG_MAX_POSITIONS )
-					OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + MPGHex( pid, 4 ) + ": section incomplete when the next section starts at " + ToString( nPos ) );
+					OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + HexNumber( pid, 4 ) + ": section incomplete when the next section starts at " + ToString( nPos ) );
 				t.bSection = false;
 				t.vSection.clear();
 			}
@@ -1992,7 +1977,7 @@ void CMPGParser::TSSectionBytes( TSPID& t, WORD pid, const BYTE* p, DWORD n, boo
 		if ( nTotal > nCap ) {
 			++m_nTSSectionErrors;
 			if ( t.nSectionErrors++ < MPG_MAX_POSITIONS )
-				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + MPGHex( pid, 4 ) + ": section_length " + ToString( nTotal - 3 ) + " exceeds the maximum of " + ToString( nCap - 3 ) + " at " + ToString( t.nSectionPos ) + ", section discarded" );
+				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + HexNumber( pid, 4 ) + ": section_length " + ToString( nTotal - 3 ) + " exceeds the maximum of " + ToString( nCap - 3 ) + " at " + ToString( t.nSectionPos ) + ", section discarded" );
 			t.bSection = false;
 			t.vSection.clear();
 			return;
@@ -2027,12 +2012,12 @@ void CMPGParser::TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos )
 	const std::string sName = MPGTableName( tid );
 	if ( bHasCRC && n < (bSSI ? 12u : 7u) ) {
 		++m_nTSSectionErrors;
-		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, sName + " on PID " + MPGHex( pid, 4 ) + " at " + ToString( nPos ) + ": section too short (" + ToString( n ) + " bytes)" );
+		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, sName + " on PID " + HexNumber( pid, 4 ) + " at " + ToString( nPos ) + ": section too short (" + ToString( n ) + " bytes)" );
 		return;
 	}
 	if ( !bSSI && (tid <= 0x02 || (tid >= 0x40 && tid <= 0x4F)) ) {
 		++m_nTSSectionErrors;
-		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, sName + " on PID " + MPGHex( pid, 4 ) + " at " + ToString( nPos ) + ": section_syntax_indicator not set, section ignored" );
+		OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, sName + " on PID " + HexNumber( pid, 4 ) + " at " + ToString( nPos ) + ": section_syntax_indicator not set, section ignored" );
 		return;
 	}
 	WORD ext = 0;
@@ -2052,8 +2037,8 @@ void CMPGParser::TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos )
 		++tb.nCRCErrors;
 		++m_nTSCRCErrors;
 		if ( m_nTSCRCErrors <= 10 )
-			OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, "CRC_32 error in " + sName + " (table_id " + MPGHex( tid, 2 ) + ") on PID " + MPGHex( pid, 4 ) + " at " + ToString( nPos )
-				+ ": stored " + MPGHex( MPGBE32( p + n - 4 ), 8 ) + ", calculated " + MPGHex( MPGCRC32( p, n - 4 ), 8 ) + ", section discarded" );
+			OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_ERROR, "CRC_32 error in " + sName + " (table_id " + HexNumber( tid, 2 ) + ") on PID " + HexNumber( pid, 4 ) + " at " + ToString( nPos )
+				+ ": stored " + HexNumber( MPGBE32( p + n - 4 ), 8 ) + ", calculated " + HexNumber( MPGCRC32( p, n - 4 ), 8 ) + ", section discarded" );
 		return;
 	}
 	const DWORD crc = bHasCRC ? MPGBE32( p + n - 4 ) : MPGCRC32( p, n );
@@ -2066,7 +2051,7 @@ void CMPGParser::TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos )
 		bShow = !tb.bHave || tb.nVersion != ver;
 		if ( !bShow && tb.nCRC != crc && !tb.bWarnedChange ) {
 			tb.bWarnedChange = true;
-			OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, sName + " on PID " + MPGHex( pid, 4 ) + " at " + ToString( nPos ) + ": content changed without a new version_number (" + ToString( ver ) + ")" );
+			OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, sName + " on PID " + HexNumber( pid, 4 ) + " at " + ToString( nPos ) + ": content changed without a new version_number (" + ToString( ver ) + ")" );
 		}
 	} else
 		bShow = !tb.bHave || tb.nCRC != crc;
@@ -2076,14 +2061,14 @@ void CMPGParser::TSSection( WORD pid, const BYTE* p, DWORD n, QWORD nPos )
 	if ( !bShow )
 		return;
 	++tb.nShown;
-	std::string sTitle = sName + " (PID " + MPGHex( pid, 4 ) + ")";
+	std::string sTitle = sName + " (PID " + HexNumber( pid, 4 ) + ")";
 	if ( bSSI )
 		sTitle += ", version " + ToString( (int)ver ) + (bCurrent ? "" : " (next)") + ", section " + ToString( (int)sec ) + "/" + ToString( (int)last );
-	const int hti = OSNodeCreate( m_htiTS, nPos, sTitle, MPGHex( tid, 2 ), (QWORD)n );
-	OSNodeCreateValue( hti, 3, "section_length: " + ToString( n - 3 ) + (bSSI ? ", table_id_extension: " + ToString( ext ) : "") + (bHasCRC ? ", CRC_32: " + MPGHex( crc, 8 ) + " (ok)" : "") );
+	const int hti = OSNodeCreate( m_htiTS, nPos, sTitle, HexNumber( tid, 2 ), (QWORD)n );
+	OSNodeCreateValue( hti, 3, "section_length: " + ToString( n - 3 ) + (bSSI ? ", table_id_extension: " + ToString( ext ) : "") + (bHasCRC ? ", CRC_32: " + HexNumber( crc, 8 ) + " (ok)" : "") );
 	const TSPID& t = TSGetPID( pid );
 	if ( (pid == 0x0000 && tid != 0x00) || (pid == 0x0001 && tid != 0x01) || (t.nKind == TK_PMT && tid != 0x02 && tid != 0xFC && tid < 0x80) )
-		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unexpected table_id " + MPGHex( tid, 2 ) + " on PID " + MPGHex( pid, 4 ) );
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unexpected table_id " + HexNumber( tid, 2 ) + " on PID " + HexNumber( pid, 4 ) );
 	switch ( tid ) {
 	case 0x00: TSPAT( hti, p, n ); break;
 	case 0x01: Descriptors( hti, p + 8, n - 12, DC_CAT, nullptr, 0 ); break;
@@ -2109,11 +2094,11 @@ void CMPGParser::TSPAT( int hti, const BYTE* p, DWORD n )
 	for ( DWORD o = 8; o + 4 <= nEnd; o += 4 ) {
 		const WORD nProgram = MPGBE16( p + o ), pid = (WORD)(MPGBE16( p + o + 2 ) & 0x1FFF);
 		if ( nProgram == 0 ) {
-			OSNodeCreateValue( hti, 2, "Network PID (NIT): " + MPGHex( pid, 4 ) );
+			OSNodeCreateValue( hti, 2, "Network PID (NIT): " + HexNumber( pid, 4 ) );
 			if ( pid != 0x0010 )
 				TSRegisterPSI( pid, TK_NIT, 0 );
 		} else {
-			OSNodeCreateValue( hti, 2, "Program " + ToString( nProgram ) + " -> PMT PID " + MPGHex( pid, 4 ) );
+			OSNodeCreateValue( hti, 2, "Program " + ToString( nProgram ) + " -> PMT PID " + HexNumber( pid, 4 ) );
 			TSRegisterPSI( pid, TK_PMT, nProgram );
 		}
 	}
@@ -2129,7 +2114,7 @@ void CMPGParser::TSPMT( int hti, const BYTE* p, DWORD n )
 	const DWORD nEnd = n - 4;
 	DWORD nInfo = MPGBE16( p + 10 ) & 0x0FFFu;
 	OSNodeCreateValue( hti, 2, "program_number: " + ToString( nProgram ) );
-	OSNodeCreateValue( hti, 2, "PCR_PID: " + MPGHex( nPCRPID, 4 ) + (nPCRPID == 0x1FFF ? " (no PCR)" : "") );
+	OSNodeCreateValue( hti, 2, "PCR_PID: " + HexNumber( nPCRPID, 4 ) + (nPCRPID == 0x1FFF ? " (no PCR)" : "") );
 	if ( 12 + nInfo > nEnd ) {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "program_info_length " + ToString( nInfo ) + " exceeds the section" );
 		nInfo = nEnd - 12;
@@ -2148,7 +2133,7 @@ void CMPGParser::TSPMT( int hti, const BYTE* p, DWORD n )
 		const BYTE st = p[o];
 		const WORD epid = (WORD)(MPGBE16( p + o + 1 ) & 0x1FFF);
 		DWORD nES = MPGBE16( p + o + 3 ) & 0x0FFFu;
-		const int h = OSNodeCreateValue( hti, 2, "PID " + MPGHex( epid, 4 ) + ": stream_type " + MPGHex( st, 2 ) + " (" + MPGStreamTypeName( st, m_bTSBluRay ) + ")" );
+		const int h = OSNodeCreateValue( hti, 2, "PID " + HexNumber( epid, 4 ) + ": stream_type " + HexNumber( st, 2 ) + " (" + MPGStreamTypeName( st, m_bTSBluRay ) + ")" );
 		if ( o + 5 + nES > nEnd ) {
 			OSNodeCreateAlert( h, CIOService::EPRIORITY::EP_ERROR, "ES_info_length " + ToString( nES ) + " exceeds the section" );
 			nES = nEnd - o - 5;
@@ -2179,7 +2164,7 @@ void CMPGParser::TSPMT( int hti, const BYTE* p, DWORD n )
 		t.nStreamType = st;
 		t.eCodec = e;
 		t.nProgram = nProgram;
-		t.sLabel = sLabel + " (stream_type " + MPGHex( st, 2 ) + ", program " + ToString( nProgram ) + ")";
+		t.sLabel = sLabel + " (stream_type " + HexNumber( st, 2 ) + ", program " + ToString( nProgram ) + ")";
 	}
 	if ( o != nEnd )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, ToString( nEnd - std::min( o, nEnd ) ) + " bytes left over in the ES loop" );
@@ -2295,12 +2280,12 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 		const BYTE tag = p[o];
 		const DWORD len = p[o + 1];
 		if ( o + 2 + len > n ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Descriptor " + MPGHex( tag, 2 ) + " length " + ToString( len ) + " exceeds the descriptor loop (" + ToString( n - o - 2 ) + " bytes left)" );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Descriptor " + HexNumber( tag, 2 ) + " length " + ToString( len ) + " exceeds the descriptor loop (" + ToString( n - o - 2 ) + " bytes left)" );
 			return;
 		}
 		const BYTE* d = p + o + 2;
 		o += 2 + len;
-		const std::string sHead = "Descriptor " + MPGHex( tag, 2 ) + " " + MPGDescriptorName( tag ) + ": ";
+		const std::string sHead = "Descriptor " + HexNumber( tag, 2 ) + " " + MPGDescriptorName( tag ) + ": ";
 		std::string s;
 		int nLevel = 2;
 		switch ( tag ) {
@@ -2308,7 +2293,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			if ( len >= 1 ) {
 				s = "multiple_frame_rate " + ToString( d[0] >> 7 ) + ", frame_rate_code " + ToString( (d[0] >> 3) & 0x0F ) + ", MPEG_1_only " + ToString( (d[0] >> 2) & 1 ) + ", constrained_parameter " + ToString( (d[0] >> 1) & 1 ) + ", still_picture " + ToString( d[0] & 1 );
 				if ( !(d[0] & 0x04) && len >= 3 )
-					s += ", profile_and_level " + MPGHex( d[1], 2 ) + ", chroma_format " + ToString( d[2] >> 6 );
+					s += ", profile_and_level " + HexNumber( d[1], 2 ) + ", chroma_format " + ToString( d[2] >> 6 );
 			}
 			nLevel = 3;
 			break;
@@ -2341,7 +2326,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			if ( len >= 4 ) {
 				const WORD nSys = MPGBE16( d ), pid = (WORD)(MPGBE16( d + 2 ) & 0x1FFF);
 				const std::string sSys = MPGCASystemName( nSys );
-				s = "CA_system_ID " + MPGHex( nSys, 4 ) + (sSys.empty() ? "" : " (" + sSys + ")") + (nContext == DC_CAT ? ", EMM PID " : ", ECM PID ") + MPGHex( pid, 4 );
+				s = "CA_system_ID " + HexNumber( nSys, 4 ) + (sSys.empty() ? "" : " (" + sSys + ")") + (nContext == DC_CAT ? ", EMM PID " : ", ECM PID ") + HexNumber( pid, 4 );
 				if ( len > 4 )
 					s += ", " + ToString( len - 4 ) + " bytes private data";
 				if ( (nContext == DC_CAT || nContext == DC_PROGRAM || nContext == DC_ES) && m_htiTS != 0 && pid >= 0x0020 && pid != 0x1FFF )
@@ -2362,7 +2347,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			break;
 		case 0x28: // AVC_video
 			if ( len >= 4 )
-				s = "profile_idc " + ToString( (int)d[0] ) + " (" + std::string( codec::AvcProfileName( d[0], d[1] ) ? codec::AvcProfileName( d[0], d[1] ) : "Unknown" ) + "), constraint flags " + MPGHex( d[1], 2 ) + ", level_idc " + ToString( (int)d[2] )
+				s = "profile_idc " + ToString( (int)d[0] ) + " (" + std::string( codec::AvcProfileName( d[0], d[1] ) ? codec::AvcProfileName( d[0], d[1] ) : "Unknown" ) + "), constraint flags " + HexNumber( d[1], 2 ) + ", level_idc " + ToString( (int)d[2] )
 					+ ", AVC_still_present " + ToString( d[3] >> 7 ) + ", AVC_24_hour_picture " + ToString( (d[3] >> 6) & 1 );
 			break;
 		case 0x38: // HEVC_video
@@ -2390,7 +2375,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 					break;
 				}
 				const std::string sType = MPGServiceType( d[0] );
-				s = "type " + MPGHex( d[0], 2 ) + (sType.empty() ? "" : " (" + sType + ")") + ", provider '" + MPGDVBString( d + 2, lp ) + "', name '" + MPGDVBString( d + 3 + lp, ls ) + "'";
+				s = "type " + HexNumber( d[0], 2 ) + (sType.empty() ? "" : " (" + sType + ")") + ", provider '" + MPGDVBString( d + 2, lp ) + "', name '" + MPGDVBString( d + 3 + lp, ls ) + "'";
 			}
 			break;
 		case 0x4D: // short_event
@@ -2412,7 +2397,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			break;
 		case 0x50: // component
 			if ( len >= 6 )
-				s = "stream_content " + ToString( d[0] & 0x0F ) + ", component_type " + MPGHex( d[1], 2 ) + ", component_tag " + ToString( (int)d[2] ) + ", " + MPGLang( d + 3 ) + (len > 6 ? " '" + MPGDVBString( d + 6, len - 6 ) + "'" : "");
+				s = "stream_content " + ToString( d[0] & 0x0F ) + ", component_type " + HexNumber( d[1], 2 ) + ", component_tag " + ToString( (int)d[2] ) + ", " + MPGLang( d + 3 ) + (len > 6 ? " '" + MPGDVBString( d + 6, len - 6 ) + "'" : "");
 			nLevel = 3;
 			break;
 		case 0x52: // stream_identifier
@@ -2422,7 +2407,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			break;
 		case 0x55: // parental_rating
 			for ( DWORD i = 0; i + 4 <= len; i += 4 )
-				s += (i ? ", " : "") + MPGLang( d + i ) + " " + (d[i + 3] >= 1 && d[i + 3] <= 0x0F ? "min. age " + ToString( d[i + 3] + 3 ) : "rating " + MPGHex( d[i + 3], 2 ));
+				s += (i ? ", " : "") + MPGLang( d + i ) + " " + (d[i + 3] >= 1 && d[i + 3] <= 0x0F ? "min. age " + ToString( d[i + 3] + 3 ) : "rating " + HexNumber( d[i + 3], 2 ));
 			nLevel = 3;
 			break;
 		case 0x46: // VBI_teletext
@@ -2430,7 +2415,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			for ( DWORD i = 0; i + 5 <= len; i += 5 ) {
 				static constexpr const char* asType[] = { "reserved", "initial page", "subtitle", "additional information", "programme schedule", "subtitle (hearing impaired)" };
 				const BYTE nType = (BYTE)(d[i + 3] >> 3), nMag = (BYTE)(d[i + 3] & 0x07);
-				s += (i ? ", " : "") + MPGLang( d + i ) + " " + (nType < 6 ? asType[nType] : "reserved") + " page " + ToString( nMag == 0 ? 8 : nMag ) + MPGHex( d[i + 4], 2 ).substr( 2 );
+				s += (i ? ", " : "") + MPGLang( d + i ) + " " + (nType < 6 ? asType[nType] : "reserved") + " page " + ToString( nMag == 0 ? 8 : nMag ) + HexDigits( d[i + 4], 2 );
 				if ( pInfo && pInfo->sLang.empty() )
 					pInfo->sLang = MPGLang( d + i );
 			}
@@ -2446,7 +2431,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			for ( DWORD i = 0; i + 8 <= len; i += 8 ) {
 				const BYTE t = d[i + 3];
 				const char* sType = (t >= 0x10 && t <= 0x15) ? "normal" : ((t >= 0x20 && t <= 0x25) ? "hard of hearing" : (t == 0x01 ? "EBU teletext" : (t == 0x02 ? "associated EBU teletext" : "other")));
-				s += (i ? ", " : "") + MPGLang( d + i ) + " type " + MPGHex( t, 2 ) + " (" + sType + "), composition_page_id " + ToString( MPGBE16( d + i + 4 ) ) + ", ancillary_page_id " + ToString( MPGBE16( d + i + 6 ) );
+				s += (i ? ", " : "") + MPGLang( d + i ) + " type " + HexNumber( t, 2 ) + " (" + sType + "), composition_page_id " + ToString( MPGBE16( d + i + 4 ) ) + ", ancillary_page_id " + ToString( MPGBE16( d + i + 6 ) );
 				if ( pInfo && pInfo->sLang.empty() )
 					pInfo->sLang = MPGLang( d + i );
 			}
@@ -2455,7 +2440,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			break;
 		case 0x5F: // private_data_specifier
 			if ( len >= 4 )
-				s = MPGHex( MPGBE32( d ), 8 );
+				s = HexNumber( MPGBE32( d ), 8 );
 			nLevel = 3;
 			break;
 		case 0x6A: // AC-3
@@ -2466,16 +2451,16 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 				break;
 			const BYTE f = d[0];
 			DWORD i = 1;
-			s = "flags " + MPGHex( f, 2 );
-			if ( (f & 0x80) && i < len ) s += ", component_type " + MPGHex( d[i++], 2 );
+			s = "flags " + HexNumber( f, 2 );
+			if ( (f & 0x80) && i < len ) s += ", component_type " + HexNumber( d[i++], 2 );
 			if ( (f & 0x40) && i < len ) s += ", bsid " + ToString( (int)d[i++] );
 			if ( (f & 0x20) && i < len ) s += ", mainid " + ToString( (int)d[i++] );
 			if ( (f & 0x10) && i < len ) s += ", asvc " + ToString( (int)d[i++] );
 			if ( tag == 0x7A ) {
 				if ( f & 0x08 ) s += ", mixinfoexists";
-				if ( (f & 0x04) && i < len ) s += ", substream1 " + MPGHex( d[i++], 2 );
-				if ( (f & 0x02) && i < len ) s += ", substream2 " + MPGHex( d[i++], 2 );
-				if ( (f & 0x01) && i < len ) s += ", substream3 " + MPGHex( d[i++], 2 );
+				if ( (f & 0x04) && i < len ) s += ", substream1 " + HexNumber( d[i++], 2 );
+				if ( (f & 0x02) && i < len ) s += ", substream2 " + HexNumber( d[i++], 2 );
+				if ( (f & 0x01) && i < len ) s += ", substream3 " + HexNumber( d[i++], 2 );
 			}
 			break; }
 		case 0x7B: // DTS
@@ -2491,7 +2476,7 @@ void CMPGParser::Descriptors( int hti, const BYTE* p, DWORD n, int nContext, ESD
 			if ( pInfo )
 				pInfo->bAAC = true;
 			if ( len >= 1 )
-				s = "profile_and_level " + MPGHex( d[0], 2 ) + ((len >= 3 && (d[1] & 0x80)) ? ", AAC_type " + MPGHex( d[2], 2 ) : "");
+				s = "profile_and_level " + HexNumber( d[0], 2 ) + ((len >= 3 && (d[1] & 0x80)) ? ", AAC_type " + HexNumber( d[2], 2 ) : "");
 			break;
 		case 0x81: // ATSC AC-3 audio descriptor
 			if ( nStreamType == 0x81 || nStreamType == 0x87 ) {
@@ -2630,14 +2615,14 @@ void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n ) const
 	const QWORD nAdjust = ((QWORD)(p[4] & 0x01) << 32) | MPGBE32( p + 5 );
 	DWORD nCmdLen = MPGBE16( p + 11 ) & 0x0FFFu;
 	const BYTE nCmd = p[13];
-	OSNodeCreateValue( hti, 3, "protocol_version: " + ToString( (int)p[3] ) + ", pts_adjustment: " + ToString( nAdjust ) + ", cw_index: " + ToString( (int)p[9] ) + ", tier: " + MPGHex( (DWORD)(MPGBE16( p + 10 ) >> 4), 3 ) );
+	OSNodeCreateValue( hti, 3, "protocol_version: " + ToString( (int)p[3] ) + ", pts_adjustment: " + ToString( nAdjust ) + ", cw_index: " + ToString( (int)p[9] ) + ", tier: " + HexNumber( (DWORD)(MPGBE16( p + 10 ) >> 4), 3 ) );
 	if ( p[3] != 0 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown protocol_version " + ToString( (int)p[3] ) );
 	if ( bEncrypted ) {
 		OSNodeCreateValue( hti, 2, "Encrypted splice_info_section (encryption_algorithm " + ToString( (p[4] >> 1) & 0x3F ) + "), not decoded" );
 		return;
 	}
-	const int h = OSNodeCreateValue( hti, 2, "splice_command_type " + MPGHex( nCmd, 2 ) + " (" + MPGSCTE35CommandName( nCmd ) + "), splice_command_length " + ToString( nCmdLen ) );
+	const int h = OSNodeCreateValue( hti, 2, "splice_command_type " + HexNumber( nCmd, 2 ) + " (" + MPGSCTE35CommandName( nCmd ) + "), splice_command_length " + ToString( nCmdLen ) );
 	if ( nCmdLen != 0xFFF && 14 + nCmdLen + 2 > nEnd ) {
 		OSNodeCreateAlert( h, CIOService::EPRIORITY::EP_ERROR, "splice_command_length exceeds the section" );
 		return;
@@ -2737,13 +2722,13 @@ void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n ) const
 		const BYTE tag = p[o];
 		const DWORD len = p[o + 1];
 		if ( o + 2 + len > e ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "splice_descriptor " + MPGHex( tag, 2 ) + " length " + ToString( len ) + " exceeds the descriptor loop" );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "splice_descriptor " + HexNumber( tag, 2 ) + " length " + ToString( len ) + " exceeds the descriptor loop" );
 			break;
 		}
 		const BYTE* d = p + o + 2;
 		o += 2 + len;
 		if ( len < 4 ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "splice_descriptor " + MPGHex( tag, 2 ) + " too short" );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "splice_descriptor " + HexNumber( tag, 2 ) + " too short" );
 			continue;
 		}
 		const DWORD nIdent = MPGBE32( d );
@@ -2794,11 +2779,11 @@ void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n ) const
 			const BYTE* u = d + 4 + nUpidPos;
 			const bool bText = nUpidType == 0x01 || nUpidType == 0x02 || nUpidType == 0x03 || nUpidType == 0x07 || nUpidType == 0x09 || nUpidType == 0x0E || nUpidType == 0x0F;
 			if ( nUpidLen > 0 || nUpidType != 0 )
-				OSNodeCreateValue( hs, 2, "segmentation_upid_type " + MPGHex( nUpidType, 2 ) + " (" + MPGSCTE35UpidName( nUpidType ) + "): " + (bText ? "'" + MPGPrintable( u, nUpidLen ) + "'" : MPGHexBytes( u, nUpidLen, 32 )) );
+				OSNodeCreateValue( hs, 2, "segmentation_upid_type " + HexNumber( nUpidType, 2 ) + " (" + MPGSCTE35UpidName( nUpidType ) + "): " + (bText ? "'" + MPGPrintable( u, nUpidLen ) + "'" : HexBytes( u, nUpidLen, 32 )) );
 			dr.Skip( nUpidLen * 8 );
 			const BYTE nType = (BYTE)dr.Bits( 8 );
 			const DWORD nNum = dr.Bits( 8 ), nExp = dr.Bits( 8 );
-			std::string s = "segmentation_type_id " + MPGHex( nType, 2 ) + " (" + MPGSCTE35SegTypeName( nType ) + "), segment " + ToString( nNum ) + "/" + ToString( nExp );
+			std::string s = "segmentation_type_id " + HexNumber( nType, 2 ) + " (" + MPGSCTE35SegTypeName( nType ) + "), segment " + ToString( nNum ) + "/" + ToString( nExp );
 			if ( (nType == 0x34 || nType == 0x36 || nType == 0x38 || nType == 0x3A || nType == 0x44 || nType == 0x46) && dr.BitPos() + 16 <= (QWORD)(len - 4) * 8 ) {
 				const DWORD nSub = dr.Bits( 8 ), nSubExp = dr.Bits( 8 );
 				s += ", sub_segment " + ToString( nSub ) + "/" + ToString( nSubExp );
@@ -2823,11 +2808,11 @@ void CMPGParser::TSSCTE35( int hti, const BYTE* p, DWORD n ) const
 			OSNodeCreateValue( hti, 2, "audio_descriptor" + sIdent + ": " + s );
 			break; }
 		default:
-			OSNodeCreateValue( hti, 3, "splice_descriptor " + MPGHex( tag, 2 ) + sIdent + ": " + ToString( len ) + " bytes" );
+			OSNodeCreateValue( hti, 3, "splice_descriptor " + HexNumber( tag, 2 ) + sIdent + ": " + ToString( len ) + " bytes" );
 			break;
 		}
 		if ( dr.Overrun() )
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "splice_descriptor " + MPGHex( tag, 2 ) + " is shorter than its content" );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "splice_descriptor " + HexNumber( tag, 2 ) + " is shorter than its content" );
 	}
 }
 
@@ -2888,7 +2873,7 @@ void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 		if ( n < 6 || p[0] != 0 || p[1] != 0 || p[2] != 1 ) {
 			++t.nPESErrors;
 			if ( htipl || t.nPESErrors <= MPG_MAX_POSITIONS )
-				OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + MPGHex( pid, 4 ) + ": payload_unit_start_indicator set, but no PES start code at " + ToString( nPos ) );
+				OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_ERROR, "PID " + HexNumber( pid, 4 ) + ": payload_unit_start_indicator set, but no PES start code at " + ToString( nPos ) );
 			return;
 		}
 		t.bPES = true;
@@ -2905,12 +2890,12 @@ void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 			t.eCodec = ECODEC::EC_DTS;
 			const size_t nType = t.sLabel.find( " (stream_type" );
 			t.sLabel = MPGCodecName( t.eCodec ) + (nType != std::string::npos ? t.sLabel.substr( nType ) : std::string());
-			OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_INFO, "PID " + MPGHex( pid, 4 ) + ": stream_type 0x82 without Blu-ray registration carries PES packets with DTS frames, handled as DTS audio" );
+			OSNodeCreateAlert( htipl ? htipl : m_htiTS, CIOService::EPRIORITY::EP_INFO, "PID " + HexNumber( pid, 4 ) + ": stream_type 0x82 without Blu-ray registration carries PES packets with DTS frames, handled as DTS audio" );
 		}
 		if ( bTrace && htipl ) {
 			MPGPESHeader h;
 			MPGParsePESHeader( p, n, h );
-			OSNodeCreateValue( htipl, 3, "PES: stream_id " + MPGHex( h.nStreamId, 2 ) + ", PES_packet_length " + ToString( h.nLength ) + (h.nLength == 0 ? " (unbounded)" : "")
+			OSNodeCreateValue( htipl, 3, "PES: stream_id " + HexNumber( h.nStreamId, 2 ) + ", PES_packet_length " + ToString( h.nLength ) + (h.nLength == 0 ? " (unbounded)" : "")
 				+ (h.bPTS ? ", PTS " + MPGPTSString( h.nPTS ) : "") + (h.bDTS ? ", DTS " + MPGPTSString( h.nDTS ) : "") + ", header size " + ToString( h.nHeaderSize ) );
 			if ( h.nScrambling != 0 )
 				OSNodeCreateValue( htipl, 3, "PES_scrambling_control: " + ToString( (int)h.nScrambling ) );
@@ -2982,7 +2967,7 @@ void CMPGParser::TSFeedPES( TSPID& t, WORD pid, const BYTE* p, DWORD n, bool bPU
 		if ( MPGParsePESHeader( t.vPES.data(), (DWORD)t.vPES.size(), h ) ) {
 			TimelineNote( t.tl, t.nPESPos, h.bPTS, h.nPTS, h.bDTS, h.nDTS, true );
 			if ( (h.bMarkerError || h.bFlagsError) && ++t.nPESErrors <= MPG_MAX_POSITIONS )
-				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + MPGHex( pid, 4 ) + ": PES header at " + ToString( t.nPESPos ) + (h.bFlagsError ? " has invalid PTS_DTS_flags" : " has a wrong timestamp marker bit") );
+				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + HexNumber( pid, 4 ) + ": PES header at " + ToString( t.nPESPos ) + (h.bFlagsError ? " has invalid PTS_DTS_flags" : " has a wrong timestamp marker bit") );
 		}
 	}
 	if ( bWantDecode && !t.bPESBroken && t.vPES.size() >= MPG_MAX_PES_BUFFER ) {
@@ -2997,7 +2982,7 @@ void CMPGParser::TSDecodePES( TSPID& t, WORD pid )
 	const DWORD nSize = (DWORD)t.vPES.size();
 	if ( !MPGParsePESHeader( t.vPES.data(), nSize, h ) || h.nHeaderSize >= nSize || h.nScrambling != 0 || !MPGHasPESExtension( h.nStreamId ) )
 		return;
-	const int hti = OSNodeCreateValue( m_htiTS, 2, "PES on PID " + MPGHex( pid, 4 ) + " (" + TSPIDLabel( pid ) + ") at " + ToString( t.nPESPos ) + ": stream_id " + MPGHex( h.nStreamId, 2 )
+	const int hti = OSNodeCreateValue( m_htiTS, 2, "PES on PID " + HexNumber( pid, 4 ) + " (" + TSPIDLabel( pid ) + ") at " + ToString( t.nPESPos ) + ": stream_id " + HexNumber( h.nStreamId, 2 )
 		+ (h.bPTS ? ", PTS " + MPGPTSString( h.nPTS ) : "") + ", " + ToString( nSize - h.nHeaderSize ) + " payload bytes analysed" );
 	ESDecode( hti, t.eCodec, h.nStreamId, t.vPES.data() + h.nHeaderSize, nSize - h.nHeaderSize, t.es );
 }
@@ -3018,7 +3003,7 @@ void CMPGParser::TSFinishPES( TSPID& t, WORD pid, bool bEOF )
 		if ( !(bEOF && t.nPESTotal < nExpected) && t.nPESTotal != nExpected ) { // truncated by the end of file: counted in TSSummary
 			++t.nPESLenErrors;
 			if ( t.nPESLenErrors <= MPG_MAX_POSITIONS )
-				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + MPGHex( pid, 4 ) + ": PES packet at " + ToString( t.nPESPos ) + " has " + ToString( t.nPESTotal ) + " bytes, PES_packet_length announces " + ToString( nExpected ) );
+				OSNodeCreateAlert( m_htiTS, CIOService::EPRIORITY::EP_WARNING, "PID " + HexNumber( pid, 4 ) + ": PES packet at " + ToString( t.nPESPos ) + " has " + ToString( t.nPESTotal ) + " bytes, PES_packet_length announces " + ToString( nExpected ) );
 		}
 	}
 	if ( !t.bPESDecoded && !t.bPESBroken && t.es.nDecoded < MPG_MAX_PES_DECODE && !t.vPES.empty() )
@@ -3092,11 +3077,11 @@ void CMPGParser::TSSummary( int hti )
 		const std::string sLabel = TSPIDLabel( pid );
 		if ( t.nPackets == 0 ) {
 			if ( !m_bTSFastStop && t.nKind == TK_PES )
-				OSNodeCreateValue( hs, 2, "PID " + MPGHex( pid, 4 ) + " (" + sLabel + "): announced, but no packets" );
+				OSNodeCreateValue( hs, 2, "PID " + HexNumber( pid, 4 ) + " (" + sLabel + "): announced, but no packets" );
 			continue;
 		}
-		m_sSummary += "PID: 0x" + ToHexString( pid ) + ", Packets: " + ToString( t.nPackets ) + "\n";
-		std::string s = "PID " + MPGHex( pid, 4 ) + (sLabel.empty() ? "" : " (" + sLabel + ")") + ": " + ToString( t.nPackets ) + " packets ("
+		m_sSummary += "PID: " + HexNumber( pid ) + ", Packets: " + ToString( t.nPackets ) + "\n";
+		std::string s = "PID " + HexNumber( pid, 4 ) + (sLabel.empty() ? "" : " (" + sLabel + ")") + ": " + ToString( t.nPackets ) + " packets ("
 			+ MPGFixed( 100.0 * (double)t.nPackets / (double)std::max<QWORD>( 1, m_nTSPackets ), 2 ) + " %), " + ToString( t.nPayloadBytes ) + " payload bytes";
 		if ( fSeconds > 0 )
 			s += ", " + MPGFixed( (double)t.nPackets * 188.0 * 8.0 / fSeconds / 1000.0, 1 ) + " kbit/s";
@@ -3216,7 +3201,7 @@ void CMPGParser::TSSummary( int hti )
 	}
 	if ( pVideo && pAudio ) {
 		const long long d = MPGPTSDelta( pAudio->tl.nFirstRaw, pVideo->tl.nFirstRaw );
-		const std::string s = "A/V start offset (first PTS audio PID " + MPGHex( nAudioPID, 4 ) + " - video PID " + MPGHex( nVideoPID, 4 ) + "): " + MPGFixed( (double)d / 90.0, 1 ) + " ms";
+		const std::string s = "A/V start offset (first PTS audio PID " + HexNumber( nAudioPID, 4 ) + " - video PID " + HexNumber( nVideoPID, 4 ) + "): " + MPGFixed( (double)d / 90.0, 1 ) + " ms";
 		if ( d > 90000 || d < -90000 )
 			OSNodeCreateAlert( hs, CIOService::EPRIORITY::EP_WARNING, s );
 		else
@@ -3230,7 +3215,7 @@ void CMPGParser::TSSummary( int hti )
 			const WORD ext = (WORD)(it->first >> 16);
 			const BYTE sec = (BYTE)(it->first >> 8);
 			const TSTABLE& tb = it->second;
-			OSNodeCreateValue( ht, 2, MPGTableName( tid ) + " (table_id " + MPGHex( tid, 2 ) + ", PID " + MPGHex( pid, 4 ) + ", extension " + ToString( ext ) + ", section " + ToString( (int)sec ) + "): received " + ToString( tb.nSeen )
+			OSNodeCreateValue( ht, 2, MPGTableName( tid ) + " (table_id " + HexNumber( tid, 2 ) + ", PID " + HexNumber( pid, 4 ) + ", extension " + ToString( ext ) + ", section " + ToString( (int)sec ) + "): received " + ToString( tb.nSeen )
 				+ ", shown " + ToString( tb.nShown ) + (tb.nCRCErrors ? ", CRC errors " + ToString( tb.nCRCErrors ) : "") );
 		}
 	}
@@ -3260,7 +3245,7 @@ static std::string MPGPSStreamName( WORD nKey )
 		if ( s >= 0xA0 && s <= 0xA7 ) return "LPCM " + ToString( s - 0xA0 );
 		if ( s >= 0xB0 && s <= 0xBF ) return "MLP/TrueHD " + ToString( s - 0xB0 );
 		if ( s >= 0xC0 && s <= 0xCF ) return "E-AC-3 " + ToString( s - 0xC0 );
-		return "Private Stream 1 substream " + MPGHex( s, 2 );
+		return "Private Stream 1 substream " + HexNumber( s, 2 );
 	}
 	if ( nKey >= 0xC0 && nKey <= 0xDF ) return "Audio Stream " + ToString( nKey & 0x1F );
 	if ( nKey >= 0xE0 && nKey <= 0xEF ) return "Video Stream " + ToString( nKey & 0x0F );
@@ -3269,7 +3254,7 @@ static std::string MPGPSStreamName( WORD nKey )
 	case PRIVATE_STREAM_1: return "Private Stream 1";
 	case PADDING_STREAM: return "Padding Stream";
 	case PRIVATE_STREAM_2: return "Private Stream 2 (navigation)";
-	default: return "Stream " + MPGHex( nKey, 2 );
+	default: return "Stream " + HexNumber( nKey, 2 );
 	}
 }
 
@@ -3507,7 +3492,7 @@ void CMPGParser::PSMap( int hti, const BYTE* p, DWORD n )
 	while ( o + 4 <= e ) {
 		const BYTE st = p[o], sid = p[o + 1];
 		DWORD l = MPGBE16( p + o + 2 );
-		const int hs = OSNodeCreateValue( h, 2, "stream_id " + MPGHex( sid, 2 ) + ": stream_type " + MPGHex( st, 2 ) + " (" + MPGStreamTypeName( st, false ) + ")" );
+		const int hs = OSNodeCreateValue( h, 2, "stream_id " + HexNumber( sid, 2 ) + ": stream_type " + HexNumber( st, 2 ) + " (" + MPGStreamTypeName( st, false ) + ")" );
 		if ( o + 4 + l > e ) {
 			OSNodeCreateAlert( hs, CIOService::EPRIORITY::EP_ERROR, "elementary_stream_info_length " + ToString( l ) + " exceeds the map" );
 			l = e - o - 4;
@@ -3533,7 +3518,7 @@ void CMPGParser::PSNav( int hti, const BYTE* p, DWORD n ) const
 		}
 		const DWORD s = MPGBE32( d + 12 ), e = MPGBE32( d + 16 );
 		const int h = OSNodeCreateValue( hti, 2, "DVD NAV PCI: nv_pck_lbn " + ToString( MPGBE32( d ) ) + ", vobu_s_ptm " + MPGPTSString( s ) + ", vobu_e_ptm " + MPGPTSString( e ) + ", e_eltm " + MPGDVDTime( d + 24 ) );
-		OSNodeCreateValue( h, 3, "vobu_cat " + MPGHex( MPGBE16( d + 4 ), 4 ) + ", vobu_uop_ctl " + MPGHex( MPGBE32( d + 8 ), 8 ) + ", vobu_se_e_ptm " + ToString( MPGBE32( d + 20 ) ) );
+		OSNodeCreateValue( h, 3, "vobu_cat " + HexNumber( MPGBE16( d + 4 ), 4 ) + ", vobu_uop_ctl " + HexNumber( MPGBE32( d + 8 ), 8 ) + ", vobu_se_e_ptm " + ToString( MPGBE32( d + 20 ) ) );
 		if ( e < s )
 			OSNodeCreateAlert( h, CIOService::EPRIORITY::EP_WARNING, "vobu_e_ptm < vobu_s_ptm" );
 	} else if ( sub == 0x01 ) { // DSI
@@ -3546,7 +3531,7 @@ void CMPGParser::PSNav( int hti, const BYTE* p, DWORD n ) const
 		OSNodeCreateValue( h, 3, "vobu_1stref_ea " + ToString( MPGBE32( d + 12 ) ) + ", vobu_2ndref_ea " + ToString( MPGBE32( d + 16 ) ) + ", vobu_3rdref_ea " + ToString( MPGBE32( d + 20 ) )
 			+ ", vob_v_s_ptm " + MPGPTSString( MPGBE32( d + 44 ) ) + ", vob_v_e_ptm " + MPGPTSString( MPGBE32( d + 48 ) ) );
 	} else
-		OSNodeCreateValue( hti, 3, "Private Stream 2 substream " + MPGHex( sub, 2 ) + ", " + ToString( nd ) + " bytes" );
+		OSNodeCreateValue( hti, 3, "Private Stream 2 substream " + HexNumber( sub, 2 ) + ", " + ToString( nd ) + " bytes" );
 }
 
 // Quiet pass from nPos to the end of file: pack/SCR statistics, timestamps, decoding of the first PES packets of streams seen late
@@ -3724,8 +3709,8 @@ void CMPGParser::PSSummary( int hti )
 		const WORD nKey = it->first;
 		const PSSTREAM& s = it->second;
 		const BYTE st = nKey <= 0xFF ? m_anPSMStreamType[nKey] : (BYTE)0;
-		const int hp = OSNodeCreateValue( hs, 1, MPGPSStreamName( nKey ) + (nKey <= 0xFF ? " (stream_id " + MPGHex( nKey, 2 ) : " (substream_id " + MPGHex( nKey & 0xFF, 2 ))
-			+ (st ? ", stream_type " + MPGHex( st, 2 ) + " " + MPGStreamTypeName( st, false ) : "") + "): " + ToString( s.nPackets ) + " packets, " + ToString( s.nBytes ) + " bytes" );
+		const int hp = OSNodeCreateValue( hs, 1, MPGPSStreamName( nKey ) + (nKey <= 0xFF ? " (stream_id " + HexNumber( nKey, 2 ) : " (substream_id " + HexNumber( nKey & 0xFF, 2 ))
+			+ (st ? ", stream_type " + HexNumber( st, 2 ) + " " + MPGStreamTypeName( st, false ) : "") + "): " + ToString( s.nPackets ) + " packets, " + ToString( s.nBytes ) + " bytes" );
 		if ( nKey == PADDING_STREAM || nKey == PROGRAM_STREAM_MAP || nKey == PRIVATE_STREAM_2 )
 			continue;
 		if ( s.pVideo ) {
@@ -3820,7 +3805,7 @@ bool CMPGParser::ParseMuxFrameTrace( int hti, DWORD& nSize )
 		case 0xb1: 
 		case 0xb6: {
 			WORD n = Bitstream.FindMarker( false );
-			htitmp = OSNodeCreate( hti, GetReadPos() - 4, "Reserved", "0x" + ToHexString( header[3] ), n + 4 );
+			htitmp = OSNodeCreate( hti, GetReadPos() - 4, "Reserved", HexNumber( header[3] ), n + 4 );
 			if ( !ReadSeekFwdDump( n, (Settings.nVerbosity > 3 ? htitmp : 0) ) )
 				return false;
 			TRACE3( "%s (%s): Reserved Header %x.\n", __FUNCTION__, m_sIFilename.c_str(), header[3] );
@@ -3926,7 +3911,7 @@ e:				Bitstream.FindMarker( true );
 				if ( !bFlag )
 					break; // scheinbar ist das Flag gleichzeitig Teil der Stream-Id...
 				BYTE bStreamId = (BYTE)(Bitstream.GetAnnouncedBits<BYTE>( 7 ) | 0x80);
-				int htitmp3 = OSNodeCreate( htitmp2, GetReadPos() - nwPacketLen +  nCount * 3, "Stream #" + ToString( nCount ), "0x" + ToHexString( (WORD)bStreamId ), 3 ); // TODO???
+				int htitmp3 = OSNodeCreate( htitmp2, GetReadPos() - nwPacketLen +  nCount * 3, "Stream #" + ToString( nCount ), HexNumber( (WORD)bStreamId ), 3 ); // TODO???
 				if ( bStreamId < 0xbc && (bStreamId != 0xb8 && bStreamId != 0xb9) )
 					OSNodeCreateAlert( htitmp3, CIOService::EPRIORITY::EP_ERROR, "Wrong Stream Id!" );
 				// b8 bedeutet Werte beziehen sich auf alle Audio, b9 alle Video streams
@@ -4051,7 +4036,7 @@ class PSDirectory extends PesBase : const unsigned int(32) st_id = ST_PSDirector
 					return false;
 			} else { 
 				DWORD n = Bitstream.FindMarker( false );
-				htitmp = OSNodeCreate( hti, GetReadPos() - 4, "Header", "0x" + ToHexString( header[3] ), n + 4 );
+				htitmp = OSNodeCreate( hti, GetReadPos() - 4, "Header", HexNumber( header[3] ), n + 4 );
 				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unknown Marker in PES Packet" );
 				TRACE3( "%s (%s): Undefined PES Header %x.\n", __FUNCTION__, m_sIFilename.c_str(), header[3] );
 				nSize += n;
@@ -4243,7 +4228,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		case 0xb1: 
 		case 0xb6: {
 			WORD n = Bitstream.FindMarker( false );
-			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Reserved", "0x" + ToHexString( header[3] ), n + 4 );
+			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Reserved", HexNumber( header[3] ), n + 4 );
 			if ( !m_pParser->ReadSeekFwdDump( n, (m_pParser->Settings.nVerbosity > 3 ? htitmp : 0) ) )
 				return false;
 			nSize += n;
@@ -4333,7 +4318,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				if ( !Bitstream.Announce( 8 * 8 * 8 ) )
 					return false;
 				for ( int i = 0; i < 8; ++i ) // Todo Matrix Index is zig_zag
-					m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + ToHexString( Bitstream.GetAnnouncedBits<QWORD>( 64 ) ) ); // keine Ahnung hier muss 64 stehen, damit nicht nur 1 Bit gelesen wird
+					m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + MPGMatrixRow( Bitstream.GetAnnouncedBits<QWORD>( 64 ) ) ); // keine Ahnung hier muss 64 stehen, damit nicht nur 1 Bit gelesen wird
 			}
 			bFlag = Bitstream.GetAnnouncedBits<bool>();
 			m_pParser->OSNodeCreateValue( htitmp, 4, "load_non_intra_quantiser_matrix: " + ToString( bFlag ) ); 
@@ -4341,7 +4326,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				if ( !Bitstream.Announce( 8 * 8 * 8 ) )
 					return false;
 				for ( int i = 0; i < 8; ++i ) // Todo Matrix Index is zig_zag
-					m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + ToHexString( Bitstream.GetAnnouncedBits<QWORD>( 64 ) ) ); // keine Ahnung hier muss 64 stehen, damit nicht nur 1 Bit gelesen wird
+					m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + MPGMatrixRow( Bitstream.GetAnnouncedBits<QWORD>( 64 ) ) ); // keine Ahnung hier muss 64 stehen, damit nicht nur 1 Bit gelesen wird
 			}
 			nSize += n;
 			Bitstream.FindMarker( true ); 
@@ -4510,7 +4495,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 					for ( int i = 0; bLoad && i < 8 && !bShort; ++i ) { // zigzag order like in the sequence header
 						const QWORD nHigh = Bits( 32 ), nLow = Bits( 32 );
 						if ( !bShort )
-							m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + ToHexString( nHigh << 32 | nLow ) );
+							m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + MPGMatrixRow( nHigh << 32 | nLow ) );
 					}
 				}
 				break; }
@@ -4527,7 +4512,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				Marker();
 				nNumber = nNumber << 22 | Bits( 22 );
 				if ( !bShort )
-					m_pParser->OSNodeCreateValue( htitmp, 2, "copyright_number: 0x" + ToHexString( nNumber ) );
+					m_pParser->OSNodeCreateValue( htitmp, 2, "copyright_number: " + HexNumber( nNumber ) );
 				break; }
 			case 0x05: {
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Scalable Extension)" );
@@ -4655,7 +4640,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			if ( header[3] < 0xb0 ) { // = Slice Vertical Position
 				// Video Slice
 				DWORD n = Bitstream.FindMarker( false );
-				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Video Slice", "0x" + ToHexString( header[3] ), n + 4 );
+				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Video Slice", HexNumber( header[3] ), n + 4 );
 				if ( !Bitstream.Announce( 2 * 8 ) )
 					return false;
 				m_pParser->OSNodeCreateValue( htitmp, 4, "Slice Vertical Position: " + ToString( header[3] ) );
@@ -4683,7 +4668,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				Bitstream.FindMarker( true );
 			} else { 
 				DWORD n = Bitstream.FindMarker( false );
-				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Header", "0x" + ToHexString( header[3] ), n + 4 );
+				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Header", HexNumber( header[3] ), n + 4 );
 				m_pParser->OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unknown Marker in ES Packet" );
 				TRACE3( "%s (%s): Undefined Marker in ES Packet %x.\n", __FUNCTION__, m_pParser->m_sIFilename.c_str(), header[3] );
 				nSize += n;
@@ -4705,7 +4690,7 @@ bool CMPGParser::SkipPacket( int hti, const std::string& sTitle, BYTE bType, boo
 	const bool bClean = Bitstream.IsDry() && Bitstream.IsAligned() && Bitstream.IsBufferEmpty();
 	const QWORD nPESStart = GetReadPos() - 6;
 	const WORD nOrigLen = nPacketLen;
-	int htitmp = OSNodeCreate( hti, nPESStart, sTitle, "0x" + ToHexString( bType ), nPacketLen + 6 );
+	int htitmp = OSNodeCreate( hti, nPESStart, sTitle, HexNumber( bType ), nPacketLen + 6 );
 	MPGPESHeader h;
 	bool bHdr = false;
 	if ( bClean && nOrigLen > 0 ) {
@@ -4999,11 +4984,11 @@ e:		Bitstream.Align();
 // Raw audio files (MPEG audio, AAC ADTS, AAC LOAS/LATM): frame trace, quiet scan of the whole file, statistics
 // All functions work on bounded memory buffers, file data never triggers ASSERTs.
 
-static const int MPG_RAW_MPA = 1;
-static const int MPG_RAW_ADTS = 2;
-static const int MPG_RAW_LATM = 3;
-static const DWORD MPG_MPA_FREE_MAX = 8192;   // free format: largest frame size searched
-static const DWORD MPG_MPA_FREE_SEARCHES = 16; // free format: frame size searches per file
+static constexpr int MPG_RAW_MPA = 1;
+static constexpr int MPG_RAW_ADTS = 2;
+static constexpr int MPG_RAW_LATM = 3;
+static constexpr DWORD MPG_MPA_FREE_MAX = 8192;   // free format: largest frame size searched
+static constexpr DWORD MPG_MPA_FREE_SEARCHES = 16; // free format: frame size searches per file
 
 static bool MPGSameMPAStream( const MPGMPAFrame& a, const MPGMPAFrame& b )
 {
@@ -5107,7 +5092,7 @@ static std::string MPGReplayGain( WORD w, DWORD nExpectedName, bool& bWrongName 
 	const DWORD nName = (DWORD)(w >> 13), nOrig = (DWORD)((w >> 10) & 7), nVal = (DWORD)(w & 0x1FF);
 	bWrongName = false;
 	if ( nName == 0 )
-		return w == 0 ? std::string( "not set" ) : "not set (raw " + MPGHex( w, 4 ) + ")";
+		return w == 0 ? std::string( "not set" ) : "not set (raw " + HexNumber( w, 4 ) + ")";
 	bWrongName = nName != nExpectedName;
 	return (nName == 1 ? std::string( "radio" ) : (nName == 2 ? std::string( "audiophile" ) : "name code " + ToString( nName )))
 		+ ", " + (nOrig < 5 ? std::string( asOrig[nOrig] ) : "originator " + ToString( nOrig ))
@@ -5171,7 +5156,7 @@ static void MPGDecodeLAMETag( const BYTE* f, DWORD n, DWORD k, const MPGMPAFrame
 	MPGAdd( v, 3, "Info tag revision " + ToString( nRev ) + ", VBR method " + ToString( nMethod ) + " (" + MPGLAMEVBRMethod( nMethod ) + ")" );
 	MPGAdd( v, 3, "Lowpass: " + (L[10] ? ToString( L[10] * 100u ) + " Hz" : std::string( "unknown" )) );
 	const DWORD nPeak = MPGBE32( L + 11 );
-	MPGAdd( v, 3, "Peak signal amplitude: " + (nPeak ? MPGFixed( nPeak / 8388608.0, 6 ) + " (raw " + MPGHex( nPeak, 8 ) + ", fixed point 1.0 = 2^23)" : std::string( "unknown" )) );
+	MPGAdd( v, 3, "Peak signal amplitude: " + (nPeak ? MPGFixed( nPeak / 8388608.0, 6 ) + " (raw " + HexNumber( nPeak, 8 ) + ", fixed point 1.0 = 2^23)" : std::string( "unknown" )) );
 	bool bWrong = false;
 	MPGAdd( v, 3, "Radio replay gain: " + MPGReplayGain( MPGBE16( L + 15 ), 1, bWrong ) );
 	if ( bWrong )
@@ -5180,7 +5165,7 @@ static void MPGDecodeLAMETag( const BYTE* f, DWORD n, DWORD k, const MPGMPAFrame
 	if ( bWrong )
 		MPGAdd( v, 0, "Audiophile replay gain field with a wrong name code" );
 	const BYTE nFlags = L[19];
-	std::string s = "Encoding flags: " + MPGHex( (QWORD)(nFlags >> 4), 1 );
+	std::string s = "Encoding flags: " + HexNumber( (QWORD)(nFlags >> 4), 1 );
 	if ( nFlags & 0x10 )
 		s += " nspsytune";
 	if ( nFlags & 0x20 )
@@ -5207,12 +5192,12 @@ static void MPGDecodeLAMETag( const BYTE* f, DWORD n, DWORD k, const MPGMPAFrame
 	MPGAdd( v, 3, "Preset: " + MPGLAMEPreset( nPreset & 0x7FF ) + ", surround " + (nSur < 4 ? std::string( asSurround[nSur] ) : "reserved (" + ToString( nSur ) + ")") );
 	t.nMusicLength = MPGBE32( L + 28 );
 	t.nMusicCRC = MPGBE16( L + 32 );
-	MPGAdd( v, 3, "Music length: " + ToString( t.nMusicLength ) + " bytes, music CRC " + MPGHex( t.nMusicCRC, 4 ) );
+	MPGAdd( v, 3, "Music length: " + ToString( t.nMusicLength ) + " bytes, music CRC " + HexNumber( t.nMusicCRC, 4 ) );
 	const WORD nTagCRC = MPGBE16( L + 34 ), nCalc = codec::Crc16Arc( f, k + 34, 0 );
 	if ( nTagCRC == nCalc )
-		MPGAdd( v, 3, "Info tag CRC: " + MPGHex( nTagCRC, 4 ) + " (OK)" );
+		MPGAdd( v, 3, "Info tag CRC: " + HexNumber( nTagCRC, 4 ) + " (OK)" );
 	else
-		MPGAdd( v, 0, "Info tag CRC mismatch: stored " + MPGHex( nTagCRC, 4 ) + ", calculated " + MPGHex( nCalc, 4 ) );
+		MPGAdd( v, 0, "Info tag CRC mismatch: stored " + HexNumber( nTagCRC, 4 ) + ", calculated " + HexNumber( nCalc, 4 ) );
 	if ( t.bFrames ) {
 		const long long nTotal = (long long)t.nFrames * h.nSamples - (long long)t.nDelay - (long long)t.nPadding;
 		if ( nTotal < 0 )
@@ -5241,7 +5226,7 @@ static bool MPGDecodeMPATags( const BYTE* f, DWORD n, const MPGMPAFrame& h, MPGM
 		t.bXing = f[o] == 'X';
 		t.bInfo = !t.bXing;
 		const DWORD nFlags = MPGBE32( f + o + 4 );
-		MPGAdd( v, 2, std::string( t.bXing ? "Xing" : "Info" ) + " tag (" + (t.bXing ? "VBR" : "CBR") + ") at frame offset " + ToString( o ) + ", flags " + MPGHex( nFlags, 8 ) );
+		MPGAdd( v, 2, std::string( t.bXing ? "Xing" : "Info" ) + " tag (" + (t.bXing ? "VBR" : "CBR") + ") at frame offset " + ToString( o ) + ", flags " + HexNumber( nFlags, 8 ) );
 		DWORD k = o + 8;
 		const DWORD nNeed = k + ((nFlags & 1) ? 4u : 0u) + ((nFlags & 2) ? 4u : 0u) + ((nFlags & 4) ? 100u : 0u) + ((nFlags & 8) ? 4u : 0u);
 		if ( nNeed > n ) {
@@ -5249,7 +5234,7 @@ static bool MPGDecodeMPATags( const BYTE* f, DWORD n, const MPGMPAFrame& h, MPGM
 			return true;
 		}
 		if ( nFlags & ~0x0Fu )
-			MPGAdd( v, 3, "Unknown Xing flags: " + MPGHex( nFlags & ~0x0Fu, 8 ) );
+			MPGAdd( v, 3, "Unknown Xing flags: " + HexNumber( nFlags & ~0x0Fu, 8 ) );
 		if ( nFlags & 1 ) {
 			t.bFrames = true;
 			t.nFrames = MPGBE32( f + k );
@@ -5738,11 +5723,11 @@ bool CMPGParser::MPAFile( int hti, QWORD nStart, QWORD nEnd )
 			LINES v;
 			MPGDescribeMPAFrame( h, v );
 			if ( nCRC == 1 )
-				MPGAdd( v, 3, "CRC: " + MPGHex( nStored, 4 ) + " (OK)" );
+				MPGAdd( v, 3, "CRC: " + HexNumber( nStored, 4 ) + " (OK)" );
 			else if ( nCRC == 2 )
-				MPGAdd( v, 0, "CRC mismatch: stored " + MPGHex( nStored, 4 ) + ", calculated " + MPGHex( nCalc, 4 ) );
+				MPGAdd( v, 0, "CRC mismatch: stored " + HexNumber( nStored, 4 ) + ", calculated " + HexNumber( nCalc, 4 ) );
 			else if ( h.bCRC && nSize >= 6 )
-				MPGAdd( v, 3, "CRC: " + MPGHex( MPGBE16( f + 4 ), 4 ) + (bTagFrame ? " (not checked in the tag frame)" : " (not checked for Layer II)") );
+				MPGAdd( v, 3, "CRC: " + HexNumber( MPGBE16( f + 4 ), 4 ) + (bTagFrame ? " (not checked in the tag frame)" : " (not checked for Layer II)") );
 			if ( bSI )
 				MPGAdd( v, 4, "Side info: main_data_begin " + ToString( si.nMainDataBegin ) + ", private bits " + ToString( si.nPrivate ) + ", part2_3_length " + ToString( si.nPart23 ) + " bits, block types "
 					+ MPGBlockTypes( si.anBlock, si.nMixed ) );
@@ -5862,11 +5847,11 @@ bool CMPGParser::MPAFile( int hti, QWORD nStart, QWORD nEnd )
 						b2Ok = true;
 				}
 				if ( b1 && crc1 == tag.nMusicCRC )
-					MPGAdd( v, 2, "LAME music CRC " + MPGHex( tag.nMusicCRC, 4 ) + " (OK)" );
+					MPGAdd( v, 2, "LAME music CRC " + HexNumber( tag.nMusicCRC, 4 ) + " (OK)" );
 				else if ( b2Ok && crc == tag.nMusicCRC )
-					MPGAdd( v, 2, "LAME music CRC " + MPGHex( tag.nMusicCRC, 4 ) + " (OK, music length without the tag frame)" );
+					MPGAdd( v, 2, "LAME music CRC " + HexNumber( tag.nMusicCRC, 4 ) + " (OK, music length without the tag frame)" );
 				else if ( b1 || b2Ok )
-					MPGAdd( v, 0, "LAME music CRC mismatch: stored " + MPGHex( tag.nMusicCRC, 4 ) + ", calculated " + MPGHex( b1 ? crc1 : crc, 4 ) );
+					MPGAdd( v, 0, "LAME music CRC mismatch: stored " + HexNumber( tag.nMusicCRC, 4 ) + ", calculated " + HexNumber( b1 ? crc1 : crc, 4 ) );
 			}
 		}
 		if ( tag.bVBRI ) {
@@ -5954,12 +5939,12 @@ bool CMPGParser::ADTSFile( int hti, QWORD nStart, QWORD nEnd )
 			MPGAdd( v, 4, "Private bit: " + ToString( h.bPrivate ? 1 : 0 ) + ", original/copy: " + ToString( h.bOriginal ? 1 : 0 ) + ", home: " + ToString( h.bHome ? 1 : 0 )
 				+ ", copyright id bit: " + ToString( h.bCopyrightBit ? 1 : 0 ) + ", copyright id start: " + ToString( h.bCopyrightStart ? 1 : 0 ) );
 			MPGAdd( v, 3, "Frame length: " + ToString( h.nLength ) + " (incl. header)" );
-			MPGAdd( v, 3, "Buffer fullness: " + MPGHex( h.nFullness, 3 ) + (h.nFullness == 0x7FF ? " (VBR)" : "") );
+			MPGAdd( v, 3, "Buffer fullness: " + HexNumber( h.nFullness, 3 ) + (h.nFullness == 0x7FF ? " (VBR)" : "") );
 			MPGAdd( v, 3, "Raw data blocks: " + ToString( (int)h.nBlocks ) );
 			if ( h.bCRC ) {
 				const BYTE* p = BlockGet( b, nPos, h.nHeader );
 				if ( p )
-					MPGAdd( v, 3, "CRC: " + MPGHex( MPGBE16( p + h.nHeader - 2 ), 4 ) + " (not verified)" );
+					MPGAdd( v, 3, "CRC: " + HexNumber( MPGBE16( p + h.nHeader - 2 ), 4 ) + " (not verified)" );
 			} else
 				MPGAdd( v, 4, "Protection absent: 1 (no CRC)" );
 			PrintLines( ht, v, 0 );
@@ -5996,7 +5981,7 @@ bool CMPGParser::ADTSFile( int hti, QWORD nStart, QWORD nEnd )
 	if ( s.nFrames > 0 && s.fDuration > 0 ) {
 		MPGAdd( v, 1, "Bitrate min/avg/max: " + MPGFixed( s.fBrMin, 1 ) + "/" + MPGFixed( (double)s.nBytes * 8.0 / s.fDuration / 1000.0, 1 ) + "/" + MPGFixed( s.fBrMax, 1 ) + " kbit/s" );
 		if ( s.nVBRFullness == s.nFrames )
-			MPGAdd( v, 1, "Buffer fullness 0x7FF in all frames (VBR)" );
+			MPGAdd( v, 1, "Buffer fullness 0x7ff in all frames (VBR)" );
 		else
 			MPGAdd( v, 1, "Buffer fullness signalled (CBR) in " + ToString( s.nFrames - s.nVBRFullness ) + " of " + ToString( s.nFrames ) + " frames" );
 	}
@@ -6237,11 +6222,11 @@ bool CMPGParser::CMPGESAudioParser::ParseAudioFrame( int hti, BYTE /*nStreamId*/
 		WORD nStored = 0, nCalc = 0;
 		const int nCRC = bTag ? 0 : MPGCheckMPACRC( vFrame.data(), nSize, h, nStored, nCalc );
 		if ( nCRC == 1 )
-			MPGAdd( v, 4, "CRC: " + MPGHex( nStored, 4 ) + " (OK)" );
+			MPGAdd( v, 4, "CRC: " + HexNumber( nStored, 4 ) + " (OK)" );
 		else if ( nCRC == 2 )
-			MPGAdd( v, 0, "CRC mismatch: stored " + MPGHex( nStored, 4 ) + ", calculated " + MPGHex( nCalc, 4 ) );
+			MPGAdd( v, 0, "CRC mismatch: stored " + HexNumber( nStored, 4 ) + ", calculated " + HexNumber( nCalc, 4 ) );
 		else if ( h.bCRC && nSize >= 6 )
-			MPGAdd( v, 4, "CRC: " + MPGHex( MPGBE16( vFrame.data() + 4 ), 4 ) + " (not checked)" );
+			MPGAdd( v, 4, "CRC: " + HexNumber( MPGBE16( vFrame.data() + 4 ), 4 ) + " (not checked)" );
 		m_pParser->PrintLines( hti, v, 0 );
 	}
 	if ( m_pParser->Settings.nVerbosity > 4 )
@@ -6252,9 +6237,9 @@ bool CMPGParser::CMPGESAudioParser::ParseAudioFrame( int hti, BYTE /*nStreamId*/
 }
 
 
-/*static*/ bool CMPGParser::Probe( BYTE buffer[12] )
+/*static*/ bool CMPGParser::Probe( const BYTE buffer[12] )
 {
-	DWORD* fcc = reinterpret_cast<DWORD*>( buffer ); 
+	const DWORD* fcc = reinterpret_cast<const DWORD*>( buffer ); 
 	// MPEG2 TS, mux, MPEG Video, MP3
 	return ((buffer[0] == TRANSPORT_SYNC_BYTE  && buffer[4] != TRANSPORT_SYNC_BYTE)
 		|| (buffer[0] != TRANSPORT_SYNC_BYTE  && buffer[4] == TRANSPORT_SYNC_BYTE) // M2TS 192 Bytes
@@ -6355,7 +6340,7 @@ void CMPGParser::ParserFactory::Statistics( int hti ) const
 {
 	for ( size_t i = 0; i < m_vESParser.size(); ++i ) {
 		if ( m_vESParser[i] ) {
-			int htitmp = m_pParser->OSNodeCreateValue( hti, 1, "Stream: 0x" + ToHexString( (BYTE)i ) + " Chunks: " + ToString( m_vESParser[i]->nCountChunks ) + " Packets: " + ToString( m_vESParser[i]->nCountPackets ) );
+			int htitmp = m_pParser->OSNodeCreateValue( hti, 1, "Stream: " + HexNumber( (BYTE)i ) + " Chunks: " + ToString( m_vESParser[i]->nCountChunks ) + " Packets: " + ToString( m_vESParser[i]->nCountPackets ) );
 			if ( m_vESParser[i]->m_sGOP.length() > 0 )
 				m_pParser->OSNodeCreateValue( htitmp, 1, "GOP:" + m_vESParser[i]->m_sGOP );
 		}

@@ -10,7 +10,7 @@ class COGGParser final : public CParser
 public:
 	explicit COGGParser( CIOService& ioservice );
 
-	static bool Probe(BYTE buffer[12]); // "OggS" + version 0
+	static bool Probe(const BYTE buffer[12]); // "OggS" + version 0
 
 	// header decoders, also used by the FLV parser
 	void DecodeOpusHead(int hti, const BYTE* p, DWORD n, DWORD* pPreSkip = nullptr, DWORD* pChannels = nullptr) const;

@@ -643,7 +643,7 @@ bool CAVIWriter::WriteData( int hti, CFileWriter& fw )
 	if ( !fw.Write( vHeader.data(), (DWORD)vHeader.size() ) )
 		return false;
 	const WORD nStreams = m_pAVIDesc->GetStreamCount();
-	static const BYTE nPad = 0;
+	static constexpr BYTE nPad = 0;
 	for ( size_t nSeg = 0; nSeg < m_vSeg.size(); ++nSeg ) {
 		const Segment& seg = m_vSeg[nSeg];
 		BYTE h[24];

@@ -8,8 +8,6 @@ namespace codec {
 
 std::string AudioNum( QWORD n );
 void AudioAppend( std::string& s, const std::string& t, const char* sSep = ", " );
-std::string AudioHex( QWORD n, int nDigits );
-std::string AudioHexBytes( const BYTE* p, size_t n, size_t nMax = 32 );
 
 // frame header at p in the common form (see ParseAudioFrame)
 bool MpaFrame( const BYTE* p, size_t n, AudioFrameHeader& h, bool bDesc );

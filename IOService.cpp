@@ -213,7 +213,7 @@ bool CIOService::ReadSeekFwdDumpChecksum(QWORD n, QWORD& nChecksum, int hti) // 
 
 	// checksum over all n bytes, read in blocks; only the first block is dumped
 	QWORD nRemaining = std::min<QWORD>(n, GetReadFileSize() - GetReadPos());
-	const DWORD nBlockSize = 0x10000;
+	constexpr DWORD nBlockSize = 0x10000;
 	BYTE* p = new BYTE[nBlockSize];
 	bool bFirst = true;
 	while (nRemaining > 0) {
@@ -286,7 +286,6 @@ bool CIOService::ReadDumpErrorContext( DWORD n, int hti )
 bool CIOService::DumpBytes( /*[Pre(ValidBytesParam="n")]*/ const void* p, DWORD n, int hti ) const 
 {
 std::stringstream s1;
-std::stringstream s2;
 int j = 0;
 
 	for ( DWORD i = 0; i < n; ++i ) {
@@ -294,14 +293,12 @@ int j = 0;
 		if ( c && __iscsym( c ) )
 			++j;
 		s1 << (c && (__iscsym( c ) || ispunct( c )) ? (char)c : '.');
-		s2 << std::hex << (int)c << " ";
 	}
 //	s1 << std::ends;
-//	s2 << std::ends;
 	if ( j > 2 || n <= 4 )
 		OSNodeCreateValue( hti, "\"" + s1.str() + "\"" );
 	if ( Settings.nVerbosity > 3 || n <= 4 )
-		OSNodeCreateValue( hti, "\"" + s2.str() + "\"" );
+		OSNodeCreateValue( hti, "\"" + HexBytes( static_cast<const BYTE*>( p ), n ) + "\"" );
 	return true;
 }
 

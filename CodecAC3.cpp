@@ -226,7 +226,7 @@ bool DecodeDec3( std::span<const BYTE> p, CCodecOutput& out, AudioInfo* pInfo )
 		DWORD nChanLoc = 0;
 		if ( nDep > 0 ) {
 			nChanLoc = ((n & 1u) << 8) | r.U8();
-			s += ", ChanLoc " + AudioHex( nChanLoc, 3 );
+			s += ", ChanLoc " + HexNumber( nChanLoc, 3 );
 		}
 		if ( r.Overrun() )
 			break;
@@ -252,7 +252,7 @@ bool DecodeDec3( std::span<const BYTE> p, CCodecOutput& out, AudioInfo* pInfo )
 	}
 	if ( r.Remaining() ) {
 		const std::span<const BYTE> rest = r.Bytes( r.Remaining() );
-		out.Value( 3, "Reserved (" + AudioNum( rest.size() ) + " bytes): " + AudioHexBytes( rest.data(), rest.size() ) );
+		out.Value( 3, "Reserved (" + AudioNum( rest.size() ) + " bytes): " + HexBytes( rest.data(), rest.size(), 32 ) );
 	}
 	if ( pInfo ) {
 		pInfo->bHeader = true;
@@ -287,7 +287,7 @@ bool DecodeDmlp( std::span<const BYTE> p, CCodecOutput& out, AudioInfo* pInfo )
 	}
 	const DWORD nFormat = BE32( p.data() );
 	const DWORD nRate = TrueHdRate( nFormat >> 28 );
-	out.Value( 2, "FormatInfo: " + AudioHex( nFormat, 8 ) + (nRate ? " (" + AudioNum( nRate ) + " Hz)" : std::string()) );
+	out.Value( 2, "FormatInfo: " + HexNumber( nFormat, 8 ) + (nRate ? " (" + AudioNum( nRate ) + " Hz)" : std::string()) );
 	const WORD w = BE16( p.data() + 4 );
 	out.Value( 2, "PeakDataRate: " + AudioNum( (DWORD)(w >> 1) ) );
 	if ( pInfo ) {

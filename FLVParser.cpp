@@ -30,7 +30,7 @@ CFLVParser::CFLVParser( CIOService& ioservice ) : CParser(ioservice)
 {
 }
 
-/*static*/ bool CFLVParser::Probe(BYTE buffer[12])
+/*static*/ bool CFLVParser::Probe(const BYTE buffer[12])
 {
 	return buffer[0] == 'F' && buffer[1] == 'L' && buffer[2] == 'V' && buffer[3] == 1;
 }
@@ -529,7 +529,7 @@ void CFLVParser::DecodeAudio(int hti, const BYTE* p, DWORD n, DWORD nSize, bool 
 		DecodeEnhancedAudio(hti, nType, fcc, p + 5, n - 5);
 		return;
 	}
-	static const DWORD s_aRate[] = { 5512, 11025, 22050, 44100 };
+	static constexpr DWORD s_aRate[] = { 5512, 11025, 22050, 44100 };
 	OSNodeCreateValue(hti, "Audio: sound format " + SoundFormatName(nFormat) + ", " + ToString(s_aRate[(p[0] >> 2) & 3]) + " Hz, " + ((p[0] & 2) ? "16 bit" : "8 bit") + ", " + ((p[0] & 1) ? "stereo" : "mono")
 		+ ", " + ToString(nSize - 1) + " bytes of audio data");
 	if (nFormat == 10) {
@@ -541,7 +541,7 @@ void CFLVParser::DecodeAudio(int hti, const BYTE* p, DWORD n, DWORD nSize, bool 
 		if (p[1] == 0)
 			DecodeAudioSpecificConfig(hti, p + 2, n - 2);
 		if ((p[0] & 0x0f) != 0x0f)
-			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_INFO, "For AAC rate, size and type should be 44 kHz, 16 bit, stereo (0xAF).");
+			OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_INFO, "For AAC rate, size and type should be 44 kHz, 16 bit, stereo (0xaf).");
 	} else if ((nFormat == 2 || nFormat == 14) && !m_bMPAShown && n > 1)
 		m_bMPAShown = DecodeMPAHeader(hti, p + 1, n - 1);
 	else if (nFormat == 11 && (p[0] & 0x0f) != 0x06)
@@ -1146,7 +1146,7 @@ bool CFLVParser::ReadFile(int hti)
 	const DWORD nOffset = CFLACParser::BE32(h + 5);
 	m_nHeaderFlags = h[4];
 	const int htiHeader = OSNodeCreate(hti, 0, "FLV Header", "'FLV'", std::max<QWORD>(9, nOffset) + 4);
-	OSNodeCreateValue(htiHeader, "Version " + ToString((unsigned)h[3]) + ", flags 0x" + ToHexString(h[4]) + " (" + ((h[4] & 0x04) ? "audio" : "no audio") + ", " + ((h[4] & 0x01) ? "video" : "no video")
+	OSNodeCreateValue(htiHeader, "Version " + ToString((unsigned)h[3]) + ", flags " + HexNumber(h[4]) + " (" + ((h[4] & 0x04) ? "audio" : "no audio") + ", " + ((h[4] & 0x01) ? "video" : "no video")
 		+ "), data offset " + ToString(nOffset));
 	if ((h[4] & 0xfa) != 0)
 		OSNodeCreateAlert(htiHeader, CIOService::EPRIORITY::EP_WARNING, "Reserved header flags set!");
@@ -1184,7 +1184,7 @@ bool CFLVParser::ReadFile(int hti)
 			++m_nConcat;
 			BYTE z[4];
 			const DWORD nPrev0 = ReadAt(nPos + nHeaderSize, z, 4) ? CFLACParser::BE32(z) : 0;
-			const std::string s = "Concatenated FLV file starts at " + ToString(nPos) + " (header flags 0x" + ToHexString((BYTE)h[4]) + (nPrev0 ? ", PreviousTagSize0 " + ToString(nPrev0) : std::string()) + "), timestamps may restart";
+			const std::string s = "Concatenated FLV file starts at " + ToString(nPos) + " (header flags " + HexNumber((BYTE)h[4]) + (nPrev0 ? ", PreviousTagSize0 " + ToString(nPrev0) : std::string()) + "), timestamps may restart";
 			Example(m_vConcatExamples, s);
 			if (m_nConcat <= m_nMaxExamples)
 				OSNodeCreateAlert(htiBody, CIOService::EPRIORITY::EP_WARNING, s + "!");
@@ -1457,7 +1457,7 @@ bool CFLVParser::ReadFile(int hti)
 				t.nCodec = tc.second;
 		}
 		if (nType == 8 && !m_bSoundHeader && nRead > 0 && !bFilter && (p[0] >> 4) != 9) {
-			static const DWORD s_aRate[] = { 5512, 11025, 22050, 44100 };
+			static constexpr DWORD s_aRate[] = { 5512, 11025, 22050, 44100 };
 			m_nSoundRate = s_aRate[(p[0] >> 2) & 3];
 			m_nSoundSize = (p[0] & 2) ? 16u : 8u;
 			m_nSoundType = (p[0] & 1) ? 2u : 1u;

@@ -72,7 +72,7 @@ std::string Mpeg2ProfileLevel( unsigned n )
 		case 0x8B: return "Multi-view@High 1440";
 		case 0x8A: return "Multi-view@High";
 		}
-		return "escape 0x" + ToHexString( (BYTE)n ) + " (reserved)";
+		return "escape " + HexNumber( (BYTE)n ) + " (reserved)";
 	}
 	const char* sP = Mpeg2ProfileName( (n >> 4) & 7 );
 	const char* sL = Mpeg2LevelName( n & 15 );
@@ -195,7 +195,7 @@ static void SeqExtLines( const Mpeg2Seq& s, CCodecOutput& out )
 {
 	QWORD a = 0, b = 0;
 	s.Fps( a, b );
-	out.Value( 2, "Sequence extension: profile_and_level_indication 0x" + ToHexString( (BYTE)s.nPl ) + " (" + Mpeg2ProfileLevel( s.nPl ) + "), "
+	out.Value( 2, "Sequence extension: profile_and_level_indication " + HexNumber( (BYTE)s.nPl ) + " (" + Mpeg2ProfileLevel( s.nPl ) + "), "
 		+ (s.bProgressive ? "progressive_sequence" : "interlaced (progressive_sequence 0)") + ", chroma_format " + Named( s.nChroma, Mpeg2ChromaName( s.nChroma ) )
 		+ ", low_delay " + Flag( s.bLowDelay ) + ((s.nFrN || s.nFrD) ? ", frame_rate_extension " + Num( s.nFrN ) + "/" + Num( s.nFrD ) + " (" + FormatFrameRate( a, b ) + " fps)" : std::string()) );
 	out.Value( 3, "With extensions: " + Num( s.nW ) + "x" + Num( s.nH ) + ", bit_rate " + Mbit( s.BitRate() ) + ", vbv_buffer_size " + Num( s.nVbv ) + " (" + Num( s.VbvBits() ) + " bits)" );
@@ -337,7 +337,7 @@ static std::string ParseUserData( const BYTE* p, size_t n, Mpeg2UserData& u, boo
 				u.sBar = s;
 			return s;
 		}
-		return "ATSC GA94 user data, user_data_type_code 0x" + ToHexString( (BYTE)nType );
+		return "ATSC GA94 user data, user_data_type_code " + HexNumber( (BYTE)nType );
 	}
 	if ( n >= 5 && BE32( p ) == 0x44544731 ) { // 'DTG1'
 		if ( !(p[4] & 0x40) )
@@ -974,7 +974,7 @@ private:
 			if ( s.VbvBits() > pL->nVbv )
 				out.Alert( ESeverity::Warning, "vbv_buffer_size " + Num( s.VbvBits() ) + " bits exceeds the limit of " + sPl + " (" + Num( pL->nVbv ) + " bits)!" );
 		} else if ( (s.nPl & 0x80) == 0 && (Mpeg2ProfileName( (s.nPl >> 4) & 7 ) == nullptr || Mpeg2LevelName( s.nPl & 15 ) == nullptr) )
-			out.Alert( ESeverity::Warning, "Reserved profile_and_level_indication 0x" + ToHexString( (BYTE)s.nPl ) + "!" );
+			out.Alert( ESeverity::Warning, "Reserved profile_and_level_indication " + HexNumber( (BYTE)s.nPl ) + "!" );
 		if ( nBps && s.VbvBits() ) {
 			const double fBuf = (double)s.VbvBits() / (double)nBps;
 			out.Value( 3, "VBV buffer: " + Num( s.VbvBits() ) + " bits = " + Fixed( fBuf * 1000.0, 0 ) + " ms at bit_rate" );
@@ -1337,7 +1337,7 @@ bool DecodeMpeg4Headers( std::span<const BYTE> data, CCodecOutput& out, VideoInf
 	ForEachStartCode( data.data(), data.size(), [&]( BYTE c, const BYTE* p, size_t n ) {
 		bAny = true;
 		if ( c == SC4_VOS && n >= 1 ) {
-			out.Value( 2, "Visual object sequence: profile_and_level_indication 0x" + ToHexString( p[0] ) + " (" + (Mpeg4VisualProfileName( p[0] ) ? Mpeg4VisualProfileName( p[0] ) : "reserved") + ")" );
+			out.Value( 2, "Visual object sequence: profile_and_level_indication " + HexNumber( p[0] ) + " (" + (Mpeg4VisualProfileName( p[0] ) ? Mpeg4VisualProfileName( p[0] ) : "reserved") + ")" );
 			if ( pInfo && Mpeg4VisualProfileName( p[0] ) )
 				pInfo->sProfile = Mpeg4VisualProfileName( p[0] );
 		} else if ( c == SC4_VO )
@@ -1527,7 +1527,7 @@ private:
 				if ( Mpeg4VisualProfileName( p[0] ) )
 					m_info.sProfile = Mpeg4VisualProfileName( p[0] );
 				if ( !bConfig && !m_bHeadersShown && m_nVos++ == 0 )
-					m_outHeaders.Value( 2, "Visual object sequence: profile_and_level_indication 0x" + ToHexString( p[0] ) + " (" + (Mpeg4VisualProfileName( p[0] ) ? Mpeg4VisualProfileName( p[0] ) : "reserved") + ")" );
+					m_outHeaders.Value( 2, "Visual object sequence: profile_and_level_indication " + HexNumber( p[0] ) + " (" + (Mpeg4VisualProfileName( p[0] ) ? Mpeg4VisualProfileName( p[0] ) : "reserved") + ")" );
 			} else if ( c == SC4_VO ) {
 				const std::string s = VoText( p, n, &m_info );
 				if ( !bConfig && !m_bHeadersShown && m_nVo++ == 0 )

@@ -9,7 +9,7 @@ class CASFParser final : public CParser
 public:
 	CASFParser( CIOService& ioservice );
 
-	static bool Probe( BYTE buffer[12] );
+	static bool Probe( const BYTE buffer[12] );
 
 protected:
 	bool ReadFile( int hti ) override;

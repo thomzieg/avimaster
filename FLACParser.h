@@ -10,11 +10,11 @@ class CFLACParser final : public CParser
 public:
 	explicit CFLACParser( CIOService& ioservice );
 
-	static bool Probe(BYTE buffer[12]); // "fLaC"
-	static bool ProbeID3(BYTE buffer[12], const std::string& sFilename); // ID3v2 tag(s) directly followed by "fLaC"
+	static bool Probe(const BYTE buffer[12]); // "fLaC"
+	static bool ProbeID3(const BYTE buffer[12], const std::string& sFilename); // ID3v2 tag(s) directly followed by "fLaC"
 	// headerless FLAC stream starting with a frame header (confirmed by linked frames with valid CRCs),
 	// or for *.flac/*.fla files also a FLAC stream ("fLaC" or frames) after up to 64 KB of leading junk
-	static bool ProbeOther(BYTE buffer[12], const std::string& sFilename);
+	static bool ProbeOther(const BYTE buffer[12], const std::string& sFilename);
 
 	struct STREAMINFO {
 		bool bValid = false;
@@ -38,7 +38,6 @@ public:
 	static std::string Utf8Text(const BYTE* p, size_t n, size_t nMax); // validated UTF-8 (fallback Latin-1), control characters replaced, cut at nMax bytes
 	static std::string AsciiText(const BYTE* p, size_t n); // printable ASCII, others as '.', stops at NUL
 	static std::string Fixed(double f, int nDigits);
-	static std::string HexBytes(const BYTE* p, size_t n);
 	static std::string PictureTypeName(DWORD nType);
 
 protected:

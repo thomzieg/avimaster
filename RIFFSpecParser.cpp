@@ -258,7 +258,7 @@ static std::string CAFLayoutTagName( DWORD nTag )
 		return "Unknown";
 	if ( (nTag >> 16) == 147 )
 		return "Discrete in Order (" + ToString( nTag & 0xFFFF ) + " channels)";
-	static const struct { WORD nId; const char* s; } t[] = {
+	static constexpr struct { WORD nId; const char* s; } t[] = {
 		{ 100, "Mono" }, { 101, "Stereo" }, { 102, "Stereo Headphones" }, { 103, "Matrix Stereo" }, { 104, "Mid/Side" }, { 105, "XY" }, { 106, "Binaural" },
 		{ 107, "Ambisonic B-Format" }, { 108, "Quadraphonic" }, { 109, "Pentagonal" }, { 110, "Hexagonal" }, { 111, "Octagonal" }, { 112, "Cube" },
 		{ 113, "MPEG 3.0 A (L R C)" }, { 114, "MPEG 3.0 B (C L R)" }, { 115, "MPEG 4.0 A (L R C Cs)" }, { 116, "MPEG 4.0 B (C L R Cs)" },
@@ -362,18 +362,6 @@ static const char* CAFMarkerTypeName( FOURCC f )
 	case FCC('ksig'): return "(Key Signature)";
 	}
 	return "";
-}
-
-static std::string UUIDString( const BYTE* p )
-{
-	std::stringstream s;
-	s << std::hex << std::setfill( '0' );
-	for ( int i = 0; i < 16; ++i ) {
-		if ( i == 4 || i == 6 || i == 8 || i == 10 )
-			s << "-";
-		s << std::setw( 2 ) << (DWORD)p[i];
-	}
-	return s.str();
 }
 
 static bool IsKnownWaveChunk( FOURCC fcc )
@@ -914,7 +902,7 @@ const auto FlushBadTokens = [&]() {
 				if ( PeekData( GetReadPos(), b, sizeof( b ) ) ) {
 					m_a.bFver = true;
 					if ( RdDW( b, true ) != 0xA2805140 )
-						IssueAdd( "Unknown AIFC 'FVER' version, 0xA2805140 expected", CIOService::EPRIORITY::EP_WARNING, "FileVersion 0x" + ToHexString( RdDW( b, true ) ) );
+						IssueAdd( "Unknown AIFC 'FVER' version, 0xa2805140 expected", CIOService::EPRIORITY::EP_WARNING, "FileVersion " + HexNumber( RdDW( b, true ) ) );
 				}
 			}
 			if ( !RIFFDumpAiffFverChunk( hti, nSize ) )
@@ -1508,9 +1496,9 @@ int htitmp;
 }
 
 
-/*static*/ bool CRIFFSpecParser::Probe( BYTE buffer[12] )
+/*static*/ bool CRIFFSpecParser::Probe( const BYTE buffer[12] )
 {
-	FOURCC* fcc = reinterpret_cast<FOURCC*>( buffer ); 
+	const FOURCC* fcc = reinterpret_cast<const FOURCC*>( buffer ); 
 	if ( fcc[0] == FCC('MThd') )
 		return true;
 	if ( fcc[0] == FCC('riff') && buffer[4] == 0x2E && buffer[5] == 0x91 && buffer[6] == 0xCF && buffer[7] == 0x11 ) // Sony Wave64 'riff' GUID
@@ -1742,7 +1730,7 @@ int htitmp;
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "20 Flags: 0x" + ToHexString( mwf->fdwFlags ); 
+				s = "20 Flags: " + HexNumber( mwf->fdwFlags ); 
 				if ( mwf->fdwFlags == MPEGLAYER3WAVEFORMAT::MPEGLAYER3_FLAG_PADDING_ISO )
 					s += " (Padding ISO)";
 				else if ( mwf->fdwFlags == MPEGLAYER3WAVEFORMAT::MPEGLAYER3_FLAG_PADDING_ON )
@@ -1805,7 +1793,7 @@ int htitmp;
 				else
 					s += " (unknown)";
 				OSNodeCreateValue( hti, s );
-				s = "30 HeadFlags: 0x" + ToHexString( mwf->fwHeadFlags ); 
+				s = "30 HeadFlags: " + HexNumber( mwf->fwHeadFlags ); 
 				htitmp = OSNodeCreateValue( hti, s );
 				OSNodeCreateValue( htitmp, "PrivateBit", (mwf->fwHeadFlags & MPEG1WAVEFORMAT::ACM_MPEG_PRIVATEBIT) != 0 );
 				OSNodeCreateValue( htitmp, "Copyright", (mwf->fwHeadFlags & MPEG1WAVEFORMAT::ACM_MPEG_COPYRIGHT) != 0 );
@@ -1831,7 +1819,7 @@ int htitmp;
 				htitmp = OSNodeCreateValue( hti, s );
 				if ( wf->wBitsPerSample && (mwf->Samples.wValidBitsPerSample > wf->wBitsPerSample || wf->wBitsPerSample % 8 != 0) )
 					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "ValidBitsPerSample must be less or equal BitsPerSample and BitsPerSample a multiple of 8 bits!" );
-				s = "20 ChannelMask: 0x" + ToHexString( mwf->dwChannelMask ); 
+				s = "20 ChannelMask: " + HexNumber( mwf->dwChannelMask ); 
 				htitmp = OSNodeCreateValue( hti, s );
 				if ( mwf->dwChannelMask == (DWORD)-1 )
 					OSNodeCreateValue( htitmp, "All Channel Configurations supported" );
@@ -1918,14 +1906,14 @@ QWORD CRIFFSpecParser::RIFFGetSize64( int hti, FOURCC fcc, DWORD nSize )
 	if ( !m_bRF64 || nSize != 0xFFFFFFFF )
 		return nSize;
 	if ( !m_bDs64 ) {
-		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Chunk " + FCCToString( fcc ) + " size 0xFFFFFFFF without 'ds64' chunk" );
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Chunk " + FCCToString( fcc ) + " size 0xffffffff without 'ds64' chunk" );
 		return nSize;
 	}
 	if ( fcc == FCC('data') )
 		return m_nDs64DataSize;
 	const auto it = m_mDs64Table.find( fcc );
 	if ( it == m_mDs64Table.end() ) {
-		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Chunk " + FCCToString( fcc ) + " size 0xFFFFFFFF without 'ds64' table entry" );
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Chunk " + FCCToString( fcc ) + " size 0xffffffff without 'ds64' table entry" );
 		return nSize;
 	}
 	OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "Chunk " + FCCToString( fcc ) + " size taken from 'ds64' table: " + ToString( it->second ) );
@@ -2203,7 +2191,7 @@ bool CRIFFSpecParser::RIFFDumpWaveAcidChunk( int hti, DWORD nSize )
 		} else {
 			static constexpr const char* sNotes[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 			const DWORD nFlags = RdDW( p, bBE );
-			int htiflags = OSNodeCreateValue( htitmp, "00 Flags: 0x" + ToHexString( nFlags ) );
+			int htiflags = OSNodeCreateValue( htitmp, "00 Flags: " + HexNumber( nFlags ) );
 			OSNodeCreateValue( htiflags, "One-Shot", (nFlags & 0x01) != 0 );
 			OSNodeCreateValue( htiflags, "Root note set", (nFlags & 0x02) != 0 );
 			OSNodeCreateValue( htiflags, "Stretch", (nFlags & 0x04) != 0 );
@@ -2418,7 +2406,7 @@ void CRIFFSpecParser::WaveStoreFmt( const BYTE* p, DWORD nSize )
 	m_w.nBitsPerSample = (nSize >= 16 ? RdW( p + 14, false ) : 0);
 	m_w.nValidBits = m_w.nBitsPerSample;
 	if ( m_w.nTag == WAVE_FORMAT_EXTENSIBLE && nSize >= 40 ) {
-		static const BYTE base[12] = { 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 }; // {xxxxxxxx-0000-0010-8000-00AA00389B71}
+		static constexpr BYTE base[12] = { 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71 }; // {xxxxxxxx-0000-0010-8000-00AA00389B71}
 		if ( m_w.nBitsPerSample && RdW( p + 18, false ) != 0 )
 			m_w.nValidBits = RdW( p + 18, false );
 		if ( memcmp( p + 28, base, sizeof( base ) ) == 0 && RdW( p + 26, false ) == 0 )
@@ -2534,7 +2522,7 @@ void CRIFFSpecParser::WaveFinish( int hti )
 				bSamples = true;
 			} else
 				IssueAdd( "Compressed format without 'fact' chunk", (w.nTag == WAVE_FORMAT_ALAW || w.nTag == WAVE_FORMAT_MULAW) ? RSP_INFO : RSP_WARN,
-					"FormatTag 0x" + ToHexString( w.nTag ) + " " + GetAudioFormat( w.nTag ) );
+					"FormatTag " + HexNumber( w.nTag ) + " " + GetAudioFormat( w.nTag ) );
 		}
 		double fDuration = -1.0;
 		if ( bSamples && w.nSamplesPerSec > 0 )
@@ -2607,14 +2595,14 @@ bool CRIFFSpecParser::RIFFDumpWaveMextChunk( int hti, DWORD nSize )
 			DumpPayload( htitmp, p, nSize );
 		} else {
 			const WORD nInfo = RdW( p, false ), nFrame = RdW( p + 2, false ), nAnc = RdW( p + 4, false ), nAncDef = RdW( p + 6, false );
-			const int htiinfo = OSNodeCreateValue( htitmp, "00 SoundInformation: 0x" + ToHexString( nInfo ) );
+			const int htiinfo = OSNodeCreateValue( htitmp, "00 SoundInformation: " + HexNumber( nInfo ) );
 			OSNodeCreateValue( htiinfo, "Homogeneous sound data", (nInfo & 1) != 0 );
 			OSNodeCreateValue( htiinfo, "Padding bit not used (always 0)", (nInfo & 2) != 0 );
 			OSNodeCreateValue( htiinfo, "22.05/44.1 kHz frames with padding bit 0 (variable frame size)", (nInfo & 4) != 0 );
 			OSNodeCreateValue( htiinfo, "Free format", (nInfo & 8) != 0 );
 			OSNodeCreateValue( htitmp, "02 FrameSize: " + ToString( (DWORD)nFrame ) + ((nInfo & 1) ? "" : " (not homogeneous, informational)") );
 			OSNodeCreateValue( htitmp, "04 AncillaryDataLength: " + ToString( (DWORD)nAnc ) );
-			const int htianc = OSNodeCreateValue( htitmp, "06 AncillaryDataDef: 0x" + ToHexString( nAncDef ) );
+			const int htianc = OSNodeCreateValue( htitmp, "06 AncillaryDataDef: " + HexNumber( nAncDef ) );
 			OSNodeCreateValue( htianc, "Energy of left channel present", (nAncDef & 1) != 0 );
 			OSNodeCreateValue( htianc, "Private byte free for internal use", (nAncDef & 2) != 0 );
 			OSNodeCreateValue( htianc, "Energy of right channel present", (nAncDef & 4) != 0 );
@@ -2649,7 +2637,7 @@ bool CRIFFSpecParser::RIFFDumpWaveDbmdChunk( int hti, DWORD nSize )
 			DumpPayload( htitmp, p, nSize );
 		} else {
 			const DWORD nVersion = RdDW( p, false );
-			OSNodeCreateValue( htitmp, "00 Version: 0x" + ToHexString( nVersion ) + " (" + ToString( nVersion >> 24 ) + "." + ToString( (nVersion >> 16) & 0xFF ) + "."
+			OSNodeCreateValue( htitmp, "00 Version: " + HexNumber( nVersion ) + " (" + ToString( nVersion >> 24 ) + "." + ToString( (nVersion >> 16) & 0xFF ) + "."
 				+ ToString( (nVersion >> 8) & 0xFF ) + "." + ToString( nVersion & 0xFF ) + ")" );
 			DWORD o = 4, nSeg = 0;
 			bool bEnd = false;
@@ -2676,7 +2664,7 @@ bool CRIFFSpecParser::RIFFDumpWaveDbmdChunk( int hti, DWORD nSize )
 				case 9: sName = "(Dolby Atmos supplemental metadata)"; break;
 				}
 				const int htiseg = OSNodeCreateValue( htitmp, ToString( o ) + " Segment ID " + ToString( (DWORD)nId ) + " " + sName + ", Size " + ToString( nSegSize )
-					+ (o + 3 + nSegSize < nSize ? ", Checksum 0x" + ToHexString( p[o + 3 + nSegSize] ) : std::string()) );
+					+ (o + 3 + nSegSize < nSize ? ", Checksum " + HexNumber( p[o + 3 + nSegSize] ) : std::string()) );
 				if ( o + 3 + nSegSize + 1 > nSize ) {
 					OSNodeCreateAlert( htiseg, RSP_ERR, "Segment exceeds the chunk size!" );
 					break;
@@ -2739,7 +2727,7 @@ void CRIFFSpecParser::AnalyzeLevels( int hti, QWORD nPos, QWORD nSize, const PCM
 	const int nBits = (f.nBits > 0 && f.nBits <= f.nBytes * 8) ? f.nBits : f.nBytes * 8;
 	const double fScale = ldexp( 1.0, 1 - f.nBytes * 8 );
 	const double fPosFS = 1.0 - ldexp( 1.0, 1 - nBits ); // positive full scale of the valid bits
-	const double fSilence = 0.001; // -60 dBFS
+	constexpr double fSilence = 0.001; // -60 dBFS
 	const bool bBE = f.bBigEndian;
 	const DWORD nCh = f.nChannels;
 	QWORD nDone = 0;
@@ -2982,7 +2970,7 @@ bool CRIFFSpecParser::AnalyzeNonPCM( int hti, QWORD nPos, QWORD nSize, WORD nCha
 		if ( nPeriodMin > 0 )
 			s += ", period " + ToString( nPeriodMin ) + (nPeriodMax != nPeriodMin ? ".." + ToString( nPeriodMax ) : std::string()) + " frames (" + FixedN( nPeriodMin * 1000.0 / nRateUse, 2 ) + " ms)";
 		OSNodeCreateValue( htin, s );
-		OSNodeCreateValue( htin, "First burst at frame " + ToString( b0->nFrame ) + ": Pc 0x" + ToHexString( (WORD)b0->nPc ) + " (data_type " + ToString( nType ) + ", data_mode " + ToString( (b0->nPc >> 5) & 3 )
+		OSNodeCreateValue( htin, "First burst at frame " + ToString( b0->nFrame ) + ": Pc " + HexNumber( (WORD)b0->nPc ) + " (data_type " + ToString( nType ) + ", data_mode " + ToString( (b0->nPc >> 5) & 3 )
 			+ ", error_flag " + ToString( (b0->nPc >> 7) & 1 ) + ", data_type_dependent " + ToString( (b0->nPc >> 8) & 0x1F ) + ", data_stream_number " + ToString( (b0->nPc >> 13) & 7 )
 			+ "), Pd " + ToString( b0->nPd ) + (bPdBytes ? " bytes" : " bits") );
 		if ( 16 + 4 * ((b0->nPc >> 5) & 3) != b0->nBits && nType != 0 && !bIEC )
@@ -2992,7 +2980,7 @@ bool CRIFFSpecParser::AnalyzeNonPCM( int hti, QWORD nPos, QWORD nSize, WORD nCha
 		if ( bDecoded )
 			OSNodeCreateValue( htin, "Payload: " + f.sDesc );
 		if ( nType == 28 ) {
-			static const DWORD tSync[3] = { 0x078E, 0x0788E, 0x07888E }; // Dolby E sync word per bit depth
+			static constexpr DWORD tSync[3] = { 0x078E, 0x0788E, 0x07888E }; // Dolby E sync word per bit depth
 			const DWORD nMode = (b0->nBits - 16) / 4;
 			if ( nMode < 3 && (nFirstWord & ((1u << b0->nBits) - 1u)) == tSync[nMode] )
 				OSNodeCreateValue( htin, "Dolby E sync word found" );
@@ -3342,11 +3330,11 @@ void CRIFFSpecParser::AiffFinish( int hti )
 // ---------------------------------------------------------------------------------------------------------------
 // Sony Wave64: GUID chunk ids, 64 bit sizes including the 24 byte header, 8 byte alignment
 
-static const BYTE s_W64Riff[16] = { 0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11, 0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00 };
-static const BYTE s_W64List[16] = { 0x6C, 0x69, 0x73, 0x74, 0x2F, 0x91, 0xCF, 0x11, 0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00 };
-static const BYTE s_W64Wave[16] = { 0x77, 0x61, 0x76, 0x65, 0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
-static const BYTE s_W64Marker[16] = { 0x56, 0x62, 0xF7, 0xAB, 0x2D, 0x39, 0xD2, 0x11, 0x86, 0xC7, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
-static const BYTE s_W64Summary[16] = { 0xBC, 0x94, 0x5F, 0x92, 0x5A, 0x52, 0xD2, 0x11, 0x86, 0xDC, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
+static constexpr BYTE s_W64Riff[16] = { 0x72, 0x69, 0x66, 0x66, 0x2E, 0x91, 0xCF, 0x11, 0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00 };
+static constexpr BYTE s_W64List[16] = { 0x6C, 0x69, 0x73, 0x74, 0x2F, 0x91, 0xCF, 0x11, 0xA5, 0xD6, 0x28, 0xDB, 0x04, 0xC1, 0x00, 0x00 };
+static constexpr BYTE s_W64Wave[16] = { 0x77, 0x61, 0x76, 0x65, 0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
+static constexpr BYTE s_W64Marker[16] = { 0x56, 0x62, 0xF7, 0xAB, 0x2D, 0x39, 0xD2, 0x11, 0x86, 0xC7, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
+static constexpr BYTE s_W64Summary[16] = { 0xBC, 0x94, 0x5F, 0x92, 0x5A, 0x52, 0xD2, 0x11, 0x86, 0xDC, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A };
 
 bool CRIFFSpecParser::W64IsHeader() // 'riff' already read
 {
@@ -3392,7 +3380,7 @@ bool CRIFFSpecParser::W64ReadFile( int hti ) // 'riff' already read
 
 bool CRIFFSpecParser::W64ReadChunks( int hti, QWORD nEnd )
 {
-	static const BYTE sSuffix[12] = { 0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A }; // -ACF3-11D3-8CD1-00C04F8EDB8A: RIFF FourCC in Data1
+	static constexpr BYTE sSuffix[12] = { 0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A }; // -ACF3-11D3-8CD1-00C04F8EDB8A: RIFF FourCC in Data1
 	while ( GetReadPos() + 24 <= nEnd ) {
 		OSStatsSet( GetReadPos() );
 		const QWORD nPos = GetReadPos();
@@ -3588,7 +3576,7 @@ bool CRIFFSpecParser::CAFReadFile( int hti ) // 'caff' already read
 	int htitmp = OSNodeCreateValue( htif, "04 FileVersion: " + ToString( (DWORD)nVersion ) );
 	if ( nVersion != 1 )
 		OSNodeCreateAlert( htitmp, RSP_ERR, "Unknown CAF version, 1 expected!" );
-	htitmp = OSNodeCreateValue( htif, "06 FileFlags: 0x" + ToHexString( nFlags ) );
+	htitmp = OSNodeCreateValue( htif, "06 FileFlags: " + HexNumber( nFlags ) );
 	if ( nFlags != 0 )
 		OSNodeCreateAlert( htitmp, RSP_WARN, "FileFlags should be 0!" );
 	FOURCC fccLast = 0;
@@ -3724,7 +3712,7 @@ void CRIFFSpecParser::CAFDumpChunk( int hti, FOURCC fcc, const BYTE* p, DWORD n 
 			OSNodeCreateAlert( hti, RSP_ERR, "Unknown Token Size<!" );
 			DumpPayload( hti, p, n );
 		} else {
-			OSNodeCreateValue( hti, "00 UUID: " + UUIDString( p ) );
+			OSNodeCreateValue( hti, "00 UUID: " + UuidToString( p ) );
 			DumpPayload( hti, p + 16, n - 16 );
 		}
 		break;
@@ -3767,7 +3755,7 @@ void CRIFFSpecParser::CAFDumpChunk( int hti, FOURCC fcc, const BYTE* p, DWORD n 
 		for ( ; i < nCount && o + 12 <= n; ++i ) {
 			const DWORD nMarkers = RdDW( p + o + 8, true );
 			if ( i < nMax )
-				OSNodeCreateValue( hti, "Region #" + ToString( i + 1 ) + ": ID " + ToString( RdDW( p + o, true ) ) + ", Flags 0x" + ToHexString( RdDW( p + o + 4, true ) ) + ", Markers " + ToString( nMarkers ) );
+				OSNodeCreateValue( hti, "Region #" + ToString( i + 1 ) + ": ID " + ToString( RdDW( p + o, true ) ) + ", Flags " + HexNumber( RdDW( p + o + 4, true ) ) + ", Markers " + ToString( nMarkers ) );
 			if ( (QWORD)nMarkers * 28 > n - o - 12 ) {
 				OSNodeCreateAlert( hti, RSP_ERR, "Region markers exceed the chunk size!" );
 				o = n;
@@ -3899,7 +3887,7 @@ void CRIFFSpecParser::CAFDumpDesc( int hti, const BYTE* p, DWORD n )
 	if ( !std::isfinite( c.fRate ) || c.fRate <= 0.0 )
 		OSNodeCreateAlert( htitmp, RSP_ERR, "Invalid sample rate!" );
 	OSNodeCreateValue( hti, "08 FormatID: " + FCCToString( c.fccFormat ) + " " + CAFFormatName( c.fccFormat ) );
-	htitmp = OSNodeCreateValue( hti, "12 FormatFlags: 0x" + ToHexString( c.nFormatFlags ) );
+	htitmp = OSNodeCreateValue( hti, "12 FormatFlags: " + HexNumber( c.nFormatFlags ) );
 	const bool bPCM = (c.fccFormat == FCC('lpcm'));
 	if ( bPCM ) {
 		OSNodeCreateValue( htitmp, "Float", (c.nFormatFlags & 1) != 0 );
@@ -3936,10 +3924,10 @@ void CRIFFSpecParser::CAFDumpChan( int hti, const BYTE* p, DWORD n ) const
 		return;
 	}
 	const DWORD nTag = RdDW( p, true ), nBitmap = RdDW( p + 4, true ), nCount = RdDW( p + 8, true );
-	int htitmp = OSNodeCreateValue( hti, "00 ChannelLayoutTag: 0x" + ToHexString( nTag ) + " " + CAFLayoutTagName( nTag ) );
+	int htitmp = OSNodeCreateValue( hti, "00 ChannelLayoutTag: " + HexNumber( nTag ) + " " + CAFLayoutTagName( nTag ) );
 	if ( m_c.bDesc && nTag != 0 && nTag != 0x10000 && nTag != 0xFFFF0000 && (nTag & 0xFFFF) != m_c.nChannels )
 		OSNodeCreateAlert( htitmp, RSP_WARN, "Layout channel count differs from ChannelsPerFrame " + ToString( m_c.nChannels ) );
-	htitmp = OSNodeCreateValue( hti, "04 ChannelBitmap: 0x" + ToHexString( nBitmap ) );
+	htitmp = OSNodeCreateValue( hti, "04 ChannelBitmap: " + HexNumber( nBitmap ) );
 	if ( nTag == 0x10000 ) {
 		static constexpr const char* sBits[18] = { "Left", "Right", "Center", "LFE Screen", "Left Surround", "Right Surround", "Left Center", "Right Center",
 			"Center Surround", "Left Surround Direct", "Right Surround Direct", "Top Center Surround", "Vertical Height Left", "Vertical Height Center",
@@ -3965,7 +3953,7 @@ void CRIFFSpecParser::CAFDumpChan( int hti, const BYTE* p, DWORD n ) const
 	for ( DWORD i = 0; i < nUsed && i < nMax; ++i ) {
 		const BYTE* e = p + 12 + i * 20;
 		const DWORD nLabel = RdDW( e, true ), nFlags = RdDW( e + 4, true );
-		std::string s = "Description #" + ToString( i + 1 ) + ": Label " + ToString( nLabel ) + " (" + CAFChannelLabelName( nLabel ) + "), Flags 0x" + ToHexString( nFlags );
+		std::string s = "Description #" + ToString( i + 1 ) + ": Label " + ToString( nLabel ) + " (" + CAFChannelLabelName( nLabel ) + "), Flags " + HexNumber( nFlags );
 		if ( nFlags != 0 || nLabel == 100 )
 			s += ", Coordinates " + ToString( RdF( e + 8, true ) ) + "/" + ToString( RdF( e + 12, true ) ) + "/" + ToString( RdF( e + 16, true ) );
 		OSNodeCreateValue( hti, s );
@@ -4052,7 +4040,7 @@ void CRIFFSpecParser::DumpESDS( int hti, const BYTE* p, DWORD n ) const
 		return;
 	}
 	const BYTE nFlags = p[o + 2];
-	OSNodeCreateValue( hti, "ES_Descriptor: ES_ID " + ToString( (DWORD)RdW( p + o, true ) ) + ", Flags 0x" + ToHexString( nFlags ) );
+	OSNodeCreateValue( hti, "ES_Descriptor: ES_ID " + ToString( (DWORD)RdW( p + o, true ) ) + ", Flags " + HexNumber( nFlags ) );
 	o += 3;
 	if ( nFlags & 0x80 )
 		o += 2;
@@ -4071,7 +4059,7 @@ void CRIFFSpecParser::DumpESDS( int hti, const BYTE* p, DWORD n ) const
 	}
 	const BYTE nOTI = p[o];
 	const std::string sOTI = codec::Mp4ObjectTypeName( nOTI ) ? " (" + std::string( codec::Mp4ObjectTypeName( nOTI ) ) + ")" : std::string(); // shared table (CodecNames.h)
-	OSNodeCreateValue( hti, "DecoderConfigDescriptor: ObjectTypeIndication 0x" + ToHexString( nOTI ) + sOTI + ", StreamType " + ToString( (DWORD)(p[o + 1] >> 2) )
+	OSNodeCreateValue( hti, "DecoderConfigDescriptor: ObjectTypeIndication " + HexNumber( nOTI ) + sOTI + ", StreamType " + ToString( (DWORD)(p[o + 1] >> 2) )
 		+ ", BufferSizeDB " + ToString( ((DWORD)p[o + 2] << 16) | ((DWORD)p[o + 3] << 8) | p[o + 4] ) + ", MaxBitrate " + ToString( RdDW( p + o + 5, true ) ) + ", AvgBitrate " + ToString( RdDW( p + o + 9, true ) ) );
 	o += 13;
 	if ( o >= n || p[o] != 0x05 ) {

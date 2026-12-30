@@ -11,8 +11,6 @@
 #endif
 #endif
 
-/*static*/ const WORD CMOVParser::m_nMinHeaderSize = static_cast<WORD>( sizeof( DWORD ) + sizeof( DWORD ) );
-
 // TODO Dass ich hier mit Return false aus den Read...Chunk() rausspringe, nur weil ich u.u. ein paar Bytes zu wenig/zu viel gelesen habe ist wohl falsch
 // Besser wäre nur bei fatalen Fehlern abzubrechen un sonst neu aufzusetzen
 
@@ -824,10 +822,10 @@ bool CMOVParser::ReadIodsChunk( int hti, DWORD nChunkSize )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Version should be 0" );
 	if ( !ReadBytes( &flags, 3, hti ) )
 		return false;
-	OSNodeCreateValue( hti, "Flags: 0x" + ToHexString( flags[0] ) + ToHexString( flags[1] ) + ToHexString( flags[2] ) ); // == 0x000000
+	OSNodeCreateValue( hti, "Flags: " + HexNumber( flags[0] ) + ToHexString( flags[1] ) + ToHexString( flags[2] ) ); // == 0x000000
 	if ( !ReadBytes( &b, 1, hti ) )
 		return false;
-	OSNodeCreateValue( hti, "IOD Type: 0x" + ToHexString( b ) ); // == 0x10
+	OSNodeCreateValue( hti, "IOD Type: " + HexNumber( b ) ); // == 0x10
 	if ( b != 0x10 )
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "IOD Type should be 0x10" );
 r1:	if ( nRemain < 1 )
@@ -837,11 +835,11 @@ r1:	if ( nRemain < 1 )
 		return false;
 	if ( b >= 0x80 ) {
 		if ( b == 0x80 )
-			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Start)" ); 
+			OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (Start)" ); 
 		else if ( b == 0xfe )
-			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (End)" ); 
+			OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (End)" ); 
 		else
-			OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Unknown)" ); 
+			OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (Unknown)" ); 
 		goto r1; // max 3 mal
 	}
 	len = b;
@@ -877,7 +875,7 @@ r1:	if ( nRemain < 1 )
 		if ( !ReadBytes( &b, 1, hti ) )
 			return false;
 		len--;
-		OSNodeCreateValue( hti, "ES ID IncludedDescriptorTypeTag: 0x" + ToHexString( b ) ); // == 0x0e
+		OSNodeCreateValue( hti, "ES ID IncludedDescriptorTypeTag: " + HexNumber( b ) ); // == 0x0e
 		if ( b != 0x0e )
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "ES ID IncludedDescriptorTypeTag should be 0x0e" );
 r2:		if ( nRemain < 1 )
@@ -888,11 +886,11 @@ r2:		if ( nRemain < 1 )
 		len--;
 		if ( b >= 0x80 ) {
 			if ( b == 0x80 )
-				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Start)" ); 
+				OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (Start)" ); 
 			else if ( b == 0xfe )
-				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (End)" ); 
+				OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (End)" ); 
 			else
-				OSNodeCreateValue( hti, "extended descriptor type: 0x" + ToHexString( b ) + " (Unknown)" ); 
+				OSNodeCreateValue( hti, "extended descriptor type: " + HexNumber( b ) + " (Unknown)" ); 
 			goto r2; // max 3 mal
 		}
 		BYTE len2 = b;
@@ -904,7 +902,7 @@ r2:		if ( nRemain < 1 )
 			if ( !ReadBytes( &d, 4, hti ) )
 				return false;
 			len -= 4;
-			OSNodeCreateValue( hti, "TrackID: 0x" + ToHexString( FlipBytes( &d ) ) );
+			OSNodeCreateValue( hti, "TrackID: " + HexNumber( FlipBytes( &d ) ) );
 		} else {
 			int htitmp = OSNodeCreateValue( hti, "TrackID: " );
 			if ( !ReadSeekFwdDump( len2, htitmp ) )
@@ -1053,9 +1051,9 @@ bool CMOVParser::ReadUdtaChunk( int hti, DWORD nParentSize )
 
 
 
-/*static*/ bool CMOVParser::Probe( BYTE buffer[12] )
+/*static*/ bool CMOVParser::Probe( const BYTE buffer[12] )
 {
-	FOURCC* pfcc = reinterpret_cast<DWORD*>( buffer ); 
+	const FOURCC* pfcc = reinterpret_cast<const FOURCC*>( buffer ); 
 	return ( pfcc[1] == FCC('ftyp') || pfcc[1] == FCC('mdat') || pfcc[1] == FCC('wide') || pfcc[1] == FCC('moov') || pfcc[1] == FCC('pnot') /*preview node, could by anything MACish*/);
 }
 

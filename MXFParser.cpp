@@ -24,7 +24,7 @@ CMXFParser::CMXFParser(CIOService& ioservice) : CParser(ioservice)
 {
 }
 
-/*static*/ bool CMXFParser::Probe(BYTE buffer[12], const std::string& sFilename)
+/*static*/ bool CMXFParser::Probe(const BYTE buffer[12], const std::string& sFilename)
 {
 	const bool bStart = (memcmp(buffer, s_aPartitionKey, 12) == 0);
 	ior r;
@@ -183,56 +183,16 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	return true;
 }
 
-/*static*/ std::string CMXFParser::Hex(const BYTE* p, size_t n, size_t nMax)
-{
-	static constexpr char s_aHex[] = "0123456789abcdef";
-	std::string s;
-	const size_t m = std::min<size_t>(n, nMax);
-	s.reserve(m * 3);
-	for (size_t i = 0; i < m; ++i) {
-		if (i)
-			s += ' ';
-		s += s_aHex[p[i] >> 4];
-		s += s_aHex[p[i] & 15];
-	}
-	if (n > m)
-		s += " ...";
-	return s;
-}
-
-/*static*/ std::string CMXFParser::Hex32(DWORD n)
-{
-	return "0x" + ToHexString(n);
-}
-
 /*static*/ std::string CMXFParser::ULToString(const BYTE* p)
 {
-	static constexpr char s_aHex[] = "0123456789abcdef";
-	std::string s;
-	s.reserve(47);
-	for (int i = 0; i < 16; ++i) {
-		if (i)
-			s += '.';
-		s += s_aHex[p[i] >> 4];
-		s += s_aHex[p[i] & 15];
-	}
-	return s;
+	return HexBytes(p, 16, 16, ".");
 }
 
 /*static*/ std::string CMXFParser::UUIDToString(const BYTE* p)
 {
 	if (memcmp(p, s_aULPrefix, 4) == 0)
 		return ULToString(p); // UL used as UID
-	static constexpr char s_aHex[] = "0123456789abcdef";
-	std::string s;
-	s.reserve(36);
-	for (int i = 0; i < 16; ++i) {
-		if (i == 4 || i == 6 || i == 8 || i == 10)
-			s += '-';
-		s += s_aHex[p[i] >> 4];
-		s += s_aHex[p[i] & 15];
-	}
-	return s;
+	return UuidToString(p);
 }
 
 /*static*/ std::string CMXFParser::UMIDToString(const BYTE* p)
@@ -242,7 +202,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		bZero = (p[i] == 0);
 	if (bZero)
 		return "(zero UMID)";
-	std::string s = Hex(p, 12, 12) + " | " + Hex(p + 12, 4, 4) + " | " + UUIDToString(p + 16);
+	std::string s = HexBytes(p, 12, 12) + " | " + HexBytes(p + 12, 4, 4) + " | " + UUIDToString(p + 16);
 	if (memcmp(p, "\x06\x0a\x2b\x34\x01\x01\x01", 7) == 0) {
 		const char* sType = nullptr;
 		switch (p[10]) {
@@ -403,13 +363,13 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		}
 		case 0x02: return "DV-DIF" + Wrap();
 		case 0x03: return "D-11 (HDCAM)" + Wrap();
-		case 0x04: return "MPEG elementary stream (stream id 0x" + ToHexString(b14) + ")" + Wrap();
+		case 0x04: return "MPEG elementary stream (stream id " + HexNumber(b14) + ")" + Wrap();
 		case 0x05: return "uncompressed picture" + std::string(b15 == 0x01 ? ", frame-wrapped" : b15 == 0x02 ? ", clip-wrapped" : b15 == 0x03 ? ", line-wrapped" : "");
 		case 0x06: {
 			static constexpr const char* s_aAES[] = { "BWF frame-wrapped", "BWF clip-wrapped", "AES3 frame-wrapped", "AES3 clip-wrapped", nullptr, nullptr, nullptr, "BWF custom-wrapped", "AES3 custom-wrapped" };
 			return "AES3/BWF audio, " + (b14 >= 1 && b14 <= 9 && s_aAES[b14 - 1] ? std::string(s_aAES[b14 - 1]) : "mapping " + ToString((unsigned)b14));
 		}
-		case 0x07: return "MPEG PES (stream id 0x" + ToHexString(b14) + ")" + Wrap();
+		case 0x07: return "MPEG PES (stream id " + HexNumber(b14) + ")" + Wrap();
 		case 0x08: return "MPEG PS" + Wrap();
 		case 0x09: return "MPEG TS" + Wrap();
 		case 0x0a: return "A-law audio" + Wrap();
@@ -418,13 +378,13 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		case 0x0d: return "VBI data (SMPTE 436)";
 		case 0x0e: return "ANC data (SMPTE 436)";
 		case 0x0f: return "AVC NAL unit stream" + Wrap();
-		case 0x10: return "AVC byte stream (stream id 0x" + ToHexString(b14) + ")" + Wrap();
+		case 0x10: return "AVC byte stream (stream id " + HexNumber(b14) + ")" + Wrap();
 		case 0x11: return "VC-3 (DNxHD/DNxHR)" + std::string(b14 == 0x01 ? ", frame-wrapped" : b14 == 0x02 ? ", clip-wrapped" : "");
 		case 0x12: return "VC-1" + std::string(b14 == 0x01 ? ", frame-wrapped" : b14 == 0x02 ? ", clip-wrapped" : "");
 		case 0x13: return "Timed Text";
 		case 0x1c: return "Apple ProRes (RDD 44)" + std::string(b14 == 0x01 ? ", frame-wrapped" : b14 == 0x02 ? ", clip-wrapped" : "");
 		case 0x7f: return "generic container, multiple wrappings";
-		default: return "generic container mapping 0x" + ToHexString(m);
+		default: return "generic container mapping " + HexNumber(m);
 		}
 	}
 	if (memcmp(p, s_aULPrefix, 4) == 0 && p[4] == 0x04 && p[8] == 0x0e && p[10] == 0x03)
@@ -460,7 +420,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 			else if ((p[14] & 0xf0) == 0x30)
 				s += " High 4:2:2 Intra (AVC-Intra 100/200 class)";
 			else if (p[14])
-				s += " (variant 0x" + ToHexString(p[14]) + ")";
+				s += " (variant " + HexNumber(p[14]) + ")";
 			return s;
 		}
 		if (p[12] == 0x02)
@@ -483,7 +443,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		if (p[12] == 0x03 && p[13] == 0x01)
 			return "A-law / companded audio";
 		if (p[12] == 0x03 && p[13] == 0x02)
-			return "compressed audio (MPEG/Dolby, variant 0x" + ToHexString(p[14]) + ")";
+			return "compressed audio (MPEG/Dolby, variant " + HexNumber(p[14]) + ")";
 		return "compressed sound coding";
 	}
 	if (p[8] == 0x04 && p[9] == 0x01 && p[10] == 0x01 && p[11] == 0x01) {
@@ -504,12 +464,12 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	if (p[8] == 0x04 && p[9] == 0x02 && p[10] == 0x02 && p[11] == 0x10) {
 		if (p[12] == 0x04 && p[13] == 0x01)
 			return "channel assignment: MCA labels (SMPTE ST 377-4)";
-		return "channel assignment " + Hex(p + 12, 4, 4);
+		return "channel assignment " + HexBytes(p + 12, 4, 4);
 	}
 	if (p[8] == 0x0d && p[9] == 0x01 && p[10] == 0x04)
-		return "descriptive metadata scheme (SMPTE, " + Hex(p + 11, 5, 5) + ")";
+		return "descriptive metadata scheme (SMPTE, " + HexBytes(p + 11, 5, 5) + ")";
 	if (p[8] == 0x0d && p[9] == 0x01 && p[10] == 0x07 && p[11] == 0x01)
-		return "AMWA descriptive metadata scheme (" + Hex(p + 12, 4, 4) + (p[12] == 0x0b ? ", AS-11" : "") + ")";
+		return "AMWA descriptive metadata scheme (" + HexBytes(p + 12, 4, 4) + (p[12] == 0x0b ? ", AS-11" : "") + ")";
 	if (p[8] == 0x0e)
 		return "private label (org " + ToString((unsigned)p[9]) + ")";
 	return std::string();
@@ -608,7 +568,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		return "IMF profile";
 	if ((n & 0xff00) == 0x0500)
 		return "IMF profile";
-	return "Rsiz 0x" + ToHexString((WORD)n);
+	return "Rsiz " + HexNumber((WORD)n);
 }
 
 /*static*/ std::string CMXFParser::ElementName(const BYTE* k)
@@ -625,7 +585,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 	case 0x16: sItem = "GC sound"; break;
 	case 0x17: sItem = "GC data"; break;
 	case 0x18: sItem = "GC compound"; break;
-	default: sItem = "item type 0x" + ToHexString(nItem); break;
+	default: sItem = "item type " + HexNumber(nItem); break;
 	}
 	const char* s = nullptr;
 	if (nItem == 0x05 && nType == 0x01)
@@ -675,7 +635,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 		default: break;
 		}
 	}
-	return sItem + " " + (s ? std::string(s) : "element type 0x" + ToHexString(nType)) + ", track " + Hex32(MXFBE32(k + 12));
+	return sItem + " " + (s ? std::string(s) : "element type " + HexNumber(nType)) + ", track " + HexNumber(MXFBE32(k + 12));
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -837,15 +797,15 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 				e = d.eSet;
 				return d.sName;
 			}
-		return "structural set 0x" + ToHexString(key[14]);
+		return "structural set " + HexNumber(key[14]);
 	}
 	if (memcmp(key.data(), s_aULPrefix, 4) == 0 && key[8] == 0x0d && key[9] == 0x01 && (key[10] == 0x04 || key[10] == 0x07)) {
 		e = ESET::DM;
 		if (key[10] == 0x07 && key[11] == 0x01 && key[12] == 0x0b)
-			return "AMWA AS-11 DM set " + Hex(key.data() + 13, 2, 2);
+			return "AMWA AS-11 DM set " + HexBytes(key.data() + 13, 2, 2);
 		if (key[10] == 0x07)
-			return "AMWA DM set " + Hex(key.data() + 11, 4, 4);
-		return "descriptive metadata set " + Hex(key.data() + 11, 4, 4);
+			return "AMWA DM set " + HexBytes(key.data() + 11, 4, 4);
+		return "descriptive metadata set " + HexBytes(key.data() + 11, 4, 4);
 	}
 	return "unknown set";
 }
@@ -955,7 +915,7 @@ void CMXFParser::Issue(int hti, CIOService::EPRIORITY e, EISSUE k, const std::st
 
 std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) const
 {
-	auto Bad = [&]() { return "(unexpected size " + ToString(n) + ") " + Hex(p, n, 32); };
+	auto Bad = [&]() { return "(unexpected size " + ToString(n) + ") " + HexBytes(p, n, 32); };
 	switch (e) {
 	case EITEM::U8: case EITEM::I8: case EITEM::BOOL: {
 		if (n != 1)
@@ -988,7 +948,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 			break;
 		}
 		case D_MPEGProfileAndLevel:
-			s = "0x" + ToHexString(p[0]) + " (" + codec::Mpeg2ProfileLevel(v) + ")";
+			s = HexNumber(p[0]) + " (" + codec::Mpeg2ProfileLevel(v) + ")";
 			break;
 		case D_AVCProfile:
 			s += " (" + AVCProfileName(v) + ")";
@@ -997,7 +957,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 			s += " (" + ToString(v / 10) + "." + ToString(v % 10) + ")";
 			break;
 		case D_AVCProfileConstraint:
-			s = "0x" + ToHexString(p[0]);
+			s = HexNumber(p[0]);
 			break;
 		case T_ScanningDirection:
 			s += (v == 0 ? " (left to right, top to bottom)" : "");
@@ -1017,7 +977,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 		if (n != 4)
 			return Bad();
 		if (nId == T_TrackNumber)
-			return Hex32(MXFBE32(p));
+			return HexNumber(MXFBE32(p));
 		if (nId == D_MasteringDisplayMaxLuminance || nId == D_MasteringDisplayMinLuminance)
 			return ToString(MXFBE32(p)) + " (" + CFLACParser::Fixed(MXFBE32(p) / 10000.0, 4) + " cd/m2)";
 		return e == EITEM::I32 ? ToString((int)MXFBE32(p)) : ToString(MXFBE32(p));
@@ -1063,7 +1023,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 		const DWORD nCount = MXFBE32(p), nSize = MXFBE32(p + 4);
 		const DWORD nExpected = (e == EITEM::U32BATCH || e == EITEM::I32ARRAY) ? 4u : e == EITEM::J2KCOMPONENTS ? 3u : 16u;
 		if (nSize != nExpected || (QWORD)nCount * nSize != n - 8)
-			return "(count " + ToString(nCount) + ", item size " + ToString(nSize) + " do not match the length " + ToString(n) + ") " + Hex(p, n, 32);
+			return "(count " + ToString(nCount) + ", item size " + ToString(nSize) + " do not match the length " + ToString(n) + ") " + HexBytes(p, n, 32);
 		std::string s = "[" + ToString(nCount) + "]";
 		const DWORD nShow = (Settings.nVerbosity >= 4 ? 1000u : 16u);
 		for (DWORD i = 0; i < nCount && i < nShow; ++i) {
@@ -1103,7 +1063,7 @@ std::string CMXFParser::FormatValue(DWORD nId, EITEM e, const BYTE* p, DWORD n) 
 		return "(" + CFLACParser::Fixed(MXFBE16(p) / 50000.0, 4) + ", " + CFLACParser::Fixed(MXFBE16(p + 2) / 50000.0, 4) + ")";
 	case EITEM::BYTES:
 	default:
-		return ToString(n) + " bytes: " + Hex(p, n, Settings.nVerbosity >= 4 ? 256u : 32u);
+		return ToString(n) + " bytes: " + HexBytes(p, n, Settings.nVerbosity >= 4 ? 256u : 32u);
 	}
 }
 
@@ -1113,8 +1073,8 @@ std::string CMXFParser::FormatItem(const SET& s, const PROP& p) const
 	const BYTE* b = s.v.data() + p.nOffset;
 	if (d)
 		return std::string(d->sName) + ": " + FormatValue(p.nId, d->eType, b, p.nLen);
-	std::string sName = "Tag 0x" + ToHexString((WORD)p.nTag);
-	return sName + ": " + ToString((unsigned)p.nLen) + " bytes: " + Hex(b, p.nLen, Settings.nVerbosity >= 4 ? 256u : 32u);
+	std::string sName = "Tag " + HexNumber((WORD)p.nTag);
+	return sName + ": " + ToString((unsigned)p.nLen) + " bytes: " + HexBytes(b, p.nLen, Settings.nVerbosity >= 4 ? 256u : 32u);
 }
 
 // -------------------------------------------------------------------------------------------------------------------------
@@ -1294,7 +1254,7 @@ void CMXFParser::ReadPrimer(int hti, const KLV& k)
 					d = dd ? FindItemDef(dd->nId) : nullptr;
 				} else
 					d = FindItemDef(nTag);
-				OSNodeCreateValue(h, "0x" + ToHexString(nTag) + " -> " + ULToString(ul.data()) + (d ? " (" + std::string(d->sName) + ")" : ""));
+				OSNodeCreateValue(h, HexNumber(nTag) + " -> " + ULToString(ul.data()) + (d ? " (" + std::string(d->sName) + ")" : ""));
 			} else if (Settings.nVerbosity >= 3 && i == nShow)
 				OSNodeCreateValue(h, "... " + ToString(nCount - nShow) + " more entries (use -v4)");
 		}
@@ -1414,7 +1374,7 @@ void CMXFParser::ReadLocalSet(int hti, const KLV& k)
 	while (pos + 4 <= n) {
 		const WORD nTag = (WORD)MXFBE16(s.v.data() + pos), nLen = (WORD)MXFBE16(s.v.data() + pos + 2);
 		if (pos + 4 + nLen > n) {
-			Issue(hti, CIOService::EPRIORITY::EP_ERROR, I_LOCALITEM, s.sName + " at " + ToString(k.nPos) + ": local item 0x" + ToHexString(nTag) + " with length " + ToString(nLen)
+			Issue(hti, CIOService::EPRIORITY::EP_ERROR, I_LOCALITEM, s.sName + " at " + ToString(k.nPos) + ": local item " + HexNumber(nTag) + " with length " + ToString(nLen)
 				+ " exceeds the set (" + ToString(n - pos - 4) + " bytes left)!");
 			bBad = true;
 			break;
@@ -1432,7 +1392,7 @@ void CMXFParser::ReadLocalSet(int hti, const KLV& k)
 					p.nId = d->nId;
 			}
 		} else if (md.bPrimer)
-			Issue(hti, s.sName == "unknown set" ? CIOService::EPRIORITY::EP_INFO : CIOService::EPRIORITY::EP_WARNING, I_TAGPRIMER, s.sName + " at " + ToString(k.nPos) + ": local tag 0x" + ToHexString(nTag) + " is not in the primer pack!");
+			Issue(hti, s.sName == "unknown set" ? CIOService::EPRIORITY::EP_INFO : CIOService::EPRIORITY::EP_WARNING, I_TAGPRIMER, s.sName + " at " + ToString(k.nPos) + ": local tag " + HexNumber(nTag) + " is not in the primer pack!");
 		s.vProps.push_back(p);
 		pos += 4 + (size_t)nLen;
 	}
@@ -1477,8 +1437,8 @@ void CMXFParser::ShowSet(int hti, const METADATA& md, const SET& s, bool bProps)
 		}
 		if (p.nId >= 0x8000 && p.nId < 0x10000) { // unresolved dynamic tag
 			const auto it = md.mPrimer.find(p.nTag);
-			OSNodeCreateValue(h, "Tag 0x" + ToHexString(p.nTag) + (it != md.mPrimer.end() ? " (" + ULToString(it->second.data()) + ")" : std::string(" (not in primer)"))
-				+ ": " + ToString(p.nLen) + " bytes: " + Hex(s.v.data() + p.nOffset, p.nLen, Settings.nVerbosity >= 4 ? 256u : 32u));
+			OSNodeCreateValue(h, "Tag " + HexNumber(p.nTag) + (it != md.mPrimer.end() ? " (" + ULToString(it->second.data()) + ")" : std::string(" (not in primer)"))
+				+ ": " + ToString(p.nLen) + " bytes: " + HexBytes(s.v.data() + p.nOffset, p.nLen, Settings.nVerbosity >= 4 ? 256u : 32u));
 		} else
 			OSNodeCreateValue(h, FormatItem(s, p));
 	}
@@ -1503,7 +1463,7 @@ void CMXFParser::FinishMetadata(METADATA& md)
 
 static std::string MXFIndexFlags(BYTE f)
 {
-	std::string s = "0x" + ToHexString(f);
+	std::string s = HexNumber(f);
 	std::string t;
 	if (f & 0x80)
 		t += "random access";
@@ -1539,7 +1499,7 @@ void CMXFParser::ReadIndexSegment(int hti, const KLV& k)
 		const WORD nTag = (WORD)MXFBE16(v.data() + pos), nLen = (WORD)MXFBE16(v.data() + pos + 2);
 		const BYTE* p = v.data() + pos + 4;
 		if (pos + 4 + nLen > v.size()) {
-			sItemError = "local item 0x" + ToHexString(nTag) + " with length " + ToString(nLen) + " exceeds the segment";
+			sItemError = "local item " + HexNumber(nTag) + " with length " + ToString(nLen) + " exceeds the segment";
 			break;
 		}
 		pos += 4 + (size_t)nLen;
@@ -1559,7 +1519,7 @@ void CMXFParser::ReadIndexSegment(int hti, const KLV& k)
 			if (FindItemDef(nTag))
 				vOther.push_back(FormatValue(nTag, FindItemDef(nTag)->eType, p, nLen).insert(0, std::string(FindItemDef(nTag)->sName) + ": "));
 			else
-				vOther.push_back("Tag 0x" + ToHexString(nTag) + ": " + Hex(p, nLen, 32));
+				vOther.push_back("Tag " + HexNumber(nTag) + ": " + HexBytes(p, nLen, 32));
 			break;
 		}
 	}
@@ -1802,14 +1762,14 @@ void CMXFParser::ReadEssence(int hti, const KLV& k, bool bTrace)
 	t.nBytes += k.nAvail;
 	t.nMinSize = std::min<QWORD>(t.nMinSize, k.nLen);
 	t.nMaxSize = std::max<QWORD>(t.nMaxSize, k.nLen);
-	const std::string sName = bEncrypted ? std::string("Encrypted triplet (SMPTE 429-6)") : bSystem ? "System item, track " + Hex32(nTrack) : ElementName(key);
+	const std::string sName = bEncrypted ? std::string("Encrypted triplet (SMPTE 429-6)") : bSystem ? "System item, track " + HexNumber(nTrack) : ElementName(key);
 	const bool bPicture = !bSystem && !bEncrypted && (t.nItem == 0x05 || t.nItem == 0x15 || t.nItem == 0x18 || (t.bPrivate && t.nItem == 0x15));
 	const bool bSound = !bSystem && !bEncrypted && (t.nItem == 0x06 || t.nItem == 0x16);
 	int h = hti;
 	if (bTrace || (bPicture && !t.bDecoded))
 		h = OSNodeCreate(hti, k.nPos, sName, "Essence Element", k.nValuePos - k.nPos + k.nAvail);
 	if (r.second && !bSystem && !bEncrypted && m_nTrackMapMetadata != (size_t)-1 && !m_mTrackMap.contains(nTrack))
-		Issue(h, CIOService::EPRIORITY::EP_WARNING, I_NOTRACK, "Essence element track number " + Hex32(nTrack) + " does not match the TrackNumber of a file package track!");
+		Issue(h, CIOService::EPRIORITY::EP_WARNING, I_NOTRACK, "Essence element track number " + HexNumber(nTrack) + " does not match the TrackNumber of a file package track!");
 	const bool bFirst = bPicture && !t.bDecoded;
 	if (bFirst)
 		DecodeFirstFrame(h, t, k);
@@ -1860,7 +1820,7 @@ void CMXFParser::DecodeFirstFrame(int hti, ESSTRACK& t, const KLV& k)
 		DecodeDV(hti, t, p, n);
 	else {
 		t.sCodec = "unknown/uncompressed";
-		OSNodeCreateValue(hti, 2, "First frame: no known codec signature, first bytes " + Hex(p, n, 16));
+		OSNodeCreateValue(hti, 2, "First frame: no known codec signature, first bytes " + HexBytes(p, n, 16));
 	}
 }
 
@@ -2098,7 +2058,7 @@ void CMXFParser::CheckSoundElement(ESSTRACK& t, const KLV& k)
 			return;
 		}
 		const DWORD nLE = h[1] | ((DWORD)h[2] << 8);
-		const DWORD nCh = 8;
+		constexpr DWORD nCh = 8;
 		if (4 + (QWORD)nLE * nCh * 4 == k.nLen)
 			nSamples = nLE;
 		else {
@@ -2180,7 +2140,7 @@ bool CMXFParser::ReadFile(int hti)
 		}
 		if (m_nRunIn) {
 			const int h = OSNodeCreate(hti, 0, "data before the header partition pack", "Run-In", m_nRunIn);
-			OSNodeCreateValue(h, 2, Hex(v.data(), (size_t)m_nRunIn, 32));
+			OSNodeCreateValue(h, 2, HexBytes(v.data(), (size_t)m_nRunIn, 32));
 			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_INFO, "Run-in of " + ToString(m_nRunIn) + " bytes, the partition offsets are relative to the header partition pack.");
 		}
 	}
@@ -2283,7 +2243,7 @@ bool CMXFParser::ReadFile(int hti)
 				Issue(htiPart, CIOService::EPRIORITY::EP_WARNING, I_OUTSIDE, "Local set " + ULToString(key) + " at " + ToString(k.nPos) + " after index table/essence!");
 			if (key[5] != 0x53) {
 				++m_nDark;
-				Issue(htiPart, CIOService::EPRIORITY::EP_INFO, I_DARK, "Local set " + ULToString(key) + " at " + ToString(k.nPos) + " with unsupported tag/length coding 0x" + ToHexString(key[5]) + ", not decoded.");
+				Issue(htiPart, CIOService::EPRIORITY::EP_INFO, I_DARK, "Local set " + ULToString(key) + " at " + ToString(k.nPos) + " with unsupported tag/length coding " + HexNumber(key[5]) + ", not decoded.");
 			} else {
 				if (m_eRegion == EREGION::PACK)
 					m_eRegion = EREGION::METADATA;
@@ -2476,7 +2436,7 @@ std::string CMXFParser::SetSummary(const METADATA& md, const SET& s) const
 		if (GetUInt(s, T_TrackID, u))
 			Add("TrackID " + ToString(u));
 		if (GetUInt(s, T_TrackNumber, u))
-			Add("TrackNumber " + Hex32((DWORD)u));
+			Add("TrackNumber " + HexNumber((DWORD)u));
 		if (GetString(s, T_TrackName, str) && !str.empty())
 			Add("'" + str + "'");
 		const SET* pSeq = SeqOf(s);
@@ -2954,7 +2914,7 @@ void CMXFParser::AnalyseMetadata(int hti, const METADATA& md)
 		}
 		for (const auto& x : mNumbers)
 			if (x.second > 1)
-				OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "TrackNumber " + Hex32(x.first) + " is used by " + ToString(x.second) + " file package tracks!");
+				OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "TrackNumber " + HexNumber(x.first) + " is used by " + ToString(x.second) + " file package tracks!");
 		for (const auto& x : m_mTrackMap)
 			if (x.second.nDescriptor == (size_t)-1 && x.second.nKind >= 1 && x.second.nKind <= 3)
 				OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "File package track " + ToString(x.second.nTrackID) + " (" + KindName(x.second.nKind) + ") has no essence descriptor!");
@@ -3054,7 +3014,7 @@ void CMXFParser::ShowEssence(int hti)
 		const ESSTRACK& t = x.second;
 		const auto it = m_mTrackMap.find(t.nTrackNumber);
 		const TRACKREF* tr = (it != m_mTrackMap.end() ? &it->second : nullptr);
-		std::string s = (t.bSystem ? "System items " + Hex32(t.nTrackNumber) : t.nTrackNumber == 0xffffffffu ? std::string("Encrypted triplets") : "Track " + Hex32(t.nTrackNumber))
+		std::string s = (t.bSystem ? "System items " + HexNumber(t.nTrackNumber) : t.nTrackNumber == 0xffffffffu ? std::string("Encrypted triplets") : "Track " + HexNumber(t.nTrackNumber))
 			+ ": " + ToString(t.nCount) + " elements, " + ToString(t.nBytes) + " bytes";
 		if (t.nCount)
 			s += ", size " + ToString(t.nMinSize) + (t.nMaxSize != t.nMinSize ? ".." + ToString(t.nMaxSize) : std::string());
@@ -3125,7 +3085,7 @@ void CMXFParser::ShowEssence(int hti)
 			+ ToString(d.first.second) + " edit units!");
 	for (const auto& x : m_mTrackMap)
 		if (x.second.nKind >= 1 && x.second.nKind <= 3 && !m_mEssence.contains(x.first))
-			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "File package track " + ToString(x.second.nTrackID) + " (TrackNumber " + Hex32(x.first) + ") has no essence elements!");
+			OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, "File package track " + ToString(x.second.nTrackID) + " (TrackNumber " + HexNumber(x.first) + ") has no essence elements!");
 	if (m_aIssues[I_KAG])
 		OSNodeCreateAlert(h, CIOService::EPRIORITY::EP_WARNING, ToString(m_aIssues[I_KAG]) + " content packages do not start on the KAG grid!");
 	if (m_nEncrypted)
