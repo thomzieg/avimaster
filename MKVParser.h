@@ -49,7 +49,7 @@ protected:
 	bool ReadStringNode(int hti, DWORD nID, WORD nLength, QWORD nSize, const char* sName, std::string* pValue = nullptr);
 
 	// unknown sizes, nesting depth, CRC-32
-	bool PeekBytes(QWORD nPos, BYTE* p, DWORD n) const; // reads at an absolute position, the read position is not changed
+	bool IsLastCluster(QWORD nPos, QWORD nMax) const; // no further Cluster in the nMax bytes of the Segment from nPos on
 	QWORD FindUnknownSizeEnd(DWORD nID, QWORD nStart, QWORD nMax, int nDepth); // size of an unknown-size master element
 	static bool IsMasterID(DWORD nID);
 	static bool IsTopLevelID(DWORD nID);

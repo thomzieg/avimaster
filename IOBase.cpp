@@ -43,15 +43,16 @@ bool    io::SetPosEnd() const
 { win::LARGE_INTEGER n; n.QuadPart = (long long)m_nTotalBytes; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_BEGIN ) != 0 ); }
 // bool    io::SetPosEnd() { win::LARGE_INTEGER n; n.QuadPart = 0; return Error( win::SetFilePointerEx( m_fh, n, nullptr, FILE_END ) != INVALID_SET_FILE_POINTER ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
-// win::SYSTEMTIME io::GetFileDate() const { 
-//	win::FILETIME ftWrite; 
-//	win::SYSTEMTIME stUTC, stLocal; 
-//	if (!win::GetFileTime(m_fh, nullptr, nullptr, &ftWrite)) 
-//		return stLocal; // TODO Fehlerbehandlung
-//	win::FileTimeToSystemTime(&ftWrite, &stUTC); 
-//	win::SystemTimeToTzSpecificLocalTime(nullptr, &stUTC, &stLocal); 
-//	return stLocal; 
-//}
+std::string io::GetFileDate() const
+{
+	win::FILETIME ft;
+	win::SYSTEMTIME stUTC, st;
+	if ( !win::GetFileTime( m_fh, nullptr, nullptr, &ft ) || !win::FileTimeToSystemTime( &ft, &stUTC ) || !win::SystemTimeToTzSpecificLocalTime( nullptr, &stUTC, &st ) )
+		return "";
+	char s[32];
+	snprintf( s, sizeof( s ), "%04d-%02d-%02d %02d:%02d:%02d", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond );
+	return s;
+}
 
 bool io::Close() 
 { 	
@@ -172,6 +173,15 @@ bool    io::SetPosStart() { return Error( fseeko64( m_fh, 0, SEEK_SET ) == 0 ); 
 bool    io::SetPosEnd() { return Error( fseeko64( m_fh, 0, SEEK_END ) == 0 ); }
 bool    io::Close() { m_bOpen = false; return Error( fclose( m_fh ) == 0 ); }
 QWORD io::GetFileSize() const { fpos64_t p; fgetpos64( m_fh, &p ); fseeko64( m_fh, 0, SEEK_END ); __int64 s = ftello64( m_fh ); fsetpos64( m_fh, &p ); return s; } // TODO error handling
+std::string io::GetFileDate() const
+{
+	struct stat st;
+	struct tm t;
+	char s[32];
+	if ( fstat( fileno( m_fh ), &st ) != 0 || !localtime_r( &st.st_mtime, &t ) || strftime( s, sizeof( s ), "%Y-%m-%d %H:%M:%S", &t ) == 0 )
+		return "";
+	return s;
+}
 bool    ior::Read( void *p, DWORD& n, bool bCount ) 
 { 
 	if ( m_pMemory ) {

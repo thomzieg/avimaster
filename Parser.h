@@ -9,14 +9,13 @@ public:
 	CParser( CIOService& ioservice );
 	virtual ~CParser() {};
 
-	//virtual void Parse( const std::string& sIFilename, const std::string& sOFilename ) = 0;
 	void Parse(const std::string& sIFilename);
 	virtual bool ReadFile(int /*hti*/) { ASSERT(false); return false; }
 	virtual bool ReadChunk(int /*hti*/, QWORD /*nSize*/) { ASSERT(false); return false; }
 	QWORD GetChecksum() const { return m_nChecksum; }
 
 protected:
-	//bool GetProbe( BYTE* pBuffer, WORD nSize );
+	bool PeekBytes( QWORD nPos, BYTE* p, DWORD n ) const; // reads at an absolute position, the read position is not changed
 
 	struct DDEFV {
 		DWORD nFieldCount;

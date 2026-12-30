@@ -55,32 +55,81 @@ CAVIParser::~CAVIParser()
 	OSStatsSet(CIOService::EPARSERSTATE::PS_READY );
 }
 
-void CAVIParser::Parse( const std::string& sIFilename )
+bool CAVIParser::ReadFile( int hti )
 {
-	m_sIFilename = sIFilename;
-	int hti = OSNodeFileNew( 0, sIFilename );
-	if ( ReadOpen( m_sIFilename ) )
-	{
-		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING );
-		OSStatsInit(GetReadFileSize());
-		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
-																															// TODO filetime ausgeben...
-		hti = OSNodeCreate(hti, s.str());
-		const bool bRead = ReadFile(hti);
-		if (!Settings.sWriteFile.empty()) { // rewrite with new headers and indexes
-			if (bRead) {
-				CAVIWriter w(io, m_pAVIDesc);
-				w.WriteAVIFile(hti, Settings.sWriteFile);
-			} else
-				OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_ERROR, "File not completely read, '" + Settings.sWriteFile + "' not written!");
-		}
-		ReadClose();
+	const bool bRead = ReadRiffChunks( hti );
+	if ( !Settings.sWriteFile.empty() ) { // rewrite with new headers and indexes
+		if ( bRead ) {
+			CAVIWriter w( io, m_pAVIDesc );
+			w.WriteAVIFile( hti, Settings.sWriteFile );
+		} else
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "File not completely read, '" + Settings.sWriteFile + "' not written!" );
 	}
-	OSNodeFileEnd( hti, m_sSummary );
+	return bRead;
 }
 
-bool CAVIParser::ReadFile( int hti )
+bool CAVIParser::RIFFReadAvi_IdxxChunk( int hti, DWORD nSize )
+{
+	const DWORD nEntries = nSize / sizeof( DIVXSINGLEINDEX );
+	OSNodeCreateValue( hti, 2, "Entries: " + ToString( nEntries ) );
+	DWORD nWrong = 0;
+	for ( DWORD i = 0; i < nEntries; ++i ) {
+		DIVXSINGLEINDEX e;
+		if ( !ReadBytes( &e, sizeof( e ), hti ) )
+			return false;
+		DWORD fcc = 0;
+		const bool bOk = PeekBytes( e.filePos, (BYTE*)&fcc, sizeof( fcc ) ) && fcc == e.chunkId;
+		if ( !bOk )
+			++nWrong;
+		if ( i < Settings.nTraceIdx1Entries ) {
+			const int htitmp = OSNodeCreate( hti, GetReadPos() - sizeof( e ), "'idxx' Entry #" + ToString( i ), e.chunkId, sizeof( e ) );
+			OSNodeCreateValue( htitmp, 4, "Flags: 0x" + ToHexString( e.flags ) );
+			OSNodeCreateValue( htitmp, 4, "File Position: " + ToString( e.filePos ) );
+			OSNodeCreateValue( htitmp, 4, "Size: " + ToString( e.size ) );
+			if ( !bOk )
+				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Entry does not point to a " + FCCToString( e.chunkId ) + " chunk!" );
+		}
+	}
+	if ( nWrong > 0 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, ToString( nWrong ) + " of " + ToString( nEntries ) + " entries do not point to their chunk!" );
+	const DWORD nRest = nSize % sizeof( DIVXSINGLEINDEX );
+	if ( nRest > 0 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Chunk size is not a multiple of the entry size!" );
+	return nRest + (nSize & 0x1) == 0 || ReadSeekFwdDump( nRest + (nSize & 0x1), hti );
+}
+
+bool CAVIParser::RIFFReadAvi_StrcChunk( int hti, DWORD nSize )
+{
+	std::vector<BYTE> v( nSize < 0x10000 ? nSize : 0 );
+	const WORD nHeader = 2 * sizeof( WORD ), nEntryHeader = sizeof( WORD ) + sizeof( DWORD ); // entrySize, chapterStartPos
+	bool bValid = v.size() >= nHeader && PeekBytes( GetReadPos(), v.data(), nSize );
+	const auto Word = [&]( size_t n ) { return (WORD)(v[n] | v[n + 1] << 8); };
+	if ( bValid ) { // the entry sizes must fill the chunk exactly, otherwise only a dump is shown
+		size_t nPos = nHeader;
+		for ( WORD i = Word( 2 ); bValid && i > 0; --i ) {
+			bValid = nPos + nEntryHeader <= v.size() && Word( nPos ) >= nEntryHeader && Word( nPos ) <= v.size() - nPos;
+			if ( bValid )
+				nPos += Word( nPos );
+		}
+		bValid = bValid && nPos == v.size();
+	}
+	if ( bValid ) {
+		OSNodeCreateValue( hti, 3, "Mode: " + ToString( Word( 0 ) ) );
+		OSNodeCreateValue( hti, 2, "Chapters: " + ToString( Word( 2 ) ) );
+		size_t nPos = nHeader;
+		for ( WORD i = 0; i < Word( 2 ); ++i ) {
+			const WORD nEntry = Word( nPos );
+			std::string sName( (const char*)&v[nPos + nEntryHeader], nEntry - nEntryHeader );
+			sName.resize( strnlen( sName.c_str(), sName.size() ) );
+			OSNodeCreateValue( hti, 2, "Chapter #" + ToString( i + 1 ) + " at Frame " + ToString( (DWORD)(Word( nPos + 2 ) | (DWORD)Word( nPos + 4 ) << 16) ) + ": '" + ToStringFromMBCS( sName.c_str(), sName.size() ) + "'" );
+			nPos += nEntry;
+		}
+	} else if ( nSize > 0 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Unknown content, not decoded!" );
+	return nSize == 0 || ReadSeekFwdDump( nSize + (nSize & 0x1), bValid ? 0 : hti );
+}
+
+bool CAVIParser::ReadRiffChunks( int hti )
 { 
 DWORD nSize;
 DWORD fcc;
@@ -774,7 +823,11 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 				return CRIFFParser::ERET::ER_EOF;
 			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
-		case FCC('idxx'): // TODO handle separately, Vidomi enhanced AVI 
+		case FCC('idxx'): // Vidomi enhanced AVI, index of the 'sb##' chunks
+			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Vidomi Enhanced AVI Subtitle Index", fcc, nSize + RIFF_CHUNKHEADERSIZE );
+			if ( !RIFFReadAvi_IdxxChunk( htitmp, nSize ) )
+				return CRIFFParser::ERET::ER_EOF;
+			break;
 //		case FCC('iddx'): // Konami AVI 
 		case FCC('idx1'):
 w:			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Old Index Chunk", fcc, nSize + RIFF_CHUNKHEADERSIZE );
@@ -1153,33 +1206,10 @@ bool bFlagStrh = false, bFlagStrf = false, bFlagStrn = false, bFlagStrd = false;
 			if ( (nSize & 0x1) && !ReadSeekFwdDump( 1 ) ) // don't touch nSize, as ReadAlign() would do
 				return CRIFFParser::ERET::ER_EOF;
 			break;
-		case FCC('strc'): // TODO Vidomi Enhanced AVI Stream Chapter
-#if 0 // TODO Unknown
-			if ( !bFlagStrf || !bFlagStrh ) {
-				htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "", fcc, nSize + RIFF_CHUNKHEADERSIZE );
-				if ( bFlagStrc ) {
-					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected duplicate Token, ignored!" );
-					if ( !ReadSeekFwdDump( nSize + (nSize & 0x1), htitmp ) )
-						return CRIFFParser::ERET::ER_EOF;
-					break;
-				} else
-					OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected out-of-sequence Token, recovered!" );
-			}
-			bFlagStrf = true;
-#endif
-//			pash->m_AVIStrfChunk.m_size = nSize;
-//			pash->m_AVIStrfChunk.data.pb = new BYTE[nSize];
-
-//			if ( !ReadBytes( pash->m_AVIStrfChunk.data.pb, nSize, htitmp ) )
-//				return CRIFFParser::ERET::ER_EOF;
+		case FCC('strc'):
 			htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "AVI Vidomi Enhanced AVI Stream Chapter", fcc, nSize + RIFF_CHUNKHEADERSIZE );
-			if ( nSize > 0 && !ReadSeekFwdDump( nSize, htitmp ) )
+			if ( !RIFFReadAvi_StrcChunk( htitmp, nSize ) )
 				return CRIFFParser::ERET::ER_EOF;
-			if ( (nSize & 0x1) && !ReadSeekFwdDump( 1 ) ) // don't touch nSize, as ReadAlign() would do
-				return CRIFFParser::ERET::ER_EOF;
-			// TODO DIVXSTREAMCHAPTERS ausgeben
-// TODO			RIFFDumpAvi_StreamChapterHeader( htitmp, &pash->m_AVIStrhChunk, &pash->m_AVIStrfChunk );
-//			StreamCreate( pash );
 			m_nJunkSize += nSize + RIFF_CHUNKHEADERSIZE;
 			break;
 		case FCC('strd'):
@@ -3226,13 +3256,19 @@ bool CAVIParser::CheckConsistency( int hti ) const
 					s = "Video Frames detected: " + ToString( nVideoFrames ) + " AVIExtHeader Frames: " + ToString( m_pAVIDesc->m_AVIExtHeader.dwGrandFrames ) + "!";
 					OSNodeCreateValue( htitmp, s );
 				}
-				// TODO wieder aktivieren
-//				if ( pash->nCountDB == 0 && ((m_pAVIDesc->m_AVIMainHeader.dwFlags & AVIMAINHEADER::AVIF_TRUSTCKTYPE)) )
-//					OSNodeCreateValue( htitmp, "No KeyFrames detected, but TRUSTCKTYPE set in AVIMainHeader!" );
-//				if ( pash->nCountOldIndexDB + pash->nCountOldIndexDC && ((m_pAVIDesc->m_AVIMainHeader.dwFlags & (AVIMAINHEADER::AVIF_HASINDEX | AVIMAINHEADER::AVIF_MUSTUSEINDEX)) == 0) )
-//					OSNodeCreateValue( htitmp, "Video Index Frames detected, but HAS_INDEX not set in AVIMainHeader!" );
-//				if ( Settings.bCheckIndex && (pash->nCountOldIndexDB + pash->nCountOldIndexDC == 0 && ((m_pAVIDesc->m_AVIMainHeader.dwFlags & (AVIMAINHEADER::AVIF_HASINDEX | AVIMAINHEADER::AVIF_MUSTUSEINDEX)) != 0)) )
-//					OSNodeCreateValue( htitmp, "No Video Index Frames detected, but HAS_INDEX or MUSTUSEINDEX set in AVIMainHeader!" );
+				DWORD nIdx1 = 0, nKeys = 0, nODML = 0;
+				for ( const auto& c : pash->mFOURCCCounter ) {
+					nIdx1 += c.second.oldindex;
+					nKeys += c.second.keyframes;
+					nODML += c.second.odmlindex;
+				}
+				const DWORD nFlags = m_pAVIDesc->m_AVIMainHeader.dwFlags;
+				if ( nIdx1 > 0 && nKeys == 0 && (nFlags & AVIMAINHEADER::AVIF_TRUSTCKTYPE) != 0 )
+					OSNodeCreateValue( htitmp, "No KeyFrames detected, but TRUSTCKTYPE set in AVIMainHeader!" );
+				if ( nIdx1 > 0 && (nFlags & (AVIMAINHEADER::AVIF_HASINDEX | AVIMAINHEADER::AVIF_MUSTUSEINDEX)) == 0 )
+					OSNodeCreateValue( htitmp, "Video Index Frames detected, but HASINDEX not set in AVIMainHeader!" );
+				if ( Settings.bCheckIndex && !m_pAVIDesc->m_bHasIdx1 && nODML == 0 && (nFlags & (AVIMAINHEADER::AVIF_HASINDEX | AVIMAINHEADER::AVIF_MUSTUSEINDEX)) != 0 )
+					OSNodeCreateValue( htitmp, "No Video Index Frames detected, but HASINDEX or MUSTUSEINDEX set in AVIMainHeader!" );
 
 				if ( m_bPaletteChange && (pash->m_AVIStrhChunk.dwFlags & AVISTREAMHEADER::AVISF_VIDEO_PALCHANGES) == 0 )
 					OSNodeCreateValue( htitmp, "Stream contains AVIPaletteChanges, but AVIStreamHeader-Flag is not set!" );

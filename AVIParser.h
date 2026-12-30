@@ -846,7 +846,6 @@ public:
 	explicit CAVIParser( CIOService& ioservice );
 	~CAVIParser() override;
 
-	void Parse( const std::string& sIFilename);
 	static bool Probe( BYTE buffer[12] );
 
 	struct DVFRAMEINFO {
@@ -1032,6 +1031,9 @@ public:
 
 
 protected:
+	bool ReadRiffChunks( int hti );
+	bool RIFFReadAvi_IdxxChunk( int hti, DWORD nSize ); // DivX/Vidomi subtitle index
+	bool RIFFReadAvi_StrcChunk( int hti, DWORD nSize ); // DivX/Vidomi stream chapters
 	bool CheckConsistency( int hti ) const;
 	void CalcVectors() const;
 

@@ -17,6 +17,8 @@ namespace win {
 #include <io.h>
 #else // Linux
 #include <stdio.h>
+#include <sys/stat.h>
+#include <time.h>
 #endif
 #pragma warning(pop)
 
@@ -56,8 +58,7 @@ public:
 	QWORD GetPos() const;
 	QWORD GetTotalBytes() const { return m_nTotalBytes; }
 	QWORD GetFileSize() const;
-//	win::SYSTEMTIME GetFileDate() const; // Beim findfirst wird eine FileTime zurückgeliefert...
-	//time_t GetFileDate() const;
+	std::string GetFileDate() const; // last modification, local time, empty if unknown
 	const std::string& GetFileName() const { return m_sFileName; }
 	void  AddTotalBytes( QWORD nOffset ) { m_nTotalBytes += nOffset; }
 	bool IsOpen() const { return m_bOpen; }

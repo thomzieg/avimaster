@@ -1693,20 +1693,25 @@ static const MKVElementInfo s_aMKVElements[] = {
 	return "element " + IDToString(nID);
 }
 
-bool CMKVParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n) const
+bool CMKVParser::IsLastCluster(QWORD nPos, QWORD nMax) const
 {
-	const QWORD nFileSize = GetReadFileSize();
-	if (nPos > nFileSize || n > nFileSize - nPos)
-		return false;
-	if (n == 0)
-		return true;
-	const QWORD nCur = GetReadPos();
-	if (!ReadSeek((long long)(nPos - nCur), false))
-		return false;
-	const bool b = ReadBytes(p, n, 0, false);
-	if (!ReadSeek((long long)(nCur - GetReadPos()), false))
-		return false;
-	return b;
+	while (nMax >= 2) {
+		BYTE b[12];
+		const DWORD n = (DWORD)std::min<QWORD>(sizeof(b), nMax);
+		size_t i = 0;
+		DWORD nID = 0;
+		QWORD nSize = 0;
+		if (!PeekBytes(nPos, b, n) || !MKVParseID(b, n, i, nID))
+			return true; // end of the file or invalid data
+		if (nID == 0x75b6431f)
+			return false;
+		const int nLen = MKVParseVint(b, n, i, nSize);
+		if (nLen == 0 || nSize == (((QWORD)1) << (7 * nLen)) - 1 || nSize > nMax - i)
+			return true;
+		nPos += i + nSize;
+		nMax -= i + nSize;
+	}
+	return true;
 }
 
 // Size of an unknown-size master element starting at nStart (data start), at most nMax (rest of the parent): the element ends at the
@@ -2265,8 +2270,6 @@ bool CMKVParser::ReadFile(int hti )
 	return true; // all done
 }
 
-// TODO Level prüfen
-
 bool CMKVParser::ReadChunk(int hti, QWORD nParentSize)
 {
 int htitmp;
@@ -2472,14 +2475,17 @@ bool CMKVParser::ReadEBMLSegmentElements(int hti, QWORD nChunkSize, bool bUnknow
 			else
 				m_bPositionsCapped = true;
 			m_nClusterTimecode = 0;
-			if (nCount > Settings.nTraceMoviEntries && nCount > 25 && nChunkSize >= 6) { // TODO das funktioniert hier nicht den letzten Cluster anzuzeigen, da danach ja noch andere Chunks kommen, man müsste entweder zurückspulen oder vorspulen und schauen was als nächstes kommt...
-				nCount++;
-				if (Settings.nFastmodeCount > 0 && nCount > Settings.nFastmodeCount) { // fast mode: skip without statistics
+			if (nCount > Settings.nTraceMoviEntries && nCount > 25 && nChunkSize >= 6) {
+				if (Settings.nFastmodeCount > 0 && nCount + 1 > Settings.nFastmodeCount) { // fast mode: skip without statistics
+					nCount++;
 					m_bClustersSkipped = true;
 					if (!ReadSeekFwdDump(nSize))
 						return false;
 					break;
 				}
+			}
+			if (nCount > Settings.nTraceMoviEntries && nCount > 25 && nChunkSize >= 6 && !IsLastCluster(GetReadPos() + nSize, nChunkSize)) { // the last one is always shown
+				nCount++;
 				if (!ScanSilent(nSize, 0)) // not traced, statistics only
 					return false;
 				break;
@@ -2688,9 +2694,17 @@ bool CMKVParser::ReadEBMLSegmentInfo(int hti, QWORD nChunkSize)
 			}
 			break; }
 		case 0x6144: // DateUTC
-			htitmp = OSNodeCreate(hti, nElemPos, "DateUTC", ToHexString((WORD) nID), nSize); // TODO Date
-			if (!ReadSeekFwdDump(nSize, htitmp))
-				return false;
+			htitmp = OSNodeCreate(hti, nElemPos, "DateUTC", ToHexString((WORD) nID), nSize);
+			if (nSize == 8 || nSize == 0) { // signed nanoseconds since 2001-01-01
+				const long long nDate = (long long)GetInt(hti, nSize);
+				const long long nSeconds = nDate / 1000000000 - (nDate % 1000000000 < 0 ? 1 : 0);
+				OSNodeCreateValue(htitmp, 2, "Date: " + FormatUTCDateTime(nSeconds + 978307200) + " UTC");
+			}
+			else {
+				OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_ERROR, "Invalid size, expected 8 bytes!");
+				if (!ReadSeekFwdDump(nSize, htitmp))
+					return false;
+			}
 			break;
 		case 0xa97b: { // Title
 			std::string sValue;
@@ -4042,16 +4056,16 @@ bool CMKVParser::ReadEBMLCommon(int hti, DWORD nID, WORD nLength, QWORD nSize)
 			return false;
 		break;
 	case 0x8a7e: // SignatureAlgo
-		OSNodeCreate(hti, nElemPos, "SignatureAlgo", ToHexString((WORD)nID), nSize);
-		// Signature algorithm used(1 = RSA, 2 = elliptic)
-		if (!ReadSeekFwdDump(nSize, hti)) // TODO weglassen
-			return false;
+		{
+			const QWORD n = GetInt(hti, nSize);
+			OSNodeCreate(hti, nElemPos, "SignatureAlgo " + ToString(n) + (n == 1 ? " (RSA)" : n == 2 ? " (elliptic)" : ""), ToHexString((WORD)nID), nSize);
+		}
 		break;
 	case 0x9a7e: // SignatureHash
-		OSNodeCreate(hti, nElemPos, "SignatureHash", ToHexString((WORD) nID), nSize);
-		// Hash algorithm used (1=SHA1-160, 2=MD5)
-		if (!ReadSeekFwdDump(nSize, hti)) // TODO weglassen
-			return false;
+		{
+			const QWORD n = GetInt(hti, nSize);
+			OSNodeCreate(hti, nElemPos, "SignatureHash " + ToString(n) + (n == 1 ? " (SHA1-160)" : n == 2 ? " (MD5)" : ""), ToHexString((WORD) nID), nSize);
+		}
 		break;
 	case 0xa57e: // SignaturePublicKey
 		OSNodeCreate(hti, nElemPos, "SignaturePublicKey", ToHexString((WORD) nID), nSize);
@@ -4078,12 +4092,14 @@ bool CMKVParser::ReadEBMLCommon(int hti, DWORD nID, WORD nLength, QWORD nSize)
 		if (!ReadSeekFwdDump(nSize, hti))
 			return false;
 		break;
-	default: // unknown
-		htitmp = OSNodeCreate(hti, nElemPos, "EBML common Chunk", ToHexString(nID), nSize);
-		OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_ERROR, "Unexpected Token!");
+	default: { // not expected here
+		const std::string sName = ElementName(nID);
+		const bool bKnown = sName != "element " + IDToString(nID);
+		htitmp = OSNodeCreate(hti, nElemPos, bKnown ? sName : "Unknown Element", ToHexString(nID), nSize);
+		OSNodeCreateAlert(htitmp, CIOService::EPRIORITY::EP_ERROR, (bKnown ? "Unexpected " + sName : "Unknown " + sName) + (m_vMasters.empty() ? std::string(" at the top level!") : " in " + ElementName(m_vMasters.back().nID) + "!"));
 		if (!ReadSeekFwdDump(nSize, htitmp))
 			return false;
-		break;
+		break; }
 	}
 	return true;
 }

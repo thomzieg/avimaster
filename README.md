@@ -12,7 +12,7 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 ([releases](https://github.com/thomzieg/avimaster/releases/latest), [issues](https://github.com/thomzieg/avimaster/issues)).
 
 ```
-  Reading 'fragmented.mp4' (7120)
+  Reading 'fragmented.mp4' (7120, 2026-07-12 14:03:27)
     'moov' (S:1533, P:28): Movie
       'trak' (S:786, P:236): Track
         ...

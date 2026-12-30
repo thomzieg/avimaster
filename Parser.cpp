@@ -23,16 +23,30 @@ void CParser::Parse(const std::string& sIFilename )
 	if (ReadOpen(m_sIFilename)) {
 		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING);
 		OSStatsInit(GetReadFileSize());
-		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
-		// TODO filetime ausgeben...
-		hti = OSNodeCreate(hti, s.str());
+		const std::string sDate = GetReadFileDate();
+		hti = OSNodeCreate(hti, "Reading '" + FilenameGetNameExt(m_sIFilename) + "' (" + ToString(GetReadFileSize()) + (sDate.empty() ? "" : ", " + sDate) + ")");
 		ReadFile(hti);
 		ReadClose();
 	}
 	OSNodeFileEnd(hti, m_sSummary);
 }
 
+
+bool CParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n) const
+{
+	const QWORD nFileSize = GetReadFileSize();
+	if (nPos > nFileSize || n > nFileSize - nPos)
+		return false;
+	if (n == 0)
+		return true;
+	const QWORD nCur = GetReadPos();
+	if (!ReadSeek((long long)(nPos - nCur), false))
+		return false;
+	const bool b = ReadBytes(p, n, 0, false);
+	if (!ReadSeek((long long)(nCur - GetReadPos()), false))
+		return false;
+	return b;
+}
 
 bool CParser::DumpGenericUTF8TextChunk(int hti, DWORD nSize, FOURCC fcc, const char* sName)
 {

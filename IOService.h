@@ -149,6 +149,7 @@ protected:
 	void ReadAddTotalBytes( QWORD n ) const { io.ior.AddTotalBytes( n ); }
 	bool ReadN( void* p, DWORD n ) const { return io.ior.ReadN( p, n ); }
 	const std::string& GetReadFileName() const { return io.ior.GetFileName(); }
+	std::string GetReadFileDate() const { return io.ior.GetFileDate(); }
 	void ReadFromMemory( const BYTE* p, QWORD n ) const { io.ior.ReadFromMemory( p, n ); }
 	void ReadFromFile() const { io.ior.ReadFromFile(); }
 
