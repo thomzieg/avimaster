@@ -16,7 +16,6 @@ public:
 	explicit CMPGParser( CIOService& ioservice );
 	~CMPGParser() override;
 
-	void Parse( const std::string& sIFilename );
 	bool ReadFile(int hti) override;
 	bool ReadChunk(int hti, QWORD nChunkSize) override;
 	bool ESVideoAnalysis(int hti) const; // raw MPEG-1/2 video, MPEG-4 Visual or VC-1 elementary stream: whole stream through the codec module

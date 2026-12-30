@@ -97,23 +97,6 @@ CMPGParser::~CMPGParser()
 }
 
 
-void CMPGParser::Parse(const std::string& sIFilename)
-{
-	m_sIFilename = sIFilename;
-	int hti = OSNodeFileNew(0, sIFilename);
-	if (ReadOpen(m_sIFilename)) {
-		OSStatsSet(CIOService::EPARSERSTATE::PS_PARSING);
-		OSStatsInit(GetReadFileSize());
-		std::stringstream s;
-		s << "Reading '" << FilenameGetNameExt(m_sIFilename) << "' (" << GetReadFileSize() << ")"; // s.Format( "Reading '%s%s' (%I64d)", sFName, sExt, GetReadFileSize() ); 
-																															// TODO filetime ausgeben...
-		hti = OSNodeCreate(hti, s.str());
-		/*bool b =*/ ReadFile(hti);
-		ReadClose();
-	}
-	OSNodeFileEnd(hti, m_sSummary);
-}
-
 bool CMPGParser::ReadFile(int hti)
 {
 	m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_UNKNOWN;
@@ -3918,6 +3901,11 @@ e:				Bitstream.FindMarker( true );
 			if ( !Bitstream.GetFlippedWord( nwPacketLen ) )
 				return false;
 			htitmp = OSNodeCreate( hti, GetReadPos() - 6, "System Header", "0xbb", nwPacketLen + 6 );
+			if ( nwPacketLen < 6 || nwPacketLen > 0xffff / 8 ) { // 6 fixed bytes, the streams (3 bytes each) can never fill the maximum
+				OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Invalid Header Length " + ToString( nwPacketLen ) + ", not decoded!" );
+				Bitstream.SkipBytes( nwPacketLen );
+				break;
+			}
 			if ( !Bitstream.Announce( nwPacketLen * 8u ) )
 				return false;
 			if ( !Bitstream.GetAnnouncedBits<bool>() )
@@ -3938,7 +3926,6 @@ e:				Bitstream.FindMarker( true );
 			OSNodeCreateValue( htitmp, 4, "packet_rate_restriction_flag: " + ToString( Bitstream.GetAnnouncedBits<bool>() ) );
 			if ( Bitstream.GetAnnouncedBits<BYTE>( 7 ) != 0x7f ) // Reserved
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1111111" );
-			// TODO ASSSERT nwPacketLen > 6
 			int htitmp2 = OSNodeCreate( htitmp, GetReadPos() - nwPacketLen + 6, "Stream Buffers", "", nwPacketLen - 6 );
 			WORD nCount;
 			for ( nCount = 0; 6 + nCount * 3 < nwPacketLen; ++nCount ) { // Additional Data, geht um 1 bit nicht auf...
@@ -4524,6 +4511,36 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			if ( !Bitstream.Announce( 8 ) )
 				return false;
 			BYTE b = Bitstream.GetAnnouncedBits<BYTE>( 4 );
+			// field reader limited to the bytes of this extension
+			int nLeft = n > 0 ? n * 8 - 4 : 0;
+			bool bShort = false;
+			auto Bits = [&]( int nBits ) {
+				DWORD t = 0;
+				if ( nBits > nLeft || !Bitstream.Announce( (WORD)nBits ) ) {
+					bShort = true;
+					nLeft = 0;
+					return t;
+				}
+				nLeft -= nBits;
+				while ( nBits-- > 0 )
+					t = t << 1 | Bitstream.GetAnnouncedBits<BYTE>( 1 );
+				return t;
+			};
+			auto Signed = [&]( int nBits ) { const DWORD t = Bits( nBits ); return (t >> (nBits - 1)) ? (int)t - (1 << nBits) : (int)t; };
+			auto Field = [&]( int nLevel, const char* sName, int nBits ) {
+				const DWORD t = Bits( nBits );
+				if ( !bShort )
+					m_pParser->OSNodeCreateValue( htitmp, nLevel, std::string( sName ) + ": " + ToString( t ) );
+			};
+			auto SignedField = [&]( int nLevel, const char* sName, int nBits ) {
+				const int t = Signed( nBits );
+				if ( !bShort )
+					m_pParser->OSNodeCreateValue( htitmp, nLevel, std::string( sName ) + ": " + ToString( t ) );
+			};
+			auto Marker = [&]() {
+				if ( Bits( 1 ) == 0 && !bShort )
+					m_pParser->OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1" );
+			};
 			switch ( b ) {
 			case 0x01: { // Sequence_Extension
 				if ( !Bitstream.Announce( 5 * 8 ) )
@@ -4628,81 +4645,67 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Display Vertical Size: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 14 ) ) );
 				Bitstream.Align();
 				break; }
-			case 0x03: { // TODO
-//				if ( !Bitstream.Announce( 2 * 8 ) )
-//					return false;
+			case 0x03: {
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Quant Matrix Extension)" );
-				Bitstream.FindMarker( true ); 
-				break; }
-			case 0x04: { // TODO
-//				if ( !Bitstream.Announce( 2 * 8 ) )
-//					return false;
-				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Copyright Extension)" );
-#if 0
-00 00 01 B5 - extension start code
-
-48 04 04 00 
-
-0100        - copyright extension ID
-1           - copyright flag
-000 0000 0  - copyright id
-1           - original or copy
-00 0000 0   - reserved data
-100 0000 0000 (continue)
-
-00 20 00 00 
-
-100 0000 0000 0000 0000 0    - copyright number 1
-010 0000 0000 0000 0000 000  - copyright number 2
-0 (continue)
-
-40 00 00
-
-0 0100 0000 0000 0000 0000 0 - copyright number 3
-000                          - byte stuffing
-
-00 00 01 B5 - extension start code
-#endif
-				Bitstream.FindMarker( true ); 
-				break; }
-			case 0x05: {
-				if ( !Bitstream.Announce( 2 * 8 ) )
-					return false;
-				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Scalable Extension)" );
-				BYTE b = Bitstream.GetAnnouncedBits<BYTE>( 2 );
-				m_pParser->OSNodeCreateValue( htitmp, 3, "scalable_mode: " + ToString( b ) );
-				m_pParser->OSNodeCreateValue( htitmp, 3, "layer: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
-				if ( b == 1 ) {
-					if ( !Bitstream.Announce( 5 * 8 ) )
-						return false;
-					m_pParser->OSNodeCreateValue( htitmp, 3, "lower_layer_prediction_h_size: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 14 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "lower_layer_prediction_v_size: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 14 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "h_subsampling_facter_m: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "h_subsampling_facter_n: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "v_subsampling_facter_m: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "v_subsampling_facter_n: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-				}else if ( b == 3 ) {
-					m_pParser->OSNodeCreateValue( htitmp, 3, "picture_mux_enable: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "mux_to_progressive_sequence: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "pixture_mux_order: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 3 ) ) );
-					m_pParser->OSNodeCreateValue( htitmp, 3, "pixture_mux_facter: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 3 ) ) );
-				} else {
-					// scalable_mode 0 (data partitioning) / 2 (SNR scalability): no further fields
+				for ( const char* sName : { "load_intra_quantiser_matrix", "load_non_intra_quantiser_matrix", "load_chroma_intra_quantiser_matrix", "load_chroma_non_intra_quantiser_matrix" } ) {
+					const bool bLoad = Bits( 1 ) != 0;
+					if ( bShort )
+						break;
+					m_pParser->OSNodeCreateValue( htitmp, 4, std::string( sName ) + ": " + ToString( bLoad ) );
+					for ( int i = 0; bLoad && i < 8 && !bShort; ++i ) { // zigzag order like in the sequence header
+						const QWORD nHigh = Bits( 32 ), nLow = Bits( 32 );
+						if ( !bShort )
+							m_pParser->OSNodeCreateValue( htitmp, 4, "QMatrix: " + ToHexString( nHigh << 32 | nLow ) );
+					}
 				}
 				break; }
-			case 0x07: { // TODO
-//				if ( !Bitstream.Announce( 2 * 8 ) )
-//					return false;
+			case 0x04: {
+				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Copyright Extension)" );
+				Field( 2, "copyright_flag", 1 );
+				Field( 2, "copyright_identifier", 8 );
+				m_pParser->OSNodeCreateValue( htitmp, 2, Bits( 1 ) ? "original_or_copy: 1 (original)" : "original_or_copy: 0 (copy)" );
+				Field( 4, "reserved", 7 );
+				Marker();
+				QWORD nNumber = Bits( 20 );
+				Marker();
+				nNumber = nNumber << 22 | Bits( 22 );
+				Marker();
+				nNumber = nNumber << 22 | Bits( 22 );
+				if ( !bShort )
+					m_pParser->OSNodeCreateValue( htitmp, 2, "copyright_number: 0x" + ToHexString( nNumber ) );
+				break; }
+			case 0x05: {
+				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Scalable Extension)" );
+				static constexpr const char* s_aMode[] = { "data partitioning", "spatial scalability", "SNR scalability", "temporal scalability" };
+				const DWORD nMode = Bits( 2 );
+				m_pParser->OSNodeCreateValue( htitmp, 3, "scalable_mode: " + ToString( nMode ) + " (" + s_aMode[nMode] + ")" );
+				Field( 3, "layer_id", 4 );
+				if ( nMode == 1 ) {
+					Field( 3, "lower_layer_prediction_horizontal_size", 14 );
+					Marker();
+					Field( 3, "lower_layer_prediction_vertical_size", 14 );
+					Field( 3, "horizontal_subsampling_factor_m", 5 );
+					Field( 3, "horizontal_subsampling_factor_n", 5 );
+					Field( 3, "vertical_subsampling_factor_m", 5 );
+					Field( 3, "vertical_subsampling_factor_n", 5 );
+				} else if ( nMode == 3 ) {
+					const DWORD nMux = Bits( 1 );
+					m_pParser->OSNodeCreateValue( htitmp, 3, "picture_mux_enable: " + ToString( nMux ) );
+					if ( nMux )
+						Field( 3, "mux_to_progressive_sequence", 1 );
+					Field( 3, "picture_mux_order", 3 );
+					Field( 3, "picture_mux_factor", 3 );
+				}
+				break; }
+			case 0x07: {
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Picture Display Extension)" );
-#if 0
-00 00 01 B5 - extension start code
-
-70 02 4F FF 
-
-0111 picture display extension ID
-0000 0000 0010 0100 1111 1111
-#endif
-				Bitstream.FindMarker( true );
+				for ( int i = 1; i <= 3 && nLeft >= 34; ++i ) { // 1 to 3 offsets, depending on the field structure of the picture
+					const int nHorizontal = Signed( 16 );
+					Marker();
+					const int nVertical = Signed( 16 );
+					Marker();
+					m_pParser->OSNodeCreateValue( htitmp, 3, "frame_centre_offset #" + ToString( i ) + " (1/16 pixel): horizontal " + ToString( nHorizontal ) + ", vertical " + ToString( nVertical ) );
+				}
 				break; }
 			case 0x08: { // MPEG-2
 				if ( !Bitstream.Announce( 4 * 8 ) )
@@ -4740,25 +4743,33 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 						m_pParser->OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 000000" );
 				}
 				break; }
-			case 0x09: { // TODO
-//				if ( !Bitstream.Announce( 2 * 8 ) )
-//					return false;
+			case 0x09: {
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Picture Spatial Scalable Extension)" );
-				Bitstream.FindMarker( true ); 
+				Field( 3, "lower_layer_temporal_reference", 10 );
+				Marker();
+				SignedField( 3, "lower_layer_horizontal_offset", 15 );
+				Marker();
+				SignedField( 3, "lower_layer_vertical_offset", 15 );
+				Field( 3, "spatial_temporal_weight_code_table_index", 2 );
+				Field( 3, "lower_layer_progressive_frame", 1 );
+				Field( 3, "lower_layer_deinterlaced_field_select", 1 );
 				break; }
-			case 0x0a: { // TODO
-//				if ( !Bitstream.Announce( 2 * 8 ) )
-//					return false;
-				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (A Picture Temporal Scalable Extension)" );
-				Bitstream.FindMarker( true ); 
+			case 0x0a: {
+				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Picture Temporal Scalable Extension)" );
+				Field( 3, "reference_select_code", 2 );
+				Field( 3, "forward_temporal_reference", 10 );
+				Marker();
+				Field( 3, "backward_temporal_reference", 10 );
 				break; }
 			default: // 0, 6, B to F reserved 
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (unknown)" );
 				m_pParser->OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Unexpected Extension Type: " + ToString( b ) );
 				TRACE3( "%s (%s): Reserved Extension Type %x.\n", __FUNCTION__, m_pParser->m_sIFilename.c_str(), b );
-				Bitstream.FindMarker( true ); 
 				break;
 			}
+			if ( bShort )
+				m_pParser->OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Extension too short, data missing!" );
+			Bitstream.Align();
 			nSize += n;
 			Bitstream.FindMarker( true );
 			break; }
@@ -4965,8 +4976,20 @@ WORD CMPGParser::DumpPESExtension( int hti )
 			nSize += 1; 
 			if ( !Bitstream.Announce( 1 * 8 ) )
 				return false;
-			OSNodeCreateValue( hti, 3, "Trick Mode: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
-			// TODO ist nochmal in 3 Bit und abhängig davon der Rest aufgespaltet....
+			static constexpr const char* s_aMode[] = { "fast forward", "slow motion", "freeze frame", "fast reverse", "slow reverse", "reserved", "reserved", "reserved" };
+			const BYTE nMode = Bitstream.GetAnnouncedBits<BYTE>( 3 );
+			const int htitrick = OSNodeCreateValue( hti, 3, "Trick Mode: " + ToString( nMode ) + " (" + s_aMode[nMode] + ")" );
+			if ( nMode == 0 || nMode == 3 ) {
+				OSNodeCreateValue( htitrick, 4, "field_id: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
+				OSNodeCreateValue( htitrick, 4, "intra_slice_refresh: " + ToString( Bitstream.GetAnnouncedBits<bool>() ) );
+				OSNodeCreateValue( htitrick, 4, "frequency_truncation: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
+			} else if ( nMode == 1 || nMode == 4 )
+				OSNodeCreateValue( htitrick, 4, "rep_cntrl: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
+			else if ( nMode == 2 ) {
+				OSNodeCreateValue( htitrick, 4, "field_id: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
+				OSNodeCreateValue( htitrick, 4, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 3 ) ) );
+			} else
+				OSNodeCreateValue( htitrick, 4, "reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
 		}
 		if ( bAdditionalCopyInfoFlag ) {
 			nSize += 1; 
