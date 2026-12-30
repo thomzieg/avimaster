@@ -36,6 +36,15 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new since 2.5.0
+
+- Many small reads go through a read buffer (16 KiB to 1 MiB, growing with sequential access): much faster on network drives, above all MKV.
+- **MP4**: H.264/HEVC slices cut within their header in partially read samples were counted as further pictures and led to false reordering errors; no more warning about `fixed_frame_rate_flag` when the sample durations only differ by rounding (1 tick).
+- **MPEG-PS**: the zero padding of Video CD audio packs is no resynchronisation; pauses in subtitle streams are no PTS gaps.
+- **MP3**: MusicMatch and MGIX blocks and repeated ID3v1 tags at the end of the file, further ID3v2 tags behind the first one; an Info tag CRC of 0 is shown as not set.
+- **Fast mode** (`-p`): no more "last frame is truncated" where only the analysis stopped; the checksum for the duplicate search covers only the first, middle and last 64 KiB of large `mdat` boxes and their size.
+- **AVI**: no more random audio sampling rate for DV video without audio packs.
+
 ## What's new in 2.5.0
 
 - **MOV/MP4**: reference movies (`rmra` with all its atoms, `mdra`), compressed movie headers (`cmov`, unpacked and parsed as usual), clipping, track matte, color table, load settings, aperture modes, track input map, `xml`/`bxml`; complete list of the Macintosh and ISO 639-2 languages.
@@ -239,7 +248,7 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 | `-v[#]` | Verbosity: `1` structure only, `2` the important fields, `3` all fields, `4`-`6` debug output (`2`; `-v` alone = `1`) |
 | `-t####` | Number of list entries shown: `movi`, `indx`, `idx1` and MP4 sample-table entries (`15`) |
 | `-tm####` / `-ti####` / `-tx####` | the same, only for `movi` / `indx` / `idx1` + MP4 table entries |
-| `-p####` | AVI fast mode: only parse the first `####` `movi` entries (all) |
+| `-p####` | Fast mode: only parse the first `####` `movi` entries of AVI files, the first `####` packets or frames of MPEG files; no sample analysis for MP4 (all) |
 | `-c` | AVI: don't check the `idx1`/`indx` entries against the `movi` entries |
 | `-mi` / `-mx` | Force RIFF parsing with Intel / network (Apple) byte order |
 | `-mt` | Force parsing as MPEG-2 program or transport stream |
