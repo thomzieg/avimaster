@@ -36,8 +36,9 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
-## What's new since 2.5.0
+## What's new in 2.5.1
 
+- **Output format**: hexadecimal values look the same everywhere. Numbers, flags, IDs and file positions: `0x` and lower case digits, padded with zeros; raw bytes: `0a 1b 2c`, with ` ...` if cut off; hashes without blanks; MKV element IDs as in the specification (`0x1a45dfa3`, was `a3df451a`). Scripts that evaluate the output may have to be adapted.
 - Many small reads go through a read buffer (16 KiB to 1 MiB, growing with sequential access): much faster on network drives, above all MKV.
 - **MP4**: H.264/HEVC slices cut within their header in partially read samples were counted as further pictures and led to false reordering errors; no more warning about `fixed_frame_rate_flag` when the sample durations only differ by rounding (1 tick).
 - **MPEG-PS**: the zero padding of Video CD audio packs is no resynchronisation; pauses in subtitle streams are no PTS gaps.
