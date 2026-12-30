@@ -214,6 +214,14 @@ bool CIOService::ReadSeekFwdDumpChecksum(QWORD n, QWORD& nChecksum, int hti) // 
 	// checksum over all n bytes, read in blocks; only the first block is dumped
 	QWORD nRemaining = std::min<QWORD>(n, GetReadFileSize() - GetReadPos());
 	constexpr DWORD nBlockSize = 0x10000;
+	// fast mode: only the first, middle and last block of a large chunk and its size
+	const bool bPartial = Settings.nFastmodeCount > 0 && nRemaining > 3 * nBlockSize;
+	const QWORD aSkip[2] = { bPartial ? (nRemaining - 3 * nBlockSize) / 2 : 0, bPartial ? (nRemaining - 3 * nBlockSize + 1) / 2 : 0 };
+	int nBlock = 0;
+	if (bPartial) {
+		nChecksum += nRemaining << 24;
+		nRemaining = 3 * nBlockSize;
+	}
 	BYTE* p = new BYTE[nBlockSize];
 	bool bFirst = true;
 	while (nRemaining > 0) {
@@ -231,6 +239,8 @@ bool CIOService::ReadSeekFwdDumpChecksum(QWORD n, QWORD& nChecksum, int hti) // 
 			nChecksum += p[i];
 		nRemaining -= nCount;
 		bFirst = false;
+		if (bPartial && nBlock < 2 && !SetReadPos(GetReadPos() + aSkip[nBlock++]))
+			break;
 	}
 	delete[] p;
 

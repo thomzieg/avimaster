@@ -4,6 +4,7 @@
 
 #pragma warning(push, 3)
 #include <string>
+#include <vector>
 
 #if defined(_WIN32) || defined(_WIN64)
 #ifdef _CONSOLE
@@ -43,6 +44,9 @@ protected:
 	const BYTE* m_pMemory = nullptr; // != nullptr: read from this memory block instead of the file
 	QWORD m_nMemorySize = 0, m_nSavedTotalBytes = 0;
 	mutable QWORD m_nMemoryPos = 0;
+#if defined(_WIN32) || defined(_WIN64)
+	mutable QWORD m_nFilePos = 0; // logical read position, the position of the handle is only set by ior::ReadAt()
+#endif
 public:
 	io() { m_nTotalBytes = 0; m_fh = nullptr; m_bOpen = false; }
 	~io() { if ( m_bOpen ) Close(); }
@@ -71,6 +75,15 @@ protected:
 class ior : public io {
 protected:
 	mutable QWORD nFileSize;
+#if defined(_WIN32) || defined(_WIN64)
+	// Read buffer: many parsers read a few bytes and skip the rest, over a network every such read costs a round trip.
+	// Sequential access doubles the size of the blocks, a jump sets it back to the minimum.
+	static constexpr DWORD READ_BUFFER_MIN = 16 * 1024, READ_BUFFER_MAX = 1024 * 1024;
+	std::vector<BYTE> m_vBuffer;
+	QWORD m_nBufferPos = 0;
+	DWORD m_nBufferLen = 0, m_nBufferNext = READ_BUFFER_MIN;
+	bool ReadAt( QWORD nPos, void* p, DWORD n, DWORD& nRead ) const;
+#endif
 
 public:
 	ior() : io() { nFileSize = 0; }

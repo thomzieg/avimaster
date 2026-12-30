@@ -18,25 +18,28 @@ bool io::Seek( long long n, bool bCount )
 			m_nTotalBytes += n;
 		return true;
 	}
-	if ( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_CURRENT ) != 0 )	{
+	const QWORD nPos = m_nFilePos + (QWORD)n;
+	if ( (nPos >> 63) == 0 ) { // positions behind the end of the file are allowed
+		m_nFilePos = nPos;
 		if ( bCount )
 			m_nTotalBytes += n;
 		return true;
 	}
+	win::SetLastError( ERROR_NEGATIVE_SEEK );
 	return Error( false );
 }
-QWORD io::GetPos() const 
-{ 
+QWORD io::GetPos() const { return m_pMemory ? m_nMemoryPos : m_nFilePos; }
+bool    io::SetPos( QWORD n ) const
+{
 	if ( m_pMemory )
-		return m_nMemoryPos;
-	win::LARGE_INTEGER li;
-	li.QuadPart = 0;
-	if ( win::SetFilePointerEx( m_fh, li, &li, FILE_CURRENT ) != 0 )
-		return (QWORD)li.QuadPart;
-	Error( false );
-	return 0;
+		return SetMemoryPos( n );
+	if ( (n >> 63) == 0 ) {
+		m_nFilePos = n;
+		return true;
+	}
+	win::SetLastError( ERROR_NEGATIVE_SEEK );
+	return Error( false );
 }
-bool    io::SetPos( QWORD n ) const { if ( m_pMemory ) return SetMemoryPos( n ); return Error( win::SetFilePointerEx( m_fh, *((win::LARGE_INTEGER*)&n), nullptr, FILE_BEGIN ) != 0 ); }
  QWORD io::GetFileSize() const { win::LARGE_INTEGER l; if ( win::GetFileSizeEx( m_fh, &l ) != 0 ) return (QWORD)l.QuadPart; Error( false ); return 0; }; 
 std::string io::GetFileDate() const
 {
@@ -78,6 +81,16 @@ bool io::Error( bool b )
 }
 
 
+bool ior::ReadAt( QWORD nPos, void* p, DWORD n, DWORD& nRead ) const
+{
+	win::LARGE_INTEGER li;
+	li.QuadPart = (long long)nPos;
+	win::DWORD r = 0;
+	const bool bOk = win::SetFilePointerEx( m_fh, li, nullptr, FILE_BEGIN ) != 0 && win::ReadFile( m_fh, p, n, &r, nullptr ) != 0;
+	nRead = r;
+	return bOk;
+}
+
 bool ior::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& n, bool bCount ) 
 {
 	if ( m_pMemory ) {
@@ -91,8 +104,44 @@ bool ior::Read( /*[Pre(Access=Write, WritableBytesParam="n")]*/ void *p, DWORD& 
 			m_nTotalBytes += n;
 		return true;
 	}
-DWORD r;
-	if ( win::ReadFile( m_fh, p, n, reinterpret_cast<win::LPDWORD>( &r ), nullptr ) != 0 && n == r ) {
+	DWORD r = 0; // bytes copied to p
+	bool bOk = true;
+	BYTE* q = static_cast<BYTE*>( p );
+	while ( bOk && r < n ) {
+		const QWORD nPos = m_nFilePos + r;
+		if ( nPos >= m_nBufferPos && nPos - m_nBufferPos < m_nBufferLen ) {
+			const DWORD o = (DWORD)(nPos - m_nBufferPos), k = std::min<DWORD>( n - r, m_nBufferLen - o );
+			memcpy( q + r, m_vBuffer.data() + o, k );
+			r += k;
+			continue;
+		}
+		const QWORD nBufferEnd = m_nBufferPos + m_nBufferLen;
+		const bool bSequential = nPos >= nBufferEnd && nPos - nBufferEnd <= READ_BUFFER_MAX / 4;
+		m_nBufferNext = bSequential ? std::min<DWORD>( m_nBufferNext * 2, READ_BUFFER_MAX ) : READ_BUFFER_MIN;
+		DWORD nRead = 0;
+		if ( n - r >= m_nBufferNext ) { // large: directly, the empty buffer behind it keeps the access sequential
+			bOk = ReadAt( nPos, q + r, n - r, nRead );
+			r += nRead;
+			m_nBufferPos = nPos + nRead;
+			m_nBufferLen = 0;
+			break;
+		}
+		if ( m_vBuffer.size() < m_nBufferNext )
+			m_vBuffer.resize( m_nBufferNext );
+		m_nBufferLen = 0;
+		bOk = ReadAt( nPos, m_vBuffer.data(), m_nBufferNext, nRead );
+		m_nBufferPos = nPos;
+		m_nBufferLen = bOk ? nRead : 0;
+		if ( !bOk ) { // the error may be behind the requested bytes
+			bOk = ReadAt( nPos, q + r, n - r, nRead );
+			r += nRead;
+			break;
+		}
+		if ( nRead == 0 )
+			break;
+	}
+	m_nFilePos += r;
+	if ( bOk && n == r ) {
 		if ( bCount ) 
 			m_nTotalBytes += n;
 		return true;
@@ -107,6 +156,9 @@ bool ior::Open( const std::string& sFilename )
 	ASSERT( !m_bOpen );	
 	nFileSize = 0;
 	m_nTotalBytes = 0;
+	m_nFilePos = m_nBufferPos = 0;
+	m_nBufferLen = 0;
+	m_nBufferNext = READ_BUFFER_MIN;
 
 #ifdef _DEBUG
 //	win::HANDLE	fh = win::CreateFile( sFilename.c_str(), GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0 );
