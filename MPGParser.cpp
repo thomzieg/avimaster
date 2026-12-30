@@ -5233,6 +5233,8 @@ static void MPGDecodeLAMETag( const BYTE* f, DWORD n, DWORD k, const MPGMPAFrame
 	const WORD nTagCRC = MPGBE16( L + 34 ), nCalc = codec::Crc16Arc( f, k + 34, 0 );
 	if ( nTagCRC == nCalc )
 		MPGAdd( v, 3, "Info tag CRC: " + HexNumber( nTagCRC, 4 ) + " (OK)" );
+	else if ( nTagCRC == 0 ) // LAME up to 3.90, Lavf
+		MPGAdd( v, 3, "Info tag CRC: not set" );
 	else
 		MPGAdd( v, 0, "Info tag CRC mismatch: stored " + HexNumber( nTagCRC, 4 ) + ", calculated " + HexNumber( nCalc, 4 ) );
 	if ( t.bFrames ) {
@@ -5592,6 +5594,8 @@ bool CMPGParser::RawAudioFile( int hti, QWORD nStart )
 {
 	CID3Parser id3( io );
 	const QWORD nFileSize = GetReadFileSize();
+	if ( nStart >= 10 && !id3.ReadMoreID3v2( hti, nStart ) ) // further ID3v2 tags behind the first one
+		return false;
 	const QWORD nTagStart = id3.ProbeTrailingTags( nStart, nFileSize );
 	const QWORD nEnd = std::max( nStart, std::min( nTagStart, nFileSize ) );
 	bool bOk = RawAudio( hti, nStart, nEnd );

@@ -884,14 +884,52 @@ bool CID3Parser::PeekBytes(QWORD nPos, void* p, DWORD n) const
 	return ReadBytes(p, n, 0, false);
 }
 
+bool CID3Parser::ReadMoreID3v2(int hti, QWORD& nPos)
+{
+	const QWORD nFileSize = GetReadFileSize();
+	BYTE h[10];
+	while (PeekBytes(nPos, h, sizeof(h)) && memcmp(h, "ID3", 3) == 0 && h[3] >= 2 && h[3] <= 4 && h[4] != 0xff
+		&& ((h[6] | h[7] | h[8] | h[9]) & 0x80) == 0 && SyncSafe(h + 6) <= nFileSize - nPos - 10) {
+		OSNodeCreateAlert(hti, CIOService::EPRIORITY::EP_INFO, "Another ID3v2 tag follows, most players only read the first one");
+		if (!SetReadPos(nPos) || !ReadID3v2(hti, nFileSize - nPos))
+			return false;
+		nPos += m_nSize;
+	}
+	return SetReadPos(nPos);
+}
+
+// MusicMatch Jukebox tag: [header 256], image extension 4, image size 4 + image, unused 4, version information 256, audio meta data
+// (4 known sizes), section offsets 5 x 4, footer 48 ("Brava Software Inc." and version). Header and version information start
+// with "18273645". The offsets are file positions at the time of writing, only their differences are used.
+QWORD CID3Parser::ProbeMusicMatch(QWORD nStart, QWORD nEnd) const
+{
+	BYTE f[68];
+	if (nEnd - nStart < 7868 + 256 + 12 + sizeof(f) || !PeekBytes(nEnd - sizeof(f), f, sizeof(f)) || memcmp(f + 20, "Brava Software Inc.", 19) != 0)
+		return 0;
+	for (const DWORD nMeta : { 7868u, 7936u, 8004u, 8132u }) {
+		const QWORD nTail = (QWORD)nMeta + 256 + sizeof(f);
+		BYTE b[8];
+		if (nTail > nEnd - nStart || !PeekBytes(nEnd - nTail, b, 8) || memcmp(b, "18273645", 8) != 0)
+			continue;
+		const DWORD nImage = LE32(f + 12) - LE32(f); // image extension up to the version information
+		QWORD nSize = nTail;
+		if (nImage >= 12 && nImage <= MAX_TAG_SIZE && nSize + nImage <= nEnd - nStart)
+			nSize += nImage;
+		if (nSize + 256 <= nEnd - nStart && PeekBytes(nEnd - nSize - 256, b, 8) && memcmp(b, "18273645", 8) == 0)
+			nSize += 256;
+		return nSize;
+	}
+	return 0;
+}
+
 QWORD CID3Parser::ProbeTrailingTags(QWORD nStart, QWORD nEnd)
 {
 	m_vTrailing.clear();
 	const QWORD nSave = GetReadPos();
 	QWORD nPos = nEnd;
-	for (int i = 0; i < 8 && nPos > nStart; ++i) {
+	for (int i = 0; i < 16 && nPos > nStart; ++i) {
 		BYTE b[32];
-		if (i == 0 && nPos - nStart >= 128 && PeekBytes(nPos - 128, b, 4) && memcmp(b, "TAG", 3) == 0) {
+		if (nPos - nStart >= 128 && PeekBytes(nPos - 128, b, 4) && memcmp(b, "TAG", 3) == 0) {
 			m_vTrailing.push_back({ TRAILINGTAG::ETYPE::ID3V1, nPos - 128, 128 });
 			nPos -= 128;
 			if (nPos - nStart >= 227 && PeekBytes(nPos - 227, b, 4) && memcmp(b, "TAG+", 4) == 0) {
@@ -917,6 +955,16 @@ QWORD CID3Parser::ProbeTrailingTags(QWORD nStart, QWORD nEnd)
 				break;
 			m_vTrailing.push_back({ TRAILINGTAG::ETYPE::LYRICS3V2, nPos - nTotal, nTotal });
 			nPos -= nTotal;
+			continue;
+		}
+		if (nPos - nStart >= 128 && PeekBytes(nPos - 128, b, 4) && memcmp(b, "MGIX", 4) == 0) {
+			m_vTrailing.push_back({ TRAILINGTAG::ETYPE::MGIX, nPos - 128, 128 });
+			nPos -= 128;
+			continue;
+		}
+		if (const QWORD nMusicMatch = ProbeMusicMatch(nStart, nPos); nMusicMatch > 0) {
+			m_vTrailing.push_back({ TRAILINGTAG::ETYPE::MUSICMATCH, nPos - nMusicMatch, nMusicMatch });
+			nPos -= nMusicMatch;
 			continue;
 		}
 		break;
@@ -945,11 +993,33 @@ bool CID3Parser::ReadTrailingTags(int hti)
 		case TRAILINGTAG::ETYPE::LYRICS3V2:
 			b = ReadLyrics3v2(hti, t);
 			break;
+		case TRAILINGTAG::ETYPE::MUSICMATCH:
+			b = ReadMusicMatch(hti, t);
+			break;
+		case TRAILINGTAG::ETYPE::MGIX:
+			b = ReadMGIX(hti, t);
+			break;
 		}
 		if (!b)
 			return false;
 	}
 	return true;
+}
+
+bool CID3Parser::ReadMusicMatch(int hti, const TRAILINGTAG& t) const
+{
+	int htitmp = OSNodeCreate(hti, t.nPos, "MusicMatch Tag", "'18273645'", t.nSize);
+	BYTE f[48];
+	if (!PeekBytes(t.nPos + t.nSize - sizeof(f), f, sizeof(f)) || !SetReadPos(t.nPos))
+		return false;
+	OSNodeCreateValue(htitmp, "Version: " + OneLine(StringFromLatin1(f + 32, 4)));
+	return ReadSeekFwdDump(t.nSize, Settings.nVerbosity > 3 ? htitmp : 0);
+}
+
+bool CID3Parser::ReadMGIX(int hti, const TRAILINGTAG& t) const
+{
+	int htitmp = OSNodeCreate(hti, t.nPos, "MGIX Block (undocumented)", "'MGIX'", t.nSize);
+	return ReadSeekFwdDump(t.nSize, Settings.nVerbosity > 3 ? htitmp : 0);
 }
 
 bool CID3Parser::ReadID3v1(int hti, const TRAILINGTAG& t) const

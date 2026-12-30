@@ -12,9 +12,11 @@ public:
 	bool ReadChunk(int hti, QWORD nChunkSize) override; // entry with "ID3" + major version byte already consumed
 	bool ReadID3v2(int hti, QWORD nMaxSize); // entry at "ID3", at most nMaxSize bytes belong to the tag
 
+	bool ReadMoreID3v2(int hti, QWORD& nPos); // further ID3v2 tags at nPos, nPos is set behind the last one; the read position is nPos then
+
 	QWORD GetSize() const { return m_nSize; }
 
-	// Tags at the end of a (MP3) file: ID3v1(.1), Enhanced TAG, APEv2, Lyrics3v2
+	// Tags at the end of a (MP3) file: ID3v1(.1), Enhanced TAG, APEv2, Lyrics3v2, MusicMatch, MGIX
 	QWORD ProbeTrailingTags(QWORD nStart, QWORD nEnd); // returns start of the trailing tag region (nEnd if none), read position is preserved
 	bool ReadTrailingTags(int hti); // parses the tags found by ProbeTrailingTags()
 
@@ -30,7 +32,7 @@ protected:
 	int OSNodeCreateFlag( int hti, const char* sName, bool bSet ) const { return bSet ? OSNodeCreateValue( hti, std::string( sName ) + ": 1" ) : OSNodeCreateValue( hti, 3, std::string( sName ) + ": 0" ); }
 
 	struct TRAILINGTAG {
-		enum class ETYPE { ID3V1, ID3V1EXT, APEV2, LYRICS3V2 } eType;
+		enum class ETYPE { ID3V1, ID3V1EXT, APEV2, LYRICS3V2, MUSICMATCH, MGIX } eType;
 		QWORD nPos;
 		QWORD nSize;
 	};
@@ -46,6 +48,9 @@ protected:
 	bool ReadID3v1Ext(int hti, const TRAILINGTAG& t) const;
 	bool ReadAPEv2(int hti, const TRAILINGTAG& t) const;
 	bool ReadLyrics3v2(int hti, const TRAILINGTAG& t) const;
+	bool ReadMusicMatch(int hti, const TRAILINGTAG& t) const;
+	bool ReadMGIX(int hti, const TRAILINGTAG& t) const;
+	QWORD ProbeMusicMatch(QWORD nStart, QWORD nEnd) const; // size of the tag that ends at nEnd, 0 if there is none
 	bool PeekBytes(QWORD nPos, void* p, DWORD n) const;
 
 	static DWORD FindTerminator(BYTE nEncoding, const BYTE* p, DWORD n);

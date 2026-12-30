@@ -196,6 +196,20 @@ public static class Mp3AacGen
 		var b = new byte[128]; Put(b, 0, A("TAG")); var t = A(title); Array.Copy(t, 0, b, 3, Math.Min(30, t.Length)); b[127] = 12; return b;
 	}
 
+	static byte[] Section(string sig, int size) { var b = new byte[size]; for (int i = 0; i < size; i++) b[i] = 0x20; Put(b, 0, A(sig)); return b; }
+	static byte[] LE32(int v) { return new byte[] { (byte)v, (byte)(v >> 8), (byte)(v >> 16), (byte)(v >> 24) }; }
+	// MusicMatch tag at file position nPos: [header], image extension, image, unused, version information, meta data, offsets, footer
+	static byte[] MusicMatch(bool header, int image, int meta)
+	{
+		int o = 1000;
+		var img = Cat(A("jpg "), LE32(image), Section("", image), Zeros(4));
+		int v = o + img.Length;
+		var foot = Section("Brava Software Inc.", 48); Put(foot, 32, A("3.10"));
+		return Cat(header ? Section("18273645\0\0" + "1.010000", 256) : new byte[0], img, Section("18273645\0\0" + "1.010000", 256), Section("", meta),
+			LE32(o), LE32(o + 4), LE32(o + 8 + image), LE32(v), LE32(v + 256), foot);
+	}
+	static byte[] Mgix() { var b = new byte[128]; Put(b, 0, A("MGIX")); return b; }
+
 	// LAME CBR/VBR file: Info/Xing + LAME frame, music length includes the tag frame, music CRC over the frames behind it
 	static byte[] LameFile(F tagParams, List<byte[]> audio, bool vbr, string ver, int method, int preset, int abr, int delay, int padding, int radio, int audiophile, double peak)
 	{
@@ -261,6 +275,18 @@ public static class Mp3AacGen
 				audio.Add(Frame(q));
 			}
 			Save(dir, "vbr_xing_lame_v2.mp3", Cat(Id3v2("VBR V2", 64), LameFile(p, audio, true, "LAME3.99r", 4, 480, 32, 576, 300, RG(1, 3, -4.1), 0, 0.5), Id3v1("vbr v2")));
+		}
+		// 2a. two ID3v2 tags in front; MusicMatch (with/without header and image), MGIX and two ID3v1 tags at the end; Info tag without CRC
+		{
+			var p = new F { BrIdx = 9 };
+			var audio = CbrFrames(p, 50);
+			var a = LameFile(p, audio, false, "LAME3.90", 1, 0, 128, 576, 1105, 0, 0, 0.95);
+			Save(dir, "tags_two_id3v2.mp3", Cat(Id3v2("First", 100), Id3v2("Second", 20), a));
+			Save(dir, "tags_musicmatch_mgix.mp3", Cat(a, MusicMatch(true, 500, 7868), Mgix(), Id3v1("first"), Id3v1("second")));
+			Save(dir, "tags_musicmatch_noheader.mp3", Cat(a, MusicMatch(false, 0, 8132), Id3v1("mm")));
+			for (int i = 0; i + 4 < 400; i++)
+				if (a[i] == 'L' && a[i + 1] == 'A' && a[i + 2] == 'M' && a[i + 3] == 'E') { a[i + 34] = a[i + 35] = 0; break; }
+			Save(dir, "lame_no_tag_crc.mp3", a);
 		}
 		// 3. VBR with a Fraunhofer VBRI header
 		{
