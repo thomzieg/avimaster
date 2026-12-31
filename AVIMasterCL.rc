@@ -48,7 +48,7 @@ BEGIN
             VALUE "FileDescription", "AVI/RIFF, MPEG1/2, MP4 and ASF/WMF File Parser."
             VALUE "FileVersion", "2.5.1"
             VALUE "InternalName", "AVIMaster"
-            VALUE "LegalCopyright", "Copyright (C) 2004-2026 by thozie productions, München"
+            VALUE "LegalCopyright", "Copyright (C) 2004-2027 by thozie productions, München"
             VALUE "OriginalFilename", "AVIMaster.exe"
             VALUE "ProductName", " AVIMaster"
             VALUE "ProductVersion", "2.5.1"

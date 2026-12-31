@@ -237,6 +237,7 @@ Some other file types (ZIP, EXE, JPEG, PDF, ...) are only recognised and named, 
 ```
 avimaster [options] <file>
 avimaster [options] <path\pattern>
+avimaster [options] <file or directory> ...   (Linux)
 avimaster [options] <in.avi> <out.avi>
 avimaster [options] <in.mp4> <out.mp4>
 ```
@@ -245,7 +246,8 @@ A pattern with `*` / `?` processes all matching files in that directory **and al
 (case-insensitive on Windows), e.g. `avimaster -v1 D:\Videos\*.mp4`.
 
 On Linux the shell expands patterns itself, so there any number of files can be given; a directory stands for all
-files in it and in its subdirectories, e.g. `avimaster -v1 /mnt/d/Videos/*`. The second of two files is only written
+files in it and in its subdirectories, e.g. `avimaster -v1 /mnt/d/Videos/*`. A pattern in quotes
+(`'/mnt/d/Videos/*.mp4'`) is expanded by AVIMaster and includes the subdirectories as on Windows. The second of two files is only written
 if it does not exist yet. To overwrite an existing file, `-o` must stand directly in front of it
 (`avimaster in.avi -o out.avi`), so that a pattern can never overwrite one of its matches.
 
@@ -259,7 +261,7 @@ if it does not exist yet. To overwrite an existing file, `-o` must stand directl
 | `-mi` / `-mx` | Force RIFF parsing with Intel / network (Apple) byte order |
 | `-mt` | Force parsing as MPEG-2 program or transport stream |
 | `-n` | On chunk size errors let the subchunk size win over the parent size |
-| `-h` | Show the help |
+| `-h` | Show all options |
 | `-o` | Rewriting: overwrite an existing output file |
 | `-wo` / `-wx` | Rewriting: no OpenDML index (`indx`/`ix##`, only up to one RIFF segment) / no `idx1` |
 | `-ws####` | Rewriting: maximum RIFF segment size in MiB (`1024`) |

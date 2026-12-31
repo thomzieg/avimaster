@@ -38,43 +38,55 @@
 [[noreturn]]
 void Usage( std::ostream& o, bool bAll )
 {
+	o << "\nShows the structure of media files and checks them.\n\n";
 #if defined(_WIN32) || defined(_WIN64)
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]\n";
+	o << "Usage: AVIMasterCL [options] <file>\n";
+	o << "       AVIMasterCL [options] <pattern>     all matching files, including all subdirectories\n";
+	o << "       AVIMasterCL [options] <in> <out>    rewrite or repair an AVI, MP4 or MOV file\n\n";
+	o << "Pattern: * any characters, ? one character, e.g. D:\\Videos\\*.mp4 or D:\\Videos\\*\n\n";
 #else
-	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]\n";
-	o << "                  avimaster -opt1 -opt2 ... file1 file2 ... (*.avi, a directory: all files in it)\n";
+	o << "Usage: avimaster [options] <file or directory> ...   any number, with all subdirectories\n";
+	o << "       avimaster [options] '<pattern>'               all matching files, including all subdirectories\n";
+	o << "       avimaster [options] <in> [-o] <out>           rewrite or repair an AVI, MP4 or MOV file\n\n";
+	o << "Pattern: * any characters, ? one character\n";
+	o << "  videos/*.mp4     without quotes the shell expands it: only the files of this directory\n";
+	o << "  'videos/*.mp4'   in quotes: also the files of all subdirectories\n\n";
 #endif
-	o << " -t####  Parsing Trace: #### Number of 'movi','indx','idx1' and MP4 table entries shown (15)\n";
+	o << "Formats: AVI, MP4/MOV/M4A/3GP, HEIC/AVIF, MKV/WebM, MPEG-1/2 (MPG, VOB, TS, M2TS),\n";
+	o << "         MXF, ASF/WMV/WMA, FLV, Ogg/Opus, FLAC, MP3, AAC, AC-3, DTS, TrueHD, WAV/W64/AIFF/CAF/MIDI,\n";
+	o << "         RealMedia, IVF, raw H.264/HEVC/VVC/AV1; recognized by content\n\n";
+	o << "Options (default):\n";
+	o << " -v[#]    Details: 1 structure, 2 important fields, 3 all fields, 4-6 debug (2; -v alone: 1)\n";
+	o << " -t####   Number of list entries shown: AVI 'movi', 'indx', 'idx1' and MP4 tables (15)\n";
 	if ( bAll ) {
-	o << " -tm#### Parsing Trace: #### Number of 'movi'-Entries shown\n";
-	o << " -ti#### Parsing Trace: #### Number of 'indx'-Entries shown\n";
-	o << " -tx#### Parsing Trace: #### Number of 'idx1' and MP4 table entries shown (-v3)\n";
+	o << " -tm####  the same only for 'movi', -ti#### for 'indx', -tx#### for 'idx1' and MP4 tables\n";
 	}
-	o << " -v[#]   Parsing Trace: Show 1:Parse/2:Dumps/3:Verbose/4,5,6:Debug (2)\n";
-	o << " -p####  Fastmode (only partial Parsing), Parse #### 'movi'-entries (all)\n";
-	o << " -c      Don't Check 'idx1'-and 'indx'-Entries against 'movi'-Entries (on)\n";
-	o << " -mi     Force parsing with Intel byte ordering, -mx with Network Byte Ordering (Apple)\n"; // RMF, QT, RIFF
-#ifdef _DEBUG
-	o << " -mt     Force parsing as MPEG2 file (Program or Transport Stream)\n";
-#endif
-	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
-	o << " out     Rewrite an AVI or MP4/MOV file with a newly built container (headers, indexes, sample tables),\n";
+	o << " -p####   Fast mode: only the first #### entries, packets or frames; MP4: no sample analysis\n";
+	o << " -c       AVI: don't check the index ('idx1', 'indx') against the 'movi' entries\n";
+	o << " -mi      Force RIFF with Intel byte order, -mx with network byte order (Apple)\n";
+	o << " -mt      Force MPEG program or transport stream\n";
+	o << " -n       On chunk size errors the size of the subchunk wins over its parent\n";
+	o << " -h       Show all options\n\n";
+	o << "Writing: <out> gets the same video and audio data with new headers, indexes and sample tables.\n";
 #if defined(_WIN32) || defined(_WIN64)
-	o << "         -o overwrites out\n";
+	o << " -o       Overwrite <out> if it exists\n";
 #else
-	o << "         -o directly in front of out overwrites it: in.avi -o out.avi\n";
+	o << "         <out> must not exist yet, otherwise both files are only read.\n";
+	o << " -o       Overwrite <out>, directly in front of it: avimaster in.avi -o out.avi\n";
 #endif
 	if ( bAll ) {
-	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
-	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
-	o << " -wn     Writing AVI: ignore an index with out-of-sequence/duplicate frames, keep the order of 'movi'\n";
-	o << " -wm     Writing MP4/MOV: 'moov' at the end (default: first), -wi## chunk duration in 1/10 s (5)\n";
-	o << " -wrref  Repairing MP4/MOV without 'moov': reference file of the same device and settings (sample\n";
-	o << "         description, frame rate); -fv## sets the frame rate\n";
-	o << " -wc     Writing: through the file cache (default: unbuffered from 64 MiB on), for network drives\n";
-	o << "         or when the output is read again at once\n";
+	o << " -fv##    Set the frame rate (AVI, repairing MP4/MOV), e.g. -fv23.976\n";
+	o << " -wc      Write through the file cache (unbuffered from 64 MiB on), for network drives\n";
+	o << "          or when the output is read again at once\n";
+	o << "  AVI:\n";
+	o << " -wo      No OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
+	o << " -ws####  Maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
+	o << " -wn      Ignore an index with out-of-sequence/duplicate frames, keep the order of 'movi'\n";
+	o << "  MP4/MOV:\n";
+	o << " -wm      'moov' at the end (first), -wi## chunk duration in 1/10 s (5)\n";
+	o << " -wr<ref> Repair without 'moov': reference file of the same device and settings\n";
+	o << "          (sample description, frame rate)\n";
 	}
-	o << " -h      Show extended help\n";
 	o << std::flush;
 	exit( 1 );
 }
@@ -232,10 +244,10 @@ static int AVIMasterMain(const std::vector<std::string>& vArgs)
 #endif
 
 	if ( _isatty(_fileno(stdout ) ) ) { // banner only once: on the console, or at the start of the redirected output
-		std::cerr << sProgramTitle + " (c)2004-2026 by thozie productions, Thomas Ziegler, München" << '\n';
+		std::cerr << sProgramTitle + " (c)2004-2027 by thozie productions, Thomas Ziegler, München" << '\n';
 		std::cerr << "Contact and Bug Reports: https://github.com/thomzieg/avimaster" << '\n';
 	} else {
-		std::cout << '\n' << sProgramTitle + " (c)2004-2026 by thozie productions, Thomas Ziegler, München" << '\n';
+		std::cout << '\n' << sProgramTitle + " (c)2004-2027 by thozie productions, Thomas Ziegler, München" << '\n';
 		std::cout << "Contact and Bug Reports: https://github.com/thomzieg/avimaster" << '\n';
 	}
 
