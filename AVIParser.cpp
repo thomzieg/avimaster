@@ -166,9 +166,9 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 			}
 		} else {
 			htitmp = OSNodeCreate( hti, GetReadPos() - sizeof( fcc ), "Spurious Data after RIFF Chunk", FCCToString( fcc ), GetReadFileSize() - GetReadTotalBytes() + sizeof( fcc ) ); // only the fcc is read, no size
-			DWORD nSize = (DWORD)std::min( (QWORD)1024, GetReadFileSize() - GetReadTotalBytes() );
+			const DWORD nSearch = (DWORD)std::min( (QWORD)1024, GetReadFileSize() - GetReadTotalBytes() );
 			DWORD nOffset = 0;
-			if ( !RIFFReadAvi_MoviChunkSearchFCC( htitmp, nSize, fcc, nOffset ) ) {
+			if ( !RIFFReadAvi_MoviChunkSearchFCC( htitmp, nSearch, fcc, nOffset ) ) {
 				ReadSeekFwdDump( GetReadFileSize() - GetReadTotalBytes(), htitmp );
 				break;
 			}
@@ -316,7 +316,7 @@ static WORD AVIEffectiveAudioTag( const WAVEFORMATEX* wf, DWORD nSize )
 	if ( wf == nullptr )
 		return 0;
 	if ( wf->wFormatTag == 0xFFFE && nSize >= sizeof( CRIFFParser::WAVEFORMATEXTENSIBLE ) )
-		return AVIGuidToFormatTag( reinterpret_cast<const CRIFFParser::WAVEFORMATEXTENSIBLE*>( wf )->SubFormat );
+		return AVIGuidToFormatTag( static_cast<const CRIFFParser::WAVEFORMATEXTENSIBLE*>( wf )->SubFormat );
 	return wf->wFormatTag;
 }
 
@@ -1360,7 +1360,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 		case FCC('JUNQ'):
 		case FCC('JUNK'): // ignore 'JUNK'
 			if ( !ReadSize( nSize, hti ) ) return CRIFFParser::ERET::ER_EOF;
-			if ( nCount2++ < Settings.nTraceMoviEntries ) { int htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RIFF Junk", fcc, nSize + RIFF_CHUNKHEADERSIZE ); if ( fcc == FCC('JUNQ') ) OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token (Premiere JUNK)!" ); }
+			if ( nCount2++ < Settings.nTraceMoviEntries ) { htitmp = OSNodeCreate( hti, GetReadPos() - RIFF_CHUNKHEADERSIZE, "RIFF Junk", fcc, nSize + RIFF_CHUNKHEADERSIZE ); if ( fcc == FCC('JUNQ') ) OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_WARNING, "Unexpected Token (Premiere JUNK)!" ); }
 			if ( (nOffset & 0x01) == 0 ) nSize += (nSize & 0x01);
 			if ( nSize > 0 && !ReadSeekFwdDump( nSize, (nCount2 <= Settings.nTraceMoviEntries ? hti : 0) ) ) return CRIFFParser::ERET::ER_EOF;
 			nOffset += nSize + 4 /*size*/;
@@ -1806,7 +1806,7 @@ int htitmp = 0;
 		return CRIFFParser::ERET::ER_OK;
 	}
 
-	AVIINDEXENTRY ie;
+	AVIINDEXENTRY ie = {};
 	bool bAbsChecked = false;
 	bool bFlag = false;
 	while( nParentSize >= sizeof( AVIINDEXENTRY ) ) {
@@ -3071,7 +3071,7 @@ bool CAVIParser::CheckConsistency( int hti ) const
 	hti = OSNodeCreate( hti, "Statistics" );
 	if ( Settings.nVerbosity >= 3 ) {
 		QWORD nSizeOverhead = GetReadFileSize() - m_nSizePayload;
-		s = "Overhead Size " + ToString( nSizeOverhead ) + ", approx. " + ToString( (int)(((double)nSizeOverhead / GetReadFileSize()) * 100 + .5) ) + "% (including wasted " + ToString( m_nJunkSize ) + ")";
+		s = "Overhead Size " + ToString( nSizeOverhead ) + ", approx. " + ToString( (int)(((double)nSizeOverhead / (double)GetReadFileSize()) * 100 + .5) ) + "% (including wasted " + ToString( m_nJunkSize ) + ")";
 		OSNodeCreateValue( hti, s );
 	}
 	if ( ((m_pAVIDesc->m_AVIMainHeader.dwFlags & AVIMAINHEADER::AVIF_ISINTERLEAVED) == 0) && m_pAVIDesc->m_bIsInterleaved )
@@ -3195,8 +3195,8 @@ bool CAVIParser::CheckConsistency( int hti ) const
 				}
 				double dLen = pash->GetLengthMSec() / 1000.0;
 				if ( dLen < 1.0 ) dLen = 1.0;
-				if ( std::abs((long long)pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec - (DWORD)(pash->nStreamSize / dLen + 1) ) > 10 ) {
-					s = "Avg Bytes/sec: " + ToString( (DWORD)(pash->nStreamSize / dLen + 1) ) + ", StreamHeader Avg Bytes/sec: " + ToString( pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec ) + "!";
+				if ( std::abs((long long)pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec - (DWORD)((double)pash->nStreamSize / dLen + 1) ) > 10 ) {
+					s = "Avg Bytes/sec: " + ToString( (DWORD)((double)pash->nStreamSize / dLen + 1) ) + ", StreamHeader Avg Bytes/sec: " + ToString( pash->m_AVIStrfChunk.data.pwf->nAvgBytesPerSec ) + "!";
 					OSNodeCreateValue( htitmp, s );
 				}
 
@@ -3389,17 +3389,17 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 						// skip one
 						int year = p->payload[i+4] & 0x3f;
 						if ( year < 25 ) year += 2000; else year += 1900;
-						std::stringstream o;
-						o.fill( '0' ); o.flags( std::ios::right );
-						o << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x3f));
-						pi->sCreatedDate = o.str();
+						std::stringstream oDate;
+						oDate.fill( '0' ); oDate.flags( std::ios::right );
+						oDate << year << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x1f)) << "-" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x3f));
+						pi->sCreatedDate = oDate.str();
 						i += 5;
 						if ( p->payload[i] == 0x63 ) {
 							// skip one
-							std::stringstream o;
-							o.fill( '0' ); o.flags( std::ios::right );
-							o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
-							pi->sCreatedTime = o.str();
+							std::stringstream oTime;
+							oTime.fill( '0' ); oTime.flags( std::ios::right );
+							oTime << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
+							pi->sCreatedTime = oTime.str();
 						}
 						b3 = true;
 					}
@@ -3434,10 +3434,10 @@ bool CAVIParser::Sample_DVPayload( int hti, DVFRAMEINFO* pi, DWORD nFrameSize, c
 					i += 5;
 					if ( p->payload[i] == 0x63 ) {
 						// skip one
-						std::stringstream o;
-						o.fill( '0' ); o.flags( std::ios::right );
-						o << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
-						pi->sCreatedTime = o.str();
+						std::stringstream oTime;
+						oTime.fill( '0' ); oTime.flags( std::ios::right );
+						oTime << std::setw(2) << BCD2Int((BYTE)(p->payload[i+4] & 0x3f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+3] & 0x7f)) << ":" << std::setw(2) << BCD2Int((BYTE)(p->payload[i+2] & 0x7f));
+						pi->sCreatedTime = oTime.str();
 					}
 					b3 = true;
 				}
@@ -3575,18 +3575,9 @@ bool CAVIParser::AssignFramesIndex( int hti ) const
 		}
 	}
 
-#ifdef _DEBUG
-	pI = m_pAVIDesc->m_mvpIndexEntries.begin();
-#pragma omp parallel for 
-	for ( int i = 0; i < m_pAVIDesc->m_mvpIndexEntries.size(); i++ ) {
-		CheckIndexEntry( pI++ );
-#else
-	for ( pI = m_pAVIDesc->m_mvpIndexEntries.begin(); pI != m_pAVIDesc->m_mvpIndexEntries.end(); ++pI ) {
+	for ( pI = m_pAVIDesc->m_mvpIndexEntries.begin(); pI != m_pAVIDesc->m_mvpIndexEntries.end(); ++pI )
 		CheckIndexEntry( pI );
-#endif
-	}
 
-	// Macht in der Parallel-Schleife Probleme
 	for ( pI = m_pAVIDesc->m_mvpIndexEntries.begin(); pI != m_pAVIDesc->m_mvpIndexEntries.end(); ++pI ) {
 		vAVIINDEXENTRIES* pv = pI->second;
 		//DWORD nStart = 0;
@@ -3667,8 +3658,7 @@ void CAVIParser::CheckIndexEntry( mvAVIINDEXENTRIES::const_iterator pI ) const
 			} 
 			// Zeigt der Index mitten in ein Frame und passt auch die Länge?
 			if ( fe->m_nOffset + RIFF_CHUNKHEADERSIZE < ie->m_nOffset && ie->m_nOffset + ie->m_nSize - RIFF_CHUNKHEADERSIZE <= fe->m_nOffset + fe->m_nSize && fe->m_fcc == pI->first ) {
-				m_pAVIDesc->m_bIntraFrameIndex = true; // low-overhead...
-//					ASSERT( fe->m_nFlags == ie->m_nFlags );
+				m_pAVIDesc->m_bIntraFrameIndex = true; // low-overhead: several frames in one chunk, their key frame flags may differ from the one of the chunk
 				ie->m_nAssigned++;
 				nStart = i;
 				break;

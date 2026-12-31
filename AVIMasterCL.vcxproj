@@ -148,6 +148,7 @@
       <EnforceTypeConversionRules>true</EnforceTypeConversionRules>
       <OpenMPSupport>false</OpenMPSupport>
       <LanguageStandard>stdcpplatest</LanguageStandard>
+      <DisableSpecificWarnings>4512;5246</DisableSpecificWarnings>
       <ExternalWarningLevel>Level3</ExternalWarningLevel>
     </ClCompile>
     <Link>
@@ -188,6 +189,8 @@
       <EnforceTypeConversionRules>true</EnforceTypeConversionRules>
       <OpenMPSupport>false</OpenMPSupport>
       <LanguageStandard>stdcpplatest</LanguageStandard>
+      <DisableSpecificWarnings>4512;5246</DisableSpecificWarnings>
+      <ExternalWarningLevel>Level3</ExternalWarningLevel>
     </ClCompile>
     <Link>
       <AdditionalOptions> /PROFILE %(AdditionalOptions)</AdditionalOptions>

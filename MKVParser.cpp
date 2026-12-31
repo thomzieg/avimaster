@@ -2433,7 +2433,6 @@ bool CMKVParser::ReadEBMLSegmentElements(int hti, QWORD nChunkSize, bool bUnknow
 		{
 		case 0x749b4d11: // SeekHead
 			m_bHaveSeekHead = true;
-			//ASSERT(nSize == 35);
 			htitmp = OSNodeCreate(hti, nElemPos, "SeekHead", IDToString(nID), nSize);
 			if (!ReadEBMLSeek(htitmp, nSize))
 				return false;

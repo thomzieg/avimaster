@@ -55,7 +55,6 @@ std::string io::GetFileDate() const
 bool io::Close() 
 { 	
 	ASSERT( m_bOpen ); 
-//	ASSERT( GetFileSize() == GetTotalBytes() );
 	m_bOpen = false; 
 	return Error( win::CloseHandle( m_fh ) != 0 ); 
 }
@@ -74,7 +73,6 @@ bool io::Error( bool b )
 	}
 	const std::string sMsg = WideToUtf8( lpMsgBuf );
 	std::cout << sMsg;
-	ASSERT( std::cout.good() );
 	if ( !_isatty( _fileno( stderr ) ) ) std::cerr << '\n' << sMsg;
 	win::LocalFree( lpMsgBuf );
 	return false;  

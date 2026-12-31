@@ -65,6 +65,14 @@ protected:
 		~CMPGESVideoParser() override {}
 
 		bool Parse( int hti, BYTE nStreamId, DWORD nChunkSize, bool bChunk ) override;
+
+	protected:
+		bool ParseSliceHeader( int hti, BYTE nStartCode, DWORD nBytes ) const;
+
+		// the syntax of the slice header depends on them
+		bool m_bMPEG2 = false; // sequence or picture coding extension found
+		bool m_bDataPartitioning = false; // scalable_mode of the sequence scalable extension
+		DWORD m_nVerticalSize = 0;
 	};
 
 	class CMPGESAudioParser final : public CMPGESParser

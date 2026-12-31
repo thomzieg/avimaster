@@ -180,6 +180,24 @@ bool Bitstream::SkipBytes( DWORD n )
 	}
 	return true; 
 } 
+DWORD Bitstream::Discard( bool bGiveBack )
+{
+	const DWORD n = (DWORD)size() / 8u;
+	if ( !bGiveBack )
+		nCTotal += size();
+	else {
+		nCTotal += size() % 8u;
+		nFTotal -= n * 8u;
+		if ( nBufferSize > 0 ) { // the bits come from the buffer
+			pBuffer -= n;
+			nBufferSize += n;
+		} else if ( n > 0 )
+			ReadSeek( -(long long)n );
+	}
+	clear();
+	return n;
+}
+
 WORD Bitstream::SkipPadding() // Skip 0xff Padding Bytes
 { 
 	ASSERT( IsAligned() );

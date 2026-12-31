@@ -448,6 +448,45 @@ public static class MpgGen
 		return h.ToArray();
 	}
 
+	// elementary video streams: slice headers with extra_information_slice, MPEG-2 intra slice fields and priority_breakpoint
+	static byte[] Slices(bool mpeg2)
+	{
+		var o = new List<byte>(B(0, 0, 1, 0xB3, 0x02, 0x00, 0x20, 0x13, 0xFF, 0xFF, 0xE0, 0x80)); // 32x32
+		if (mpeg2) o.AddRange(B(0, 0, 1, 0xB5, 0x14, 0x8A, 0x00, 0x01, 0x00, 0x00));
+		if (mpeg2) o.AddRange(B(0, 0, 1, 0xB5, 0x22, 0x01, 0x02, 0x01, 0x00)); // sequence display extension without color description
+		o.AddRange(B(0, 0, 1, 0x00, 0x00, 0x0F, 0xFF, 0xF8));
+		if (mpeg2) o.AddRange(B(0, 0, 1, 0xB5, 0x8F, 0xFF, 0xF3, 0x41, 0x80));
+		if (mpeg2) o.AddRange(B(0, 0, 1, 0x01, 0x2E, 0x03, 0x56, 0x55, 0x55)); // scale 5, intra_slice 1, 1 extra byte 0xab
+		else o.AddRange(B(0, 0, 1, 0x01, 0x2E, 0xAC, 0x55, 0x55)); // scale 5, 1 extra byte 0xab
+		o.AddRange(B(0, 0, 1, 0x02, 0x28, 0x55, 0x55)); // scale 5
+		o.AddRange(B(0, 0, 1, 0x01, 0xFF, 0xFF)); // header does not end within the slice
+		if (mpeg2) {
+			o.AddRange(B(0, 0, 1, 0xB5, 0x50, 0x00)); // sequence scalable extension: data partitioning
+			o.AddRange(B(0, 0, 1, 0x01, 0x0A, 0x50, 0x55)); // priority_breakpoint 5, scale 5
+		}
+		o.AddRange(B(0, 0, 1, 0xB7, 0, 0, 1, 0xB3));
+		return o.ToArray();
+	}
+	// PES and pack headers with rare fields and wrong marker bits, each followed by a valid packet
+	static byte[] PesHeaders()
+	{
+		var o = new List<byte>();
+		var good = Cat(B(0, 0, 1, 0xC0, 0, 18, 0x80, 0x80, 0x05), Ts5(2, 90000), Fill(10, 0x55));
+		o.AddRange(PackHeader(0, 25200)); o.AddRange(good);
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 18, 0x80, 0x01, 0x05, 0x4E, 0x03, 0xAA, 0xAA, 0xAA), Fill(10, 0x55))); // pack_header_field of 3 bytes
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 15, 0x80, 0x01, 0x02, 0x0F, 0x80), Fill(10, 0x55))); // PES_extension_field_length 0
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 17, 0xFF, 0xFF, 0x80, 0x00, 0x02, 0xFF, 0xFF), Fill(10, 0x55))); // stuffing in front of the header
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 18, 0x80, 0x80, 0x05, 0x20, 0x00, 0x00, 0x00, 0x00), Fill(10, 0x55))); // PTS without marker bits
+		o.AddRange(good);
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 18, 0x80, 0x80, 0x02), Ts5(2, 93600), Fill(10, 0x55))); // header length too small for the PTS
+		o.AddRange(Cat(B(0, 0, 1, 0xC0, 0, 11, 0xC0), Fill(10, 0x55))); // unknown header type
+		o.AddRange(good);
+		o.AddRange(B(0, 0, 1, 0xBA, 0x44, 0, 0, 0, 0, 0, 0, 0, 0, 0)); o.AddRange(good); // SCR without marker bits
+		o.AddRange(B(0, 0, 1, 0xBA, 0x80, 0, 0)); o.AddRange(good); // unknown pack header type
+		o.AddRange(B(0, 0, 1, 0xB9));
+		return o.ToArray();
+	}
+
 	// ---- files ----
 	static void W(string dir, string name, byte[] b) { File.WriteAllBytes(Path.Combine(dir, name), b); }
 
@@ -486,6 +525,10 @@ public static class MpgGen
 		// (d) DVD style program stream: MPEG-2 video, AC-3 and LPCM in private stream 1, NAV packs, PSM
 		W(dir, "dvd_mpeg2_ac3_lpcm.mpg", MakePS(false));
 		W(dir, "vcd_zero_padding.mpg", MakeVcd());
+
+		W(dir, "slices_mpeg1.m1v", Slices(false));
+		W(dir, "slices_mpeg2.m2v", Slices(true));
+		W(dir, "pes_headers.mpg", PesHeaders());
 
 		// (e) hostile files
 		W(h, "ps_hostile.mpg", MakePS(true));

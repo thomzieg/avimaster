@@ -669,7 +669,7 @@ le:			ASSERT( ddef->desc[nField].nLen == 0 );
 				}
 				else {
 					hticur = OSNodeCreateValue( htiorg, ToString( ddef->desc[nField].sDescription ) + " Item #" + ToString( nLoopCount ) ); // ....
-					ASSERT( !bNodeLoop );
+					bNodeLoop = false; // also behind or inside of a DT_NODELOOP: no size for the items of this loop
 				}
 			}
 			break;

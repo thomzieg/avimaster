@@ -15,6 +15,7 @@ public:
 	void Align() { BYTE b; while ( !IsAligned() ) GetBits( b, 1 ); } // to Byte
 	bool SkipBytes( DWORD n );
 	WORD SkipPadding();
+	DWORD Discard( bool bGiveBack ); // drops the announced bits up to the next byte, whole bytes behind it are given back to the input or dropped too; returns their number
 	bool IsAligned() const { return nCTotal % 8 == 0; }
 	bool IsDry() const { return size() == 0; }
 	WORD FindMarker( bool bSkip );

@@ -381,8 +381,6 @@ bool CMPGParser::ReadChunk( int hti, QWORD nParentSize )
 		}
 		return false;
 	}
-
-	return true;
 }
 
 //////////////////////////////////////////////////////////////////////////////
@@ -3884,6 +3882,8 @@ bool CMPGParser::ParseMuxFrameTrace( int hti, DWORD& nSize )
 				OSNodeCreateValue( htitmp, 5, "Reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
 				WORD n = Bitstream.GetAnnouncedBits<BYTE>( 3 );
 				OSNodeCreateValue( htitmp, 4, "pack_stuffing_length: " + ToString( n ) );
+				if ( !Bitstream.Announce( (WORD)(n * 8u) ) )
+					return false;
 				for ( WORD i = 0; i < n; ++i ) {
 					if ( Bitstream.GetAnnouncedBits<BYTE>() != 0xff )
 						OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 11111111" );
@@ -3909,7 +3909,8 @@ bool CMPGParser::ParseMuxFrameTrace( int hti, DWORD& nSize )
 			} else {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Unknown Pack Header Type: " + ToString( b ) );
 				TRACE3( "%s (%s): Undefined Pack Header Type %x.\n", __FUNCTION__, m_sIFilename.c_str(), b );
-e:				Bitstream.FindMarker( true ); 
+e:				Bitstream.Discard( true ); // wrong marker: the next start code may already be in the announced bytes
+				Bitstream.FindMarker( true ); 
 			}
 			break; }
 		case 0xbb: { // System Header
@@ -4111,7 +4112,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			memcpy( p, pBuffer, nBufferSize );
 			delete[] pBuffer;
 			pBuffer = p;
-			int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Buffering", "", n + 4 );  // TODO???
+			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Buffering", "", n + 4 );  // TODO???
 			if ( !m_pParser->ReadBytes( pBuffer + nBufferSize, n, htitmp ) )
 				return false;
 			if ( m_pParser->Settings.nVerbosity > 4 )
@@ -4128,7 +4129,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 	} else {
 		WORD n = Bitstream.FindMarker( false );
 		if ( n > 0 ) {
-			int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Skipping", "", n );  // TODO???
+			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Skipping", "", n );  // TODO???
 			if ( !m_pParser->ReadSeekFwdDump( n, (m_pParser->Settings.nVerbosity > 4 ? htitmp : 0) ) )
 				return false;
 			nSize += n;
@@ -4140,7 +4141,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			if ( m_sGOP.length() > 0 && m_sGOP.length() < 48 )
 				m_sGOP += "...";
 			if ( nSize < nMaxSize ) {
-				int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Skipping", "", nMaxSize - nSize ); 
+				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Skipping", "", nMaxSize - nSize ); 
 				Bitstream.ClearBuffer();
 				return m_pParser->ReadSeekFwdDump( nMaxSize - nSize, (m_pParser->Settings.nVerbosity > 4 ? htitmp : 0) );
 			}
@@ -4150,7 +4151,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		if ( nSize + 4 > nMaxSize ) {
 			nBufferSize = nMaxSize - nSize;
 			if ( nBufferSize > 0 ) {
-				int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffering", "", nBufferSize ); 
+				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffering", "", nBufferSize ); 
 				pBuffer = new BYTE[nBufferSize];
 				if ( !m_pParser->ReadBytes( pBuffer, nBufferSize, htitmp ) )
 					return false;
@@ -4179,11 +4180,11 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			continue;
 		}
 
-		WORD n = Bitstream.FindMarker( false );
+		const WORD n = Bitstream.FindMarker( false ); // size of the data behind the start code
 		if ( nSize + n >= nMaxSize ) {
 			m_pParser->ReadSeek( -4 );
 			nBufferSize = nMaxSize - nSize + 4;
-			int htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffering", "", nBufferSize ); 
+			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos(), "Buffering", "", nBufferSize ); 
 			pBuffer = new BYTE[nBufferSize]; 
 			if ( !m_pParser->ReadBytes( pBuffer, nBufferSize, htitmp ) )
 				return false;
@@ -4196,7 +4197,6 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		switch ( header[3] ) {
 		case 0x00: {
 			++nCountPackets;
-			WORD n = Bitstream.FindMarker( false );
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Picture Start Code", "0x00", n + 4 );
 			if ( !Bitstream.Announce( 4 * 8 ) )
 				return false;
@@ -4264,7 +4264,6 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		case 0xb0: // Reserved
 		case 0xb1: 
 		case 0xb6: {
-			WORD n = Bitstream.FindMarker( false );
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Reserved", HexNumber( header[3] ), n + 4 );
 			if ( !m_pParser->ReadSeekFwdDump( n, (m_pParser->Settings.nVerbosity > 3 ? htitmp : 0) ) )
 				return false;
@@ -4272,21 +4271,20 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			TRACE3( "%s (%s): Reserved Header %x.\n", __FUNCTION__, m_pParser->m_sIFilename.c_str(), header[3] );
 			break; }
 		case 0xb2: { // User Data
-			WORD n = Bitstream.FindMarker( false );
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "User Data Start Code", "0xb2", n + 4 );
 			if ( !m_pParser->ReadSeekFwdDump( n, (m_pParser->Settings.nVerbosity > 2 ? htitmp : 0) ) )
 				return false;
 			nSize += n;
 			break; }
 		case 0xb3: { // Sequence Header (MPEG Video)
-			if (m_pParser->m_eMPEG_TYPE == CMPGParser::MPEG_TYPE::MT_UNKNOWN)
-				; // TODO Kann ES? 1 oder 2 sein...
-			WORD n = Bitstream.FindMarker( false );
+			// TODO m_eMPEG_TYPE unbekannt: Kann ES? 1 oder 2 sein...
+			m_bMPEG2 = m_bDataPartitioning = false; // until their extensions follow
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Sequence Header Code", "0xb3", n + 4 ); 
 			if ( !Bitstream.Announce( 8 * 8 ) )
 				return false;
 			m_pParser->OSNodeCreateValue( htitmp, 2, "Horizontal Size: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 12 ) ) );
-			m_pParser->OSNodeCreateValue( htitmp, 2, "Vertical Size: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 12 ) ) );
+			m_nVerticalSize = Bitstream.GetAnnouncedBits<WORD>( 12 );
+			m_pParser->OSNodeCreateValue( htitmp, 2, "Vertical Size: " + ToString( m_nVerticalSize ) );
 			BYTE ar = Bitstream.GetAnnouncedBits<BYTE>( 4 );
 			std::string s;
 			switch ( ar ) {
@@ -4371,7 +4369,6 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		case 0xb4: {
 			if (m_pParser->m_eMPEG_TYPE == CMPGParser::MPEG_TYPE::MT_UNKNOWN)
 				m_pParser->m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_PS2;
-			WORD n = Bitstream.FindMarker( false );
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Sequence Error", "0xb4", n + 4 );
 			TRACE3( "%s (%s): Sequence Error Header %x.\n", __FUNCTION__, m_pParser->m_sIFilename.c_str(), header[3] );
 			if ( !m_pParser->ReadSeekFwdDump( n, (m_pParser->Settings.nVerbosity > 3 ? htitmp : 0) ) ) // Sollte eigentlich nicht nötig sein, ist es aber doch...
@@ -4383,7 +4380,6 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			// TODO siehe MPEG-2 Video is138182.pdf, Seite 40ff
 			// Dieser Header muss unmittelbar auf 0xb3 "Sequence Header" folgen und gibt es wohl nur in MPEG-2
 
-			WORD n = Bitstream.FindMarker( false );
 			htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4u, "Extension Start Code", "0xb5", n + 4 );
 			if ( !Bitstream.Announce( 8 ) )
 				return false;
@@ -4422,6 +4418,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			case 0x01: { // Sequence_Extension
 				if ( !Bitstream.Announce( 5 * 8 ) )
 					return false;
+				m_bMPEG2 = true;
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Extension)" );
 				int htitmp2 = m_pParser->OSNodeCreateValue( htitmp, 2, "Profile and Level:" );
 				m_pParser->OSNodeCreateValue( htitmp2, 2, "Escape Bit: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 1 ) ) );
@@ -4470,7 +4467,9 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				m_pParser->OSNodeCreateValue( htitmp, 4, "Progressive Sequence: " + ToString( Bitstream.GetAnnouncedBits<bool>() ) );
 				m_pParser->OSNodeCreateValue( htitmp, 4, "Chroma Format: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
 				m_pParser->OSNodeCreateValue( htitmp, 4, "Horizontal Size Extension: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
-				m_pParser->OSNodeCreateValue( htitmp, 4, "Vertical Size Extension: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 2 ) ) );
+				const BYTE nVerticalExt = Bitstream.GetAnnouncedBits<BYTE>( 2 );
+				m_nVerticalSize = (m_nVerticalSize & 0xfff) | (DWORD)nVerticalExt << 12;
+				m_pParser->OSNodeCreateValue( htitmp, 4, "Vertical Size Extension: " + ToString( nVerticalExt ) );
 				m_pParser->OSNodeCreateValue( htitmp, 4, "Bitrate Extension: " + ToString( Bitstream.GetAnnouncedBits<WORD>( 12 ) ) );
 				if ( !Bitstream.GetAnnouncedBits<bool>() ) // Skip
 					m_pParser->OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1" );
@@ -4481,7 +4480,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				Bitstream.Align();
 				break; }
 			case 0x02: { // MPEG-2
-				if ( !Bitstream.Announce( 5 * 8 ) )
+				if ( !Bitstream.Announce( 4 * 8 ) ) // 33 bits without the color description, 4 are left from the first byte
 					return false;
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Display Extension)" );
 				BYTE vf = Bitstream.GetAnnouncedBits<BYTE>( 3 ) ;
@@ -4555,6 +4554,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Sequence Scalable Extension)" );
 				static constexpr const char* s_aMode[] = { "data partitioning", "spatial scalability", "SNR scalability", "temporal scalability" };
 				const DWORD nMode = Bits( 2 );
+				m_bDataPartitioning = (nMode == 0 && !bShort);
 				m_pParser->OSNodeCreateValue( htitmp, 3, "scalable_mode: " + ToString( nMode ) + " (" + s_aMode[nMode] + ")" );
 				Field( 3, "layer_id", 4 );
 				if ( nMode == 1 ) {
@@ -4587,6 +4587,7 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 			case 0x08: { // MPEG-2
 				if ( !Bitstream.Announce( 4 * 8 ) )
 					return false;
+				m_bMPEG2 = true;
 				m_pParser->OSNodeCreateValue( htitmp, 2, "Extension Type: " + ToString( b ) + " (Picture Coding Extension)" );
 				m_pParser->OSNodeCreateValue( htitmp, 4, "f_code[0][0] (forward horizontal): " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
 				m_pParser->OSNodeCreateValue( htitmp, 4, "f_code[0][1] (forward vertical): " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 4 ) ) );
@@ -4676,35 +4677,13 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 		default:
 			if ( header[3] < 0xb0 ) { // = Slice Vertical Position
 				// Video Slice
-				DWORD n = Bitstream.FindMarker( false );
 				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Video Slice", HexNumber( header[3] ), n + 4 );
-				if ( !Bitstream.Announce( 2 * 8 ) )
+				if ( !ParseSliceHeader( htitmp, header[3], n ) )
 					return false;
-				m_pParser->OSNodeCreateValue( htitmp, 4, "Slice Vertical Position: " + ToString( header[3] ) );
-				m_pParser->OSNodeCreateValue( htitmp, 4, "Priority Breakpoint: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 7 ) ) );
-				m_pParser->OSNodeCreateValue( htitmp, 4, "quantiser_scale_code: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 5 ) ) );
-				bool bFlag = Bitstream.GetAnnouncedBits<bool>();
-				m_pParser->OSNodeCreateValue( htitmp, 4, "Intra Slice Flag: " + ToString( bFlag ) );
-				if ( bFlag ) {
-					if ( !Bitstream.Announce( 1 * 8 ) )
-						return false;
-					m_pParser->OSNodeCreateValue( htitmp, 4, "Intra Slice: " + ToString( Bitstream.GetAnnouncedBits<bool>() ) );
-					m_pParser->OSNodeCreateValue( htitmp, 4, "Reserved Bits: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 7 ) ) ); // TODO 0
-				}
-				bFlag = Bitstream.GetAnnouncedBits<bool>();
-				m_pParser->OSNodeCreateValue( htitmp, 4, "Extra Bit Slice: " + ToString( bFlag ) );
-				if ( bFlag ) { // TODO size of 8 bits may be wrong???
-					// ASSERT( false );
-					if ( !Bitstream.Announce( 1 * 8 ) )
-						return false;
-					m_pParser->OSNodeCreateValue( htitmp, 4, "Extra Information Slice: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) ); // TODO 0
-				}
-				Bitstream.Align();
 				// TODO Skip  Makroblocks
 				nSize += n;
 				Bitstream.FindMarker( true );
 			} else { 
-				DWORD n = Bitstream.FindMarker( false );
 				htitmp = m_pParser->OSNodeCreate( hti, m_pParser->GetReadPos() - 4, "Header", HexNumber( header[3] ), n + 4 );
 				m_pParser->OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "Unknown Marker in ES Packet" );
 				TRACE3( "%s (%s): Undefined Marker in ES Packet %x.\n", __FUNCTION__, m_pParser->m_sIFilename.c_str(), header[3] );
@@ -4718,11 +4697,75 @@ bool CMPGParser::CMPGESVideoParser::Parse( int hti, BYTE /*nStreamId*/, DWORD nM
 }
 
 
+// slice header (ISO 11172-2 2.4.2.6, ISO 13818-2 6.2.4) up to the first macroblock, nBytes: size of the slice behind its start code
+bool CMPGParser::CMPGESVideoParser::ParseSliceHeader( int hti, BYTE nStartCode, DWORD nBytes ) const
+{
+	const bool bKnown = m_bMPEG2 || m_nVerticalSize > 0; // no sequence header so far: may be H.264 etc., no alerts
+	DWORD nLeft = nBytes * 8;
+	bool bShort = false, bEOF = false;
+	auto Bits = [&]( BYTE nBits ) -> BYTE {
+		if ( bShort || bEOF || nBits > nLeft ) {
+			bShort = true;
+			return 0;
+		}
+		if ( !Bitstream.Announce( nBits ) ) {
+			bEOF = true;
+			return 0;
+		}
+		nLeft -= nBits;
+		return Bitstream.GetAnnouncedBits<BYTE>( nBits );
+	};
+	auto Field = [&]( const char* sName, BYTE nBits ) {
+		const BYTE t = Bits( nBits );
+		if ( !bShort && !bEOF )
+			m_pParser->OSNodeCreateValue( hti, 4, std::string( sName ) + ": " + ToString( t ) );
+	};
+
+	DWORD nPosition = nStartCode;
+	if ( m_bMPEG2 && m_nVerticalSize > 2800 )
+		nPosition += (DWORD)Bits( 3 ) << 7; // slice_vertical_position_extension
+	m_pParser->OSNodeCreateValue( hti, 4, "Slice Vertical Position: " + ToString( nPosition ) );
+	if ( m_bMPEG2 && m_bDataPartitioning )
+		Field( "Priority Breakpoint", 7 );
+	const BYTE nScale = Bits( 5 );
+	if ( !bShort && !bEOF ) {
+		const int h = m_pParser->OSNodeCreateValue( hti, 4, "quantiser_scale_code: " + ToString( nScale ) );
+		if ( nScale == 0 && bKnown )
+			m_pParser->OSNodeCreateAlert( h, CIOService::EPRIORITY::EP_WARNING, "quantiser_scale_code 0 is forbidden" );
+	}
+	bool bFlag = Bits( 1 ) != 0; // extra_bit_slice, in MPEG-2 the first one announces the intra slice fields
+	if ( m_bMPEG2 && bFlag ) {
+		Field( "Intra Slice", 1 );
+		Field( "Slice Picture Id Enable", 1 );
+		Field( "Slice Picture Id", 6 );
+		bFlag = Bits( 1 ) != 0;
+	}
+	std::vector<BYTE> vExtra;
+	while ( bFlag ) {
+		const BYTE t = Bits( 8 );
+		if ( bShort || bEOF )
+			break;
+		vExtra.push_back( t );
+		bFlag = Bits( 1 ) != 0;
+	}
+	if ( !vExtra.empty() ) {
+		const int h = m_pParser->OSNodeCreateValue( hti, 4, "Extra Information Slice (" + ToString( (DWORD)vExtra.size() ) + " Bytes): " + HexBytes( vExtra.data(), vExtra.size(), 16 ) );
+		if ( bKnown )
+			m_pParser->OSNodeCreateAlert( h, CIOService::EPRIORITY::EP_INFO, "extra_information_slice is reserved" );
+	}
+	if ( bShort && bKnown )
+		m_pParser->OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Slice too short, header incomplete!" );
+	Bitstream.Align();
+	return !bEOF;
+}
+
 bool CMPGParser::SkipPacket( int hti, const std::string& sTitle, BYTE bType, bool bHasExtension )
 {
 	WORD nPacketLen;
-	if ( !Bitstream.GetFlippedWord( nPacketLen ) )
+	if ( !Bitstream.GetFlippedWord( nPacketLen ) ) { // the file ends here
+		Bitstream.Discard( false );
 		return false;
+	}
 	// with an empty Bitstream the file position is the logical position: the PES packet can be read directly
 	const bool bClean = Bitstream.IsDry() && Bitstream.IsAligned() && Bitstream.IsBufferEmpty();
 	const QWORD nPESStart = GetReadPos() - 6;
@@ -4750,6 +4793,11 @@ bool CMPGParser::SkipPacket( int hti, const std::string& sTitle, BYTE bType, boo
 	WORD nPESLen = 0;
 	if ( bHasExtension )
 		nPESLen = DumpPESExtension( htitmp );
+	if ( !Bitstream.IsDry() ) {
+		OSNodeCreateAlert( htitmp, CIOService::EPRIORITY::EP_ERROR, "File ends within the PES Header!" );
+		Bitstream.Discard( false );
+		return false;
+	}
 	if ( nPacketLen > 0 )
 		nPacketLen = ( nPacketLen > nPESLen ) ? (WORD)(nPacketLen - nPESLen) : (WORD)0;
 	else
@@ -4762,7 +4810,12 @@ bool CMPGParser::SkipPacket( int hti, const std::string& sTitle, BYTE bType, boo
 WORD CMPGParser::DumpPESExtension( int hti )
 {
 	WORD nSize = Bitstream.SkipPadding();
-//	ASSERT( nSize == 0 );
+	const WORD nPadding = nSize;
+	WORD nHeaderEnd = 0; // MPEG-2: end of the header according to PES_header_data_length
+	if ( nPadding > 0 )
+		OSNodeCreateValue( hti, 4, "Stuffing in front of the PES Header: " + ToString( nPadding ) );
+	if ( nPadding > 16 )
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "More than 16 stuffing bytes in front of the PES Header (" + ToString( nPadding ) + ")" );
 	if ( !Bitstream.Announce( 1 * 8 ) )
 		return false;
 	BYTE bType = Bitstream.GetAnnouncedBits<BYTE>( 2 );
@@ -4770,6 +4823,8 @@ WORD CMPGParser::DumpPESExtension( int hti )
 		if ( m_eMPEG_TYPE == CMPGParser::MPEG_TYPE::MT_UNKNOWN )
 			m_eMPEG_TYPE = CMPGParser::MPEG_TYPE::MT_PES2;
 		hti = OSNodeCreateValue( hti, 2, "MPEG-2 PES Header: " + ToString( bType ) );
+		if ( nPadding > 0 )
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Stuffing in front of a MPEG-2 PES Header is not allowed" );
 		nSize += 3;
 		if ( !Bitstream.Announce( 2 * 8 ) )
 			return false;
@@ -4796,6 +4851,7 @@ WORD CMPGParser::DumpPESExtension( int hti )
 		WORD nPESDataLength = Bitstream.GetAnnouncedBits<BYTE>( 8 );
 		OSNodeCreateValue( hti, 4, "PES header data length: " + ToString( nPESDataLength ) );
 		nPESDataLength = (WORD)(nPESDataLength + nSize);
+		nHeaderEnd = nPESDataLength;
 		if ( bPTSDTSFlags == 0x00 ) {
 			// nothing appended
 		} else if ( bPTSDTSFlags == 0x01 ) {
@@ -4910,7 +4966,14 @@ WORD CMPGParser::DumpPESExtension( int hti )
 				nSize += 1; 
 				if ( !Bitstream.Announce( 1 * 8 ) )
 					return false;
-				OSNodeCreateValue( hti, 3, "Pack Header Field: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
+				const BYTE nPackLen = Bitstream.GetAnnouncedBits<BYTE>( 8 ); // a pack_header() of this length follows
+				OSNodeCreateValue( hti, 3, "Pack Header Field: " + ToString( nPackLen ) );
+				const WORD nSkip = std::min<WORD>( nPackLen, nPESDataLength > nSize ? (WORD)(nPESDataLength - nSize) : (WORD)0 );
+				if ( nSkip < nPackLen )
+					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Pack Header Field exceeds the PES Header" );
+				if ( !Bitstream.SkipBytes( nSkip ) )
+					return false;
+				nSize += nSkip;
 			}
 			if ( bProgramPacketSequenceCounterFlag ) {
 				nSize += 2; 
@@ -4934,15 +4997,23 @@ WORD CMPGParser::DumpPESExtension( int hti )
 				OSNodeCreateValue( hti, 4, "P-STD buffer size: " + ToString( Bitstream.GetAnnouncedFlippedBits<WORD>( 13 ) ) );
 			}
 			if ( bPESExtensionFlag2 ) {
-				nSize += 2; 
-				if ( !Bitstream.Announce( 2 * 8 ) )
+				nSize += 1; 
+				if ( !Bitstream.Announce( 1 * 8 ) )
 					return false;
 				if ( !Bitstream.GetAnnouncedBits<bool>() )
 					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Wrong marker, expected 1" );
-				OSNodeCreateValue( hti, 4, "PES extension field length: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 7 ) ) );
-				OSNodeCreateValue( hti, 5, "Reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
+				const BYTE nExtLen = Bitstream.GetAnnouncedBits<BYTE>( 7 );
+				OSNodeCreateValue( hti, 4, "PES extension field length: " + ToString( nExtLen ) );
+				if ( nExtLen > 0 ) { // the rest of the field is shown as stuffing
+					nSize += 1;
+					if ( !Bitstream.Announce( 1 * 8 ) )
+						return false;
+					OSNodeCreateValue( hti, 5, "Reserved: " + ToString( Bitstream.GetAnnouncedBits<BYTE>( 8 ) ) );
+				}
 			}
 		}
+		if ( nSize > nPESDataLength )
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "PES header data length too small, the fields need " + ToString( nSize - nPESDataLength ) + " more bytes" );
 		// hier folgt optional Stuffing Bytes 0xff, das erste Byte Payload ist die sub-Streamnr
 		if ( nSize < nPESDataLength ) {
 			WORD n = (WORD)(nPESDataLength - nSize);
@@ -5010,9 +5081,18 @@ WORD CMPGParser::DumpPESExtension( int hti )
 	} else {
 		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Unknown PES Header Type: " + ToString( bType ) );
 		ReadDumpErrorContext( 0x100, hti );
-e:		Bitstream.Align();
+		Bitstream.Discard( true ); // only this byte is consumed
+		++nSize;
 	}
+	return nSize;
 
+e:	// wrong marker in a time stamp, the fields behind it can not be trusted
+	nSize = (WORD)(nSize - Bitstream.Discard( true ));
+	if ( nHeaderEnd > nSize ) {
+		OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_INFO, "Rest of the PES Header skipped: " + ToString( nHeaderEnd - nSize ) + " Bytes" );
+		Bitstream.SkipBytes( (DWORD)(nHeaderEnd - nSize) );
+		nSize = nHeaderEnd;
+	}
 	return nSize;
 }
 
@@ -6316,7 +6396,7 @@ bool CMPGParser::ProbeTransportPaket(int hti, CMPGParser::MPEG_TYPE eType) const
 		return false;
 	}
 
-	for (DWORD i = 0; i < 255 && i < nPaketSize; i++) {
+	for (int i = 0; i < 255 && i < nPaketSize; i++) {
 		BYTE b;
 		if (!ReadBytes(&b, 1, hti))
 			return false;

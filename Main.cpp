@@ -3,6 +3,7 @@
 #include <iostream>
 #include <fcntl.h>
 #include <algorithm>
+#include <bit>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -201,6 +202,8 @@ int main(int argc, char* argv[])
 }
 #endif
 
+static_assert( std::endian::native == std::endian::little, "the parsers read little-endian structures directly" );
+
 static int AVIMasterMain(const std::vector<std::string>& vArgs)
 {
 #if defined(_WIN32) || defined(_WIN64)
@@ -220,8 +223,7 @@ static int AVIMasterMain(const std::vector<std::string>& vArgs)
 #endif
 
 #ifdef _DEBUG
-	WORD w = 0x0102;
-	ASSERT( *reinterpret_cast<BYTE*>( &w ) == 0x02 ); // We are on a little-endian machine
+	const WORD w = 0x0102;
 	ASSERT( FlipBytes( &w ) == 0x0201 ); // Flip does work
 #endif
 
@@ -283,7 +285,7 @@ static int AVIMasterMain(const std::vector<std::string>& vArgs)
 
 #if defined(_WIN32) || defined(_WIN64)
 		win::QueryPerformanceCounter( &nCounterStop );
-		fTotalCounts += (double)(nCounterStop.QuadPart - nCounterStart.QuadPart) / nFrequency.QuadPart;
+		fTotalCounts += (double)(nCounterStop.QuadPart - nCounterStart.QuadPart) / (double)nFrequency.QuadPart;
 #endif
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -318,6 +320,10 @@ static int AVIMasterMain(const std::vector<std::string>& vArgs)
 		std::cout << "End... [ENTER]\n";
 		char cKey;
 		std::cin.get(cKey);
+	}
+	if ( !std::cout.flush() ) { // disk full, pipe closed: the shown analysis is incomplete
+		std::cerr << "Error: The output could not be written completely!" << '\n';
+		return 4;
 	}
 	return 0;
 }
