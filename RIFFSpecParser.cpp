@@ -4102,8 +4102,8 @@ void CRIFFSpecParser::CAFDumpPakt( int hti, const BYTE* p, DWORD n )
 	c.bPakt = true;
 	c.nPackets = RdQW( p, true );
 	c.nValidFrames = RdQW( p + 8, true );
-	c.nPriming = (long)RdDW( p + 16, true );
-	c.nRemainder = (long)RdDW( p + 20, true );
+	c.nPriming = (int)RdDW( p + 16, true );
+	c.nRemainder = (int)RdDW( p + 20, true );
 	OSNodeCreateValue( hti, "00 NumberPackets: " + ToString( c.nPackets ) );
 	OSNodeCreateValue( hti, "08 NumberValidFrames: " + ToString( c.nValidFrames ) );
 	OSNodeCreateValue( hti, "16 PrimingFrames: " + ToString( c.nPriming ) );

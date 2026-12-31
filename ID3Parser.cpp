@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "ID3Parser.h"
 
 #if (defined(_WIN32) || defined(_WIN64)) && defined(_DEBUG)

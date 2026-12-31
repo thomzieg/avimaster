@@ -157,7 +157,7 @@ struct BITMAPINFOHEADER
 	DWORD biClrImportant;
 };
 
-typedef long FXPT2DOT30;
+typedef int FXPT2DOT30;
 
 struct CIEXYZ
 {

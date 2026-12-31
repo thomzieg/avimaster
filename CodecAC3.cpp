@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 
 // AC-3 (ATSC A/52), E-AC-3 (A/52 Annex E, ETSI TS 102 366), Dolby TrueHD / MLP, see CodecAudio.h

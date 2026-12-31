@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 #include <cstring>
 
@@ -116,7 +116,7 @@ bool DecodeVorbisIdent( std::span<const BYTE> s, CCodecOutput& out, AudioInfo* p
 	const DWORD nRate = LE32( p + 12 );
 	const unsigned nBs0 = p[28] & 0x0f, nBs1 = p[28] >> 4;
 	out.Value( 1, "Vorbis identification header: version " + AudioNum( LE32( p + 7 ) ) + ", channels " + AudioNum( nChannels ) + ", sample rate " + AudioNum( nRate ) + " Hz" );
-	out.Value( 1, "Bitrate maximum " + ToString( (long)LE32( p + 16 ) ) + ", nominal " + ToString( (long)LE32( p + 20 ) ) + ", minimum " + ToString( (long)LE32( p + 24 ) )
+	out.Value( 1, "Bitrate maximum " + ToString( (int)LE32( p + 16 ) ) + ", nominal " + ToString( (int)LE32( p + 20 ) ) + ", minimum " + ToString( (int)LE32( p + 24 ) )
 		+ " bit/s, block sizes " + AudioNum( 1ull << nBs0 ) + "/" + AudioNum( 1ull << nBs1 ) + ", framing flag " + AudioNum( p[29] & 1 ) );
 	if ( LE32( p + 7 ) != 0 )
 		out.Alert( ESeverity::Error, "Vorbis version must be 0!" );
@@ -130,7 +130,7 @@ bool DecodeVorbisIdent( std::span<const BYTE> s, CCodecOutput& out, AudioInfo* p
 		pInfo->bHeader = true;
 		pInfo->nSampleRate = nRate;
 		pInfo->nChannels = nChannels;
-		pInfo->nBitrate = (long)LE32( p + 20 ) > 0 ? LE32( p + 20 ) : 0u;
+		pInfo->nBitrate = (int)LE32( p + 20 ) > 0 ? LE32( p + 20 ) : 0u;
 		pInfo->sProfile = "Vorbis";
 	}
 	return true;

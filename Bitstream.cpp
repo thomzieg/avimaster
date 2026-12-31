@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "Bitstream.h"
 
 bool Bitstream::ReadBits( DWORD n )

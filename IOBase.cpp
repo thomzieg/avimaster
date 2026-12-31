@@ -228,10 +228,12 @@ bool    ior::Read( void *p, DWORD& n, bool bCount )
 		return true;
 	}
 	n = r;
+	if ( n == 0 ) return false; // Suppress error for EOF
 	return Error( false ); 
 }
 bool ior::Open( const std::string& sFilename ) 
 { 
+	nFileSize = 0;
 	m_fh = fopen64( sFilename.c_str(), "rb" ); 
 	if ( m_fh ) {
 		m_nTotalBytes = 0; 

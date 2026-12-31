@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 
 // MPEG-1/2/2.5 audio Layer I/II/III (ISO/IEC 11172-3, 13818-3), see CodecAudio.h

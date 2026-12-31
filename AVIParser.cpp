@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "AVIParser.h"
 #include "AVIWriter.h"
 #include "CodecNames.h"
@@ -4056,7 +4056,7 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 			if ( bh && sf.m_size >= 12 && inf.nWidth > 0 && (inf.nWidth != (DWORD)bh->biWidth || inf.nHeight != (DWORD)std::abs( bh->biHeight )) ) {
 				const bool bMax = (a.pVideo->Codec() == codec::EVideo::Av1 || a.pVideo->Codec() == codec::EVideo::Vc1Adv); // maximum frame size in the sequence header
 				OSNodeCreateAlert( hti, bMax ? CIOService::EPRIORITY::EP_INFO : CIOService::EPRIORITY::EP_WARNING, std::string( codec::VideoName( a.pVideo->Codec() ) ) + (bMax ? " maximum frame size " : " frame size ") + ToString( inf.nWidth ) + "x" + ToString( inf.nHeight )
-					+ " differs from 'strf' size " + ToString( (long)bh->biWidth ) + "x" + ToString( (long)bh->biHeight ) + (bMax ? "." : "!") );
+					+ " differs from 'strf' size " + ToString( (int)bh->biWidth ) + "x" + ToString( (int)bh->biHeight ) + (bMax ? "." : "!") );
 			}
 		}
 		if ( a.nCodecKind == AVI_CODEC_MPEG4ASP ) { // packed bitstream: several coded VOPs in one chunk, followed by placeholder chunks
@@ -4120,7 +4120,7 @@ BYTE CAVIParser::AnalyzeVideoChunk( int hti, AVIStreamHeader* pash, const BYTE* 
 				const codec::H26xInfo& inf = a.pH26x->Info();
 				const my::BITMAPINFOHEADER* bh = pash->m_AVIStrfChunk.data.pbh;
 				if ( bh && pash->m_AVIStrfChunk.m_size >= 12 && inf.nWidth > 0 && (inf.nWidth != (DWORD)bh->biWidth || inf.nHeight != (DWORD)std::abs( bh->biHeight )) )
-					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "SPS size " + ToString( inf.nWidth ) + "x" + ToString( inf.nHeight ) + " differs from 'strf' size " + ToString( (long)bh->biWidth ) + "x" + ToString( (long)bh->biHeight ) + "!" );
+					OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "SPS size " + ToString( inf.nWidth ) + "x" + ToString( inf.nHeight ) + " differs from 'strf' size " + ToString( (int)bh->biWidth ) + "x" + ToString( (int)bh->biHeight ) + "!" );
 			}
 			if ( f.bIdr || (f.bCra && a.nCodecKind != AVI_CODEC_H264) )
 				nType = AVI_FT_KEY;

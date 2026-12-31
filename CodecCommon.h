@@ -35,7 +35,7 @@
 //       EmitCodecOutput( hti, out );        // CParser, see Parser.h
 // =========================================================================================================================
 
-#include "Helper.h"
+#include "helper.h"
 #include <span>
 #include <string_view>
 #include <vector>

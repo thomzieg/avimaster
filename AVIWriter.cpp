@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "Main.h" // sProgramTitle
 #include "Parser.h"
 #include "AVIParser.h"

@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "OGGParser.h"
 #include "CodecAudio.h"
 #include "FLACParser.h"
@@ -125,7 +125,7 @@ void COGGParser::DecodeSpeexHeader(int hti, STREAM& s, const BYTE* p, DWORD n) c
 	const DWORD nExtra = CFLACParser::LE32(p + 68);
 	OSNodeCreateValue(hti, "Speex header: version \"" + CFLACParser::AsciiText(p + 8, 20) + "\", version id " + ToString(CFLACParser::LE32(p + 28)) + ", header size " + ToString(CFLACParser::LE32(p + 32)));
 	OSNodeCreateValue(hti, "Sample rate " + ToString(s.nRate) + " Hz, mode " + ToString(nMode) + (nMode < 3 ? std::string(" (") + s_aMode[nMode] + ")" : std::string()) + ", mode bitstream version " + ToString(CFLACParser::LE32(p + 44))
-		+ ", channels " + ToString(s.nChannels) + ", bitrate " + ToString((long)CFLACParser::LE32(p + 52)) + ", frame size " + ToString(CFLACParser::LE32(p + 56)) + " samples, VBR " + ToString(CFLACParser::LE32(p + 60))
+		+ ", channels " + ToString(s.nChannels) + ", bitrate " + ToString((int)CFLACParser::LE32(p + 52)) + ", frame size " + ToString(CFLACParser::LE32(p + 56)) + " samples, VBR " + ToString(CFLACParser::LE32(p + 60))
 		+ ", frames per packet " + ToString(CFLACParser::LE32(p + 64)) + ", extra headers " + ToString(nExtra));
 	s.nHeaders = 2 + std::min<DWORD>(nExtra, 16);
 	if (nMode > 2)

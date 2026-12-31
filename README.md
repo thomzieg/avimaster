@@ -359,8 +359,26 @@ Or from a developer command prompt:
 msbuild AVIMasterCL.vcxproj /p:Configuration=Release /p:Platform=x64
 ```
 
-The code still contains `#ifdef`s for Linux/gcc, but that build has not been maintained and will need
-some work.
+The same sources also build with CMake, for Windows and for Linux (g++ 13 or later, no further libraries), e.g. on
+Ubuntu 24.04 or in WSL:
+
+```
+sudo apt install g++ cmake ninja-build
+cmake --preset linux-release
+cmake --build --preset linux-release
+./build/linux-release/avimaster -v3 file.mp4
+```
+
+The presets are `windows-release`, `windows-debug`, `linux-release` and `linux-debug`.
+
+To switch between Windows and Linux inside Visual Studio, open the folder (File > Open > Folder) instead of the
+solution and choose the target system in the toolbar: "Local Machine" or the WSL distribution, then the preset.
+This needs the Visual Studio components "C++ CMake tools for Windows" and "C++ CMake tools for Linux and Mac", and in
+WSL:
+
+```
+sudo apt install g++ gdb cmake make ninja-build rsync zip
+```
 
 ## Tests
 

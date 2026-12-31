@@ -15,7 +15,7 @@
 // Every write error (also from the worker thread) is kept and returned by Close().
 // =========================================================================================================================
 
-#include "Helper.h"
+#include "helper.h"
 #include <atomic>
 #include <condition_variable>
 #include <functional>

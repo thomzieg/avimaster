@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "MKVParser.h"
 #include "CodecNames.h"
 #include "CodecVPx.h"
@@ -1530,7 +1530,7 @@ void CMKVParser::DecodeBitmapInfoHeader(int hti, const BYTE* p, size_t n) const
 		return;
 	}
 	const DWORD nCompression = MKVLE32(p + 16);
-	OSNodeCreateValue(hti, "BITMAPINFOHEADER: size " + ToString(MKVLE32(p)) + ", " + ToString((long)MKVLE32(p + 4)) + "x" + ToString((long)MKVLE32(p + 8)) + ", planes " + ToString(MKVLE16(p + 12))
+	OSNodeCreateValue(hti, "BITMAPINFOHEADER: size " + ToString(MKVLE32(p)) + ", " + ToString((int)MKVLE32(p + 4)) + "x" + ToString((int)MKVLE32(p + 8)) + ", planes " + ToString(MKVLE16(p + 12))
 		+ ", bit count " + ToString(MKVLE16(p + 14)) + ", compression " + (nCompression == 0 ? std::string("BI_RGB") : FCCToString(nCompression)) + " (" + HexNumber(nCompression)
 		+ (codec::BitmapCompressionName(nCompression) ? ", " + std::string(codec::BitmapCompressionName(nCompression)) : std::string()) + ")"
 		+ ", image size " + ToString(MKVLE32(p + 20)) + ", colours used " + ToString(MKVLE32(p + 32)));

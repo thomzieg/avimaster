@@ -2,6 +2,11 @@
 #include "IOBase.h"
 #include <chrono>
 #include <cstring>
+#if !defined(_WIN32) && !defined(_WIN64)
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
+#endif
 
 // see FileWriter.h
 
@@ -17,6 +22,27 @@ static std::string LastErrorText( const char* sWhat )
 		s.pop_back();
 	return s + " (" + ToString( (QWORD)e ) + ")";
 }
+
+static void* AllocBuffer( size_t n ) { return win::VirtualAlloc( nullptr, n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE ); } // page aligned for FILE_FLAG_NO_BUFFERING
+static void FreeBuffer( void* p ) { win::VirtualFree( p, 0, MEM_RELEASE ); }
+static void CloseFile( void* h ) { win::CloseHandle( (win::HANDLE)h ); }
+static void RemoveFile( const std::string& s ) { win::DeleteFileW( Utf8ToWide( s ).c_str() ); }
+
+#else // Linux: m_hFile is the file descriptor, always written through the file cache
+
+static std::string LastErrorText( const char* sWhat )
+{
+	const int e = errno;
+	return std::string( sWhat ) + ": " + strerror( e ) + " (" + ToString( e ) + ")";
+}
+
+static void* AllocBuffer( size_t n ) { return malloc( n ); }
+static void FreeBuffer( void* p ) { free( p ); }
+static int FileDescriptor( void* h ) { return (int)(intptr_t)h; }
+static void CloseFile( void* h ) { close( FileDescriptor( h ) ); }
+static void RemoveFile( const std::string& s ) { unlink( s.c_str() ); }
+
+#endif
 
 CFileWriter::CFileWriter( const Options& options ) : m_opt( options )
 {
@@ -44,6 +70,7 @@ bool CFileWriter::Create( const std::string& sFilename, bool bOverwrite )
 	m_sError.clear();
 	m_nPos = 0;
 	m_dWait = 0.0;
+#if defined(_WIN32) || defined(_WIN64)
 	const win::DWORD nFlags = FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN | (m_opt.bUnbuffered ? FILE_FLAG_NO_BUFFERING : 0);
 	win::HANDLE h = win::CreateFileW( Utf8ToWide( sFilename ).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, bOverwrite ? CREATE_ALWAYS : CREATE_NEW, nFlags, nullptr );
 	if ( h == reinterpret_cast<win::HANDLE>( (intptr_t)-1 ) )
@@ -60,9 +87,17 @@ bool CFileWriter::Create( const std::string& sFilename, bool bOverwrite )
 		ai.AllocationSize.QuadPart = (long long)m_opt.nPreallocate;
 		win::SetFileInformationByHandle( h, win::FileAllocationInfo, &ai, sizeof( ai ) ); // only a hint, errors are not fatal
 	}
+#else
+	m_opt.bUnbuffered = false;
+	const int fd = open( sFilename.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC | (bOverwrite ? O_TRUNC : O_EXCL), 0666 );
+	if ( fd < 0 )
+		return Fail( LastErrorText( "Create" ) );
+	m_hFile = reinterpret_cast<void*>( (intptr_t)fd );
+	m_bOpen = true;
+#endif
 	m_vBuf.assign( m_opt.nBuffers, Buffer() );
 	for ( Buffer& b : m_vBuf ) {
-		b.p = (BYTE*)win::VirtualAlloc( nullptr, m_opt.nBufferSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE ); // page aligned for FILE_FLAG_NO_BUFFERING
+		b.p = (BYTE*)AllocBuffer( m_opt.nBufferSize );
 		if ( !b.p ) {
 			Abort();
 			return Fail( "Out of memory for the write buffers" );
@@ -80,6 +115,7 @@ bool CFileWriter::Create( const std::string& sFilename, bool bOverwrite )
 
 bool CFileWriter::WriteRaw( const BYTE* p, DWORD n )
 {
+#if defined(_WIN32) || defined(_WIN64)
 	win::DWORD w = 0;
 	if ( !win::WriteFile( (win::HANDLE)m_hFile, p, n, &w, nullptr ) ) {
 		std::lock_guard<std::mutex> lock( m_mutex );
@@ -91,6 +127,20 @@ bool CFileWriter::WriteRaw( const BYTE* p, DWORD n )
 		m_sWorkerError = "Write: only " + ToString( (QWORD)w ) + " of " + ToString( (QWORD)n ) + " bytes written (disk full?)";
 		return false;
 	}
+#else
+	while ( n > 0 ) { // write() may write less than requested
+		const ssize_t k = write( FileDescriptor( m_hFile ), p, n );
+		if ( k < 0 && errno == EINTR )
+			continue;
+		if ( k <= 0 ) {
+			std::lock_guard<std::mutex> lock( m_mutex );
+			m_sWorkerError = LastErrorText( "Write" );
+			return false;
+		}
+		p += k;
+		n -= (DWORD)k;
+	}
+#endif
 	return true;
 }
 
@@ -195,7 +245,7 @@ bool CFileWriter::Finish()
 		bOk = Fail( m_sWorkerError );
 	for ( Buffer& b : m_vBuf ) {
 		if ( b.p )
-			win::VirtualFree( b.p, 0, MEM_RELEASE );
+			FreeBuffer( b.p );
 		b.p = nullptr;
 	}
 	return bOk;
@@ -206,13 +256,14 @@ bool CFileWriter::Close()
 	if ( !m_bOpen )
 		return false;
 	bool bOk = Finish();
-	win::CloseHandle( (win::HANDLE)m_hFile );
+	CloseFile( m_hFile );
 	m_hFile = nullptr;
 	m_bOpen = false;
 	if ( !bOk ) {
-		win::DeleteFileW( Utf8ToWide( m_sFilename ).c_str() );
+		RemoveFile( m_sFilename );
 		return false;
 	}
+#if defined(_WIN32) || defined(_WIN64)
 	if ( m_opt.bUnbuffered ) { // second, cached handle: set the real file size
 		win::HANDLE h = win::CreateFileW( Utf8ToWide( m_sFilename ).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr );
 		if ( h == reinterpret_cast<win::HANDLE>( (intptr_t)-1 ) )
@@ -223,6 +274,7 @@ bool CFileWriter::Close()
 			bOk = Fail( LastErrorText( "Set file size" ) );
 		win::CloseHandle( h );
 	}
+#endif
 	return bOk;
 }
 
@@ -232,10 +284,8 @@ void CFileWriter::Abort()
 		return;
 	Fail( "Aborted" );
 	Finish();
-	win::CloseHandle( (win::HANDLE)m_hFile );
+	CloseFile( m_hFile );
 	m_hFile = nullptr;
 	m_bOpen = false;
-	win::DeleteFileW( Utf8ToWide( m_sFilename ).c_str() );
+	RemoveFile( m_sFilename );
 }
-
-#endif

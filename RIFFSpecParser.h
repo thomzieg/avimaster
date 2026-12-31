@@ -123,8 +123,8 @@ protected:
 			bool bPakt = false;
 			QWORD nPackets = 0;
 			QWORD nValidFrames = 0;
-			long nPriming = 0;
-			long nRemainder = 0;
+			int nPriming = 0;
+			int nRemainder = 0;
 			QWORD nTableEntries = 0;
 			QWORD nTableBytes = 0;
 			QWORD nTableFrames = 0;

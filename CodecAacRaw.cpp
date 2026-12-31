@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 
 // AAC raw_data_block (ISO/IEC 14496-3 4.4.2.1, ISO/IEC 13818-7 8.2): the length of a frame without a header, as stored in

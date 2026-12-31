@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Helper.h"
+#include "helper.h"
 
 #pragma warning(push, 3)
 #include <string>
@@ -23,9 +23,7 @@ namespace win {
 #endif
 #pragma warning(pop)
 
-#if defined(_WIN32) || defined(_WIN64)
-__declspec(noreturn) 
-#endif
+[[noreturn]]
 void Usage( std::ostream& o, bool bAll );
 
 class io {

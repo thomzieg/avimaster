@@ -45,7 +45,7 @@
         and is read from the decoders buffer.
 #endif
 
-#include "Helper.h"
+#include "helper.h"
 #include "MPGParser.h"
 #include "CodecVC1.h"
 #include "ID3Parser.h"

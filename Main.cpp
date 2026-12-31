@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #pragma warning(push, 3)
 #include <iostream>
 #include <fcntl.h>
@@ -34,7 +34,7 @@
 #define _fileno fileno
 #endif
 
-__declspec(noreturn)
+[[noreturn]]
 void Usage( std::ostream& o, bool bAll )
 {
 #if defined(_WIN32) || defined(_WIN64)

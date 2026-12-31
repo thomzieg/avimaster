@@ -58,7 +58,7 @@ public:
 	DWORD U32() { return static_cast<DWORD>( UN( 4 ) ); }
 	QWORD U64() { return UN( 8 ); }
 	short S16() { return static_cast<short>( U16() ); }
-	long S32() { return static_cast<long>( U32() ); }
+	int S32() { return static_cast<int>( U32() ); }
 	long long S64() { return static_cast<long long>( U64() ); }
 	QWORD UN( DWORD nBytes ) // 1..8 bytes
 	{
@@ -136,11 +136,13 @@ using CBitReader = codec::CBitReader; // MSB first, bounds checked (CodecCommon.
 // formatting helpers
 
 static std::string Num( QWORD n ) { return ToString( n ); }
+[[maybe_unused]] static std::string Num( unsigned long n ) { return ToString( n ); }
+[[maybe_unused]] static std::string Num( long n ) { return ToString( n ); }
 static std::string Num( long long n ) { return ToString( n ); }
 static std::string Num( DWORD n ) { return ToString( n ); }
-static std::string Num( long n ) { return ToString( n ); }
+static std::string Num( int n ) { return ToString( n ); }
 static std::string Num( WORD n ) { return ToString( (DWORD)n ); }
-static std::string Num( short n ) { return ToString( (long)n ); }
+static std::string Num( short n ) { return ToString( (int)n ); }
 static std::string Num( BYTE n ) { return ToString( (DWORD)n ); }
 
 static std::string Uuid( const BYTE* p ) { return p ? UuidToString( p ) : "?"; } // nullptr: truncated box
@@ -239,7 +241,6 @@ static constexpr CIOService::EPRIORITY MOV_INFO = CIOService::EPRIORITY::EP_INFO
 static constexpr CIOService::EPRIORITY MOV_WARNING = CIOService::EPRIORITY::EP_WARNING;
 static constexpr CIOService::EPRIORITY MOV_ERROR = CIOService::EPRIORITY::EP_ERROR;
 
-static std::string Num( int n ) { return ToString( n ); }
 
 static std::string Fixed( double d, int nPrecision )
 {
@@ -968,7 +969,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 	DecodeFullBoxHeader( hti, r, v, f );
 	const DWORD nCount = r.U32();
 	Value( hti, 2, "SampleCount", Num( nCount ) );
-	long nDataOffset = 0;
+	int nDataOffset = 0;
 	DWORD nFirstFlags = 0;
 	if ( f & 0x000001 ) {
 		nDataOffset = r.S32();
@@ -1033,7 +1034,7 @@ void CMOVParser::Box_trun( int hti, CBoxReader& r )
 		if ( bPerSample ) {
 			nTotalDuration += nDuration;
 			nTotalSize += nSize;
-			AddSample( i, nSize, nFlags, nDuration, (long long)(long)nOffset ); // signed: version 1, version 0 is often written signed
+			AddSample( i, nSize, nFlags, nDuration, (long long)(int)nOffset ); // signed: version 1, version 0 is often written signed
 			nSamplePos += nSize;
 		}
 		if ( ShowEntry( i ) ) {
@@ -1268,7 +1269,7 @@ void CMOVParser::Box_ctts( int hti, CBoxReader& r )
 		if ( r.Overrun() )
 			break;
 		nCttsSamples += nSampleCount;
-		const long nSigned = static_cast<long>( nRaw ); // version 0: unsigned, but often written signed
+		const int nSigned = static_cast<int>( nRaw ); // version 0: unsigned, but often written signed
 		if ( nSampleCount && nSigned > nMaxOffset )
 			nMaxOffset = nSigned;
 		if ( MOVTrack* pT = CurTrack(); pT && pT->vCtts.size() < MAX_TRACK_TABLE )
@@ -2102,7 +2103,7 @@ void CMOVParser::DecodeSampleEntry( int hti, FOURCC fcc, CBoxReader& r )
 	case ESampleEntry::SE_TX3G: {
 		Value( hti, 3, "DisplayFlags", HexNumber( r.U32(), 8 ) );
 		const BYTE nHor = r.U8(), nVer = r.U8();
-		Value( hti, 3, "Justification (horizontal/vertical)", Num( (long)(signed char)nHor ) + "/" + Num( (long)(signed char)nVer ) );
+		Value( hti, 3, "Justification (horizontal/vertical)", Num( (int)(signed char)nHor ) + "/" + Num( (int)(signed char)nVer ) );
 		Value( hti, 3, "BackgroundColor (RGBA)", HexNumber( r.U32(), 8 ) );
 		const short t = r.S16(), l = r.S16(), b = r.S16(), rr = r.S16();
 		Value( hti, 3, "DefaultTextBox (t,l,b,r)", Num( t ) + "," + Num( l ) + "," + Num( b ) + "," + Num( rr ) );
@@ -2482,7 +2483,7 @@ void CMOVParser::Box_clap( int hti, CBoxReader& r )
 {
 	static constexpr const char* sNames[] = { "Width", "Height", "HorizOffset", "VertOffset" };
 	for ( const auto sName : sNames ) {
-		const long n = r.S32(), d = r.S32();
+		const int n = r.S32(), d = r.S32();
 		Value( hti, 3, sName, Num( n ) + "/" + Num( d ) );
 	}
 }
@@ -4067,7 +4068,7 @@ void CMOVParser::Box_loci( int hti, CBoxReader& r )
 	Value( hti, 2, "Name", "\"" + OneLine( String3gpp( r ), 256 ) + "\"" );
 	const BYTE nRole = r.U8();
 	Value( hti, 2, "Role", Num( nRole ) + (nRole == 0 ? " (shooting location)" : nRole == 1 ? " (real location)" : nRole == 2 ? " (fictional location)" : " (reserved)") );
-	const long nLon = r.S32(), nLat = r.S32(), nAlt = r.S32();
+	const int nLon = r.S32(), nLat = r.S32(), nAlt = r.S32();
 	Value( hti, 2, "Longitude", Fixed( nLon / 65536.0, 6 ) + " degrees" );
 	Value( hti, 2, "Latitude", Fixed( nLat / 65536.0, 6 ) + " degrees" );
 	Value( hti, 2, "Altitude", Fixed( nAlt / 65536.0, 2 ) + " m" );
@@ -4311,7 +4312,7 @@ void CMOVParser::DecodeCamm( int hti, const BYTE* p, DWORD n ) const
 	const BYTE* d = p + 4;
 	auto F = [d]( DWORD o ) { const DWORD v = MovLE32( d + o ); float x; memcpy( &x, &v, sizeof( x ) ); return Double( (double)x ); };
 	auto D = [d]( DWORD o ) { const QWORD v = (QWORD)MovLE32( d + o + 4 ) << 32 | MovLE32( d + o ); double x; memcpy( &x, &v, sizeof( x ) ); return Double( x ); };
-	auto I = [d]( DWORD o ) { return Num( static_cast<long>( MovLE32( d + o ) ) ); };
+	auto I = [d]( DWORD o ) { return Num( static_cast<int>( MovLE32( d + o ) ) ); };
 	std::string s;
 	switch ( nType ) {
 	case 1: s = I( 0 ) + ", " + I( 4 ); break;
@@ -5567,7 +5568,7 @@ void CMOVParser::Box_dadj( int hti, CBoxReader& r )
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
-	const long n = r.S32();
+	const int n = r.S32();
 	Value( hti, 2, "HorizontalDisparityAdjustment", Num( n ) + " (" + Fixed( n / 100.0, 2 ) + " % of the image width)" );
 }
 
@@ -5610,7 +5611,7 @@ void CMOVParser::Box_prhd( int hti, CBoxReader& r )
 {
 	BYTE v; DWORD f;
 	DecodeFullBoxHeader( hti, r, v, f );
-	const long nYaw = r.S32(), nPitch = r.S32(), nRoll = r.S32();
+	const int nYaw = r.S32(), nPitch = r.S32(), nRoll = r.S32();
 	Value( hti, 2, "Yaw/Pitch/Roll (degrees)", Fixed( nYaw / 65536.0, 3 ) + "/" + Fixed( nPitch / 65536.0, 3 ) + "/" + Fixed( nRoll / 65536.0, 3 ) );
 }
 
@@ -5638,7 +5639,7 @@ void CMOVParser::Box_taic( int hti, CBoxReader& r )
 	const QWORD nUncertainty = r.U64();
 	Value( hti, 2, "TimeUncertainty", nUncertainty == ~0ULL ? std::string( "unknown" ) : Num( nUncertainty ) + " ns" );
 	Value( hti, 2, "ClockResolution", Num( r.U32() ) + " ns" );
-	const long nDrift = r.S32();
+	const int nDrift = r.S32();
 	Value( hti, 2, "ClockDriftRate", nDrift == 0x7fffffff ? std::string( "unknown" ) : Num( nDrift ) + " ppt" );
 	const BYTE nType = static_cast<BYTE>( r.U8() >> 6 );
 	Value( hti, 2, "ClockType", Num( nType ) + (nType == 0 ? " (unknown)" : nType == 1 ? " (not synchronized to TAI)" : nType == 2 ? " (synchronized to TAI)" : " (reserved)") );

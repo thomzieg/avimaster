@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "MP4Writer.h"
 #include "RIFFParser.h" // FCC()
 #include "CodecVideo.h"

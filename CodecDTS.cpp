@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 
 // DTS Coherent Acoustics (ETSI TS 102 114): core frame header, sync variants, DTS-HD extension substream, ddts box

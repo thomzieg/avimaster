@@ -1,4 +1,4 @@
-#include "Helper.h"
+#include "helper.h"
 #include "CodecAudioImpl.h"
 
 // AAC (ISO/IEC 14496-3, 13818-7): AudioSpecificConfig, ADTS, LOAS/LATM, see CodecAudio.h

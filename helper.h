@@ -48,7 +48,7 @@ namespace win {
 #include <windows.h>
 }
 #endif // WIN
-#ifdef _DEBUG   
+#if defined(_DEBUG) && defined(_MSC_VER) // memory leak check of the Visual C++ runtime
 #ifndef DBG_NEW      
 #define DBG_NEW new( _NORMAL_BLOCK , __FILE__ , __LINE__ )  
 #define new DBG_NEW 
@@ -58,6 +58,9 @@ namespace win {
 #include <assert.h>
 #if !defined(_WIN32) && !defined(_WIN64)
 #include <dirent.h>
+#include <unistd.h>
+#define _countof(a) (sizeof(a)/sizeof((a)[0]))
+#define sprintf_s(b,...) snprintf(b,sizeof(b),__VA_ARGS__)
 #endif // !WIN
 
 #pragma warning(pop)
@@ -116,7 +119,7 @@ typedef QWORD DWORDLONG;
 typedef wchar_t WCHAR;
 typedef QWORD LONGLONG;
 typedef DWORD BOOL;
-typedef long LONG;
+typedef int LONG;
 typedef short SHORT;
 typedef unsigned short USHORT;
 typedef DWORD FOURCC;
@@ -158,6 +161,8 @@ struct GUID {
 #if defined(_WIN32) || defined(_WIN64)
 	inline std::wstring Utf8ToWide( std::string_view s ); // only for the W-APIs of Windows (file names, console)
 	inline std::string WideToUtf8( std::wstring_view s );
+#else
+	inline std::string Utf8ToWide( std::string_view s ) { return std::string( s ); }
 #endif
 
 	// Numbers become decimal text. A char is taken as a Latin-1 character, as the former UTF-16 streams did.
@@ -368,15 +373,16 @@ inline std::string ToStringFromMBCS(const char08* ps, size_t len)
 	w.resize(wcslen(w.c_str())); // stops at an embedded NUL
 	return WideToUtf8(w);
 #else // Linux
-	wchar_t* pws = new wchar_t[len + 1];
-	char* loc = std::setlocale(LC_CTYPE, "en_US.cp1252");
-	len = mbstowcs(pws, ps, len);
-	ASSERT(len >= 0);
-	pws[len] = L'\0';
-	std::string s = ToStringFromUTF16((const char16*)pws, len);
-	delete[] pws;
-	std::setlocale(LC_CTYPE, loc);
-	return s;
+	// Windows-1252, the most common ANSI code page: 0x80..0x9F differ from Latin-1
+	static constexpr char16_t s_aCP1252[32] = {
+		0x20AC, 0x0081, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x008D, 0x017D, 0x008F,
+		0x0090, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x009D, 0x017E, 0x0178 };
+	std::u16string w;
+	for (size_t i = 0; i < len && ps[i]; ++i) { // stops at an embedded NUL
+		const unsigned char c = static_cast<unsigned char>(ps[i]);
+		w += c >= 0x80 && c < 0xA0 ? s_aCP1252[c - 0x80] : static_cast<char16_t>(c);
+	}
+	return ToStringFromUTF16(w.data(), w.size());
 #endif
 }
 // Formats seconds relative to 1970-01-01 00:00:00 UTC as "YYYY-MM-DD hh:mm:ss".
@@ -416,7 +422,27 @@ inline std::string ToStringFromUTF8(const char08* ps, size_t len)
 	w.resize(wcslen(w.c_str())); // stops at an embedded NUL as before
 	return WideToUtf8(w);
 #else // Linux
-	return std::string(ps, len);
+	// invalid sequences become U+FFFD as on Windows, stops at an embedded NUL
+	len = len == (size_t)-1 ? strlen(ps) : strnlen(ps, len);
+	std::string r;
+	for (size_t i = 0; i < len; ) {
+		const unsigned char c = static_cast<unsigned char>(ps[i]);
+		const size_t n = c < 0x80 ? 1 : c >= 0xC2 && c < 0xE0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : c >= 0xF0 && c < 0xF5 ? 4 : 0;
+		size_t k = n > 0 ? 1 : 0; // valid bytes of the sequence
+		for (; k > 0 && k < n && i + k < len; ++k) {
+			const unsigned char t = static_cast<unsigned char>(ps[i + k]);
+			const unsigned char nMin = k > 1 ? 0x80 : c == 0xE0 ? 0xA0 : c == 0xF0 ? 0x90 : 0x80;
+			const unsigned char nMax = k > 1 ? 0xBF : c == 0xED ? 0x9F : c == 0xF4 ? 0x8F : 0xBF;
+			if (t < nMin || t > nMax)
+				break;
+		}
+		if (n > 0 && k == n)
+			r.append(ps + i, n);
+		else
+			r += "\xEF\xBF\xBD";
+		i += std::max<size_t>(k, 1);
+	}
+	return r;
 #endif
 }
 inline std::string ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t len)
@@ -430,27 +456,32 @@ inline std::string ToStringFromUTF16(const char16* pws, [[maybe_unused]]size_t l
 			++l;
 	if (l == 0)
 		return std::string();
-#if defined(LINUX32) || defined(LINUX64)
-	char* pns = new char[l * 2 + 1];
-	//	l = wcstombs( pns, pws, l );
-
-	std::mbstate_t state{};
-	for (size_t n = 0; n < l; ++n)
-	{
-		int rc = c16rtomb(&pns[n], pws[n], &state); // TODO kann mehr als 4 Bytes sein?
+#if !defined(_WIN32) && !defined(_WIN64)
+	std::string r;
+	for (size_t i = 0; i < l; ++i) {
+		char32_t c = pws[i];
+		if (c >= 0xD800 && c < 0xDC00 && i + 1 < l && pws[i + 1] >= 0xDC00 && pws[i + 1] < 0xE000)
+			c = 0x10000 + ((c - 0xD800) << 10) + (pws[++i] - 0xDC00);
+		else if (c >= 0xD800 && c < 0xE000)
+			c = 0xFFFD; // unpaired surrogate
+		if (c < 0x80)
+			r += static_cast<char>(c);
+		else {
+			if (c < 0x800)
+				r += static_cast<char>(0xC0 | (c >> 6));
+			else {
+				if (c < 0x10000)
+					r += static_cast<char>(0xE0 | (c >> 12));
+				else {
+					r += static_cast<char>(0xF0 | (c >> 18));
+					r += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+				}
+				r += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+			}
+			r += static_cast<char>(0x80 | (c & 0x3F));
+		}
 	}
-
-	l = l * 2; // ...
-	//	if ( l == (size_t)-1 ) { // es gibt keine negativen Rückgabewerte...
-	//		ASSERT( false );
-	if (l == 0) { // Falls l == 0 beim Aufruf ist es ok, wenn 0 zurückkommt..
-		delete[] pns;
-		return "";
-	}
-	pns[l] = '\0';
-	std::string ns(pns);
-	delete[] pns;
-	return ns;
+	return r;
 #else
 	return WideToUtf8(std::wstring_view((const wchar_t*)pws, l));
 #endif
