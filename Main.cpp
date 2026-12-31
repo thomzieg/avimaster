@@ -41,6 +41,7 @@ void Usage( std::ostream& o, bool bAll )
 	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... filespec*.avi [out.avi]\n";
 #else
 	o << "AVIMaster: Usage: avimaster -opt1 -opt2 ... file.avi [out.avi]\n";
+	o << "                  avimaster -opt1 -opt2 ... file1 file2 ... (*.avi, a directory: all files in it)\n";
 #endif
 	o << " -t####  Parsing Trace: #### Number of 'movi','indx','idx1' and MP4 table entries shown (15)\n";
 	if ( bAll ) {
@@ -57,7 +58,11 @@ void Usage( std::ostream& o, bool bAll )
 #endif
 	o << " -n      Handle Chunk Size Errors differently (Subchunk enforces parent size)\n";
 	o << " out     Rewrite an AVI or MP4/MOV file with a newly built container (headers, indexes, sample tables),\n";
+#if defined(_WIN32) || defined(_WIN64)
 	o << "         -o overwrites out\n";
+#else
+	o << "         -o directly in front of out overwrites it: in.avi -o out.avi\n";
+#endif
 	if ( bAll ) {
 	o << " -wo     Writing: no OpenDML index (only up to one RIFF segment), -wx no 'idx1'\n";
 	o << " -ws#### Writing: maximum RIFF segment size in MiB (1024), -wa align 'movi' with JUNK to 2048\n";
@@ -325,23 +330,16 @@ CommandLine::CommandLine( Settings& Settings, const std::vector<std::string>& vA
 
 void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vArgs )
 {
-	bool bOverwrite = false;
-	int nFilecount = 0;
-	std::string sReadFileSpec;
+	[[maybe_unused]] bool bOverwrite = false;
+	std::vector<std::string> vFiles; // file arguments
+	[[maybe_unused]] size_t nFilesBeforeOverwrite = 0; // number of file arguments in front of the last -o
 	const int argc = (int)vArgs.size();
 	std::vector<const char*> argv;
 	for ( const auto& s : vArgs )
 		argv.push_back( s.c_str() );
 	for ( int i = 1; i < argc && m_eCLError == CLError::CL_OK; ++i ) {
 		if ( argv[i][0] != '-' ) {
-			if ( nFilecount == 0 ) {
-				sReadFileSpec = argv[i];
-				nFilecount = 1;
-			} else if ( nFilecount == 1 ) { // output file: rewrite the AVI file (CAVIWriter)
-				Settings.sWriteFile = argv[i];
-				nFilecount = 2;
-			} else
-				m_eCLError = CLError::CL_USAGE;
+			vFiles.push_back( argv[i] );
 		} else {
 			int j = -1;
 			if ( strlen( argv[i] ) > 2 )
@@ -380,6 +378,7 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 			case 'o': // -o Overwrite
 				bOverwrite = true;
 				Settings.bOverwrite = true;
+				nFilesBeforeOverwrite = vFiles.size();
 				break;
 			case 'h': // -h Extended Help
 				m_eCLError = CLError::CL_USAGE;
@@ -467,20 +466,61 @@ void CommandLine::Parse( Settings& Settings, const std::vector<std::string>& vAr
 			}
 		}
 	}
-	if ( m_eCLError == CLError::CL_OK && nFilecount == 0 )
+	if ( m_eCLError == CLError::CL_OK && vFiles.empty() )
 		m_eCLError = CLError::CL_USAGE; // no file given
-	if ( m_eCLError == CLError::CL_OK && !Settings.sWriteFile.empty() && (sReadFileSpec.find_first_of( "*?" ) != std::string::npos || Settings.nFastmodeCount > 0 || !Settings.bCheckIndex) )
-		m_eCLError = CLError::CL_USAGE; // writing: one file, complete parsing with index check
 	if ( m_eCLError != CLError::CL_OK )
 		return;
 
-	std::error_code ec;
-	fs::path pathFull = fs::absolute( PathFromString( sReadFileSpec ), ec ); // like _fullpath(): GetFullPathNameW()
-	if ( ec )
-		pathFull = PathFromString( sReadFileSpec );
-	const PathParts parts = SplitPath( PathToString( pathFull ) );
+	// input file or pattern [output file]: the second file is written (CAVIWriter, CMP4Writer)
+#if defined(_WIN32) || defined(_WIN64)
+	if ( vFiles.size() > 2 ) {
+		m_eCLError = CLError::CL_USAGE;
+		return;
+	}
+	const bool bWrite = vFiles.size() == 2;
+#else
+	// The shell expands patterns, so the second file may just be the next input file: it is only an output file if it does not
+	// exist yet or if -o stands directly in front of it ("in.avi -o out.avi", never the result of a pattern).
+	std::error_code ecExists;
+	const bool bCanWrite = Settings.nFastmodeCount == 0 && Settings.bCheckIndex;
+	const bool bSecondExists = vFiles.size() == 2 && fs::exists( PathFromString( vFiles[1] ), ecExists );
+	if ( bOverwrite && vFiles.size() >= 2 && (vFiles.size() > 2 || (bSecondExists && nFilesBeforeOverwrite != 1)) ) {
+		m_sMessage = "*** Error: -o needs one input file and must stand directly in front of the output file: avimaster in.avi -o out.avi";
+		m_eCLError = CLError::CL_MESSAGE;
+		return;
+	}
+	const bool bWrite = vFiles.size() == 2 && (bOverwrite || (bCanWrite && !bSecondExists));
+#endif
+	if ( bWrite ) {
+		Settings.sWriteFile = vFiles[1];
+		vFiles.pop_back();
+		if ( vFiles[0].find_first_of( "*?" ) != std::string::npos || Settings.nFastmodeCount > 0 || !Settings.bCheckIndex ) {
+			m_eCLError = CLError::CL_USAGE; // writing: one file, complete parsing with index check
+			return;
+		}
+	}
 
-	Recurse( m_vWorkList, parts.sName + parts.sExt, parts.sDrive + parts.sDir );
+	for ( const auto& sFile : vFiles ) {
+		std::error_code ec;
+		fs::path pathFull = fs::absolute( PathFromString( sFile ), ec ); // like _fullpath(): GetFullPathNameW()
+		if ( ec )
+			pathFull = PathFromString( sFile );
+#if !defined(_WIN32) && !defined(_WIN64)
+		if ( fs::is_directory( pathFull, ec ) ) { // as '*' on Windows: with all subdirectories
+			if ( bWrite )
+				m_eCLError = CLError::CL_USAGE;
+			else
+				Recurse( m_vWorkList, "*", PathToString( pathFull ) );
+			continue;
+		}
+		if ( fs::exists( pathFull, ec ) ) { // the name may contain '*' or '?'
+			m_vWorkList.push_back( PathToString( pathFull ) );
+			continue;
+		}
+#endif
+		const PathParts parts = SplitPath( PathToString( pathFull ) );
+		Recurse( m_vWorkList, parts.sName + parts.sExt, parts.sDrive + parts.sDir );
+	}
 }
 
 #if defined(_WIN32) || defined(_WIN64)

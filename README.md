@@ -244,6 +244,11 @@ avimaster [options] <in.mp4> <out.mp4>
 A pattern with `*` / `?` processes all matching files in that directory **and all its subdirectories**
 (case-insensitive on Windows), e.g. `avimaster -v1 D:\Videos\*.mp4`.
 
+On Linux the shell expands patterns itself, so there any number of files can be given; a directory stands for all
+files in it and in its subdirectories, e.g. `avimaster -v1 /mnt/d/Videos/*`. The second of two files is only written
+if it does not exist yet. To overwrite an existing file, `-o` must stand directly in front of it
+(`avimaster in.avi -o out.avi`), so that a pattern can never overwrite one of its matches.
+
 | Option | Meaning (default) |
 |---|---|
 | `-v[#]` | Verbosity: `1` structure only, `2` the important fields, `3` all fields, `4`-`6` debug output (`2`; `-v` alone = `1`) |
