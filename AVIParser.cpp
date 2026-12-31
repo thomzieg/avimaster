@@ -56,6 +56,7 @@ CAVIParser::~CAVIParser()
 bool CAVIParser::ReadFile( int hti )
 {
 	const bool bRead = ReadRiffChunks( hti );
+	RepairHint( hti, bRead );
 	if ( !Settings.sWriteFile.empty() ) { // rewrite with new headers and indexes
 		if ( bRead ) {
 			CAVIWriter w( io, m_pAVIDesc );
@@ -64,6 +65,56 @@ bool CAVIParser::ReadFile( int hti )
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "File not completely read, '" + Settings.sWriteFile + "' not written!" );
 	}
 	return bRead;
+}
+
+// What is wrong with a truncated or damaged file, and the command that rewrites it if CAVIWriter can do that
+void CAVIParser::RepairHint( int hti, bool bRead ) const
+{
+	const AVIFileHeader* d = m_pAVIDesc;
+	const AVIFileHeader::Damage& dmg = d->m_Damage;
+	const bool bCut = dmg.nRiffSize > dmg.nRiffPresent + RIFF_CHUNKHEADERSIZE; // some programs count the RIFF header too
+	const DWORD nGarbled = dmg.nGarbled - (bCut && dmg.bFrameCut && dmg.nGarbled ? 1 : 0); // the frame at the cut
+	const bool bFrames = !d->m_vpFrameEntries.empty();
+	DWORD nFrames = 0;
+	QWORD nOdml = 0;
+	bool bVideo = false;
+	for ( const AVIStreamHeader* pash : d->m_vpAVIStreamHeader ) {
+		for ( const auto& c : pash->mFOURCCCounter )
+			nOdml += c.second.odmlindex;
+		if ( !bVideo && pash->IsVideoStream() ) {
+			bVideo = true;
+			nFrames = pash->GetCounterFrames();
+		}
+	}
+	const bool bNoIndex = bFrames && Settings.nFastmodeCount == 0 && !d->m_bHasIdx1 && nOdml == 0;
+	const DWORD nHeaderFrames = !m_bIsAVI ? 0 : d->m_bExtHeader ? d->m_AVIExtHeader.dwGrandFrames : d->m_AVIMainHeader.dwTotalFrames;
+	const bool bFrameCount = m_bIsAVI && bVideo && Settings.nFastmodeCount == 0 && nFrames != nHeaderFrames;
+	if ( !bCut && !nGarbled && !bNoIndex && !dmg.bIndexWrong && !(dmg.bZeroSize && !bFrames) && !(bFrameCount && nHeaderFrames == 0) )
+		return;
+
+	const int h = OSNodeCreate( hti, "File incomplete or damaged" );
+	if ( bCut && dmg.nRiffSize == 0xFFFFFFFF )
+		OSNodeCreateValue( h, "The size of the RIFF chunk was never filled in: the recording was presumably interrupted." );
+	else if ( bCut )
+		OSNodeCreateValue( h, "The file is cut off: " + ToString( dmg.nRiffSize - dmg.nRiffPresent ) + " of " + ToString( dmg.nRiffSize ) + " bytes of the RIFF chunk are missing." );
+	if ( dmg.bZeroSize && !bFrames )
+		OSNodeCreateValue( h, "The size of a 'RIFF' or 'LIST' chunk is 0: the recording was presumably interrupted before the sizes were filled in." );
+	if ( nGarbled )
+		OSNodeCreateValue( h, ToString( nGarbled ) + (nGarbled == 1 ? " damaged place in" : " damaged places in") + " the 'movi' list, the chunks there are lost." );
+	if ( bNoIndex )
+		OSNodeCreateValue( h, "There is no index ('idx1' or OpenDML): players can't seek or don't play the file at all." );
+	if ( dmg.bIndexWrong )
+		OSNodeCreateValue( h, "The index does not match the chunks in the 'movi' list." );
+	if ( bFrameCount )
+		OSNodeCreateValue( h, "The header gives " + ToString( nHeaderFrames ) + " video frames, " + ToString( nFrames ) + " were found." );
+	if ( !Settings.sWriteFile.empty() )
+		return;
+	if ( !bFrames || !bRead )
+		OSNodeCreateValue( h, "No video or audio chunks could be read, rewriting the file with -o does not help." );
+	else if ( d->m_bMustUseIndex )
+		HintRewrite( h, "Rewriting the file creates new headers and a new index. The index gives another order than the 'movi' list, -wn ignores it (the right choice if only the index is damaged):", "-wn" );
+	else
+		HintRewrite( h, "Rewriting the file keeps all chunks found and creates new headers and a new index:" );
 }
 
 bool CAVIParser::RIFFReadAvi_IdxxChunk( int hti, DWORD nSize )
@@ -148,11 +199,17 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 				return false; 
 			if ( nSize > GetReadFileSize() - GetReadTotalBytes() ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Wrong Size (" + ToString( nSize ) + ") exceeding File Size detected, corrected!" );
+				if ( !m_pAVIDesc->m_Damage.nRiffSize ) {
+					m_pAVIDesc->m_Damage.nRiffSize = nSize;
+					m_pAVIDesc->m_Damage.nRiffPresent = GetReadFileSize() - GetReadTotalBytes();
+				}
 				nSize = (DWORD)(GetReadFileSize() - GetReadTotalBytes());
 			}
 			if ( nSize >= 1024 * 1024 * 1024 && nSegmentCount == 0 ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Size of first RIFF-chunk should be less than 1GB!" );
 			}
+			if ( nSize == 0 )
+				m_pAVIDesc->m_Damage.bZeroSize = true;
 			bFlagRiff = true;
 			if ( RIFFReadRiffChunk( hti, nSize, fcc, nSegmentCount ) == CRIFFParser::ERET::ER_EOF )
 				break;  
@@ -658,6 +715,8 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 		case FCC('LIST'):
 			if ( nSize < 4 ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "LIST Chunk Size too small, ignored!" );
+				if ( nSize == 0 )
+					m_pAVIDesc->m_Damage.bZeroSize = true;
 				if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), hti ) )
 					return CRIFFParser::ERET::ER_EOF;
 				break;
@@ -1347,6 +1406,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 			}
 			bFlag = true;
 			htitmp = OSNodeCreate( hti, GetReadPos() - 4, "'movi' Entry #" + ToString( nCount1 ), fcc, 0 );
+			++m_pAVIDesc->m_Damage.nGarbled;
 			if ( !RIFFReadAvi_MoviChunkSearchFCC( htitmp, nChunkSize, fcc, nOffset ) )
 				return CRIFFParser::ERET::ER_EOF;
 		}
@@ -1401,6 +1461,7 @@ w3:			if ( !bFlag && m_pAVIDesc->m_vpFrameEntries.size() > 0 /* TODO && wenn der
 
 		if ( nReadFileMoviPos + nOffset + nSize > GetReadFileSize() ) {
 			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "File ends prematurely!" );
+			m_pAVIDesc->m_Damage.bFrameCut = true;
 			goto w3; // search for another frame
 		}
 		if ( (GetReadPos() & 0x01) != 0 ) {
@@ -3592,6 +3653,7 @@ bool CAVIParser::AssignFramesIndex( int hti ) const
 			}
 		}
 		if ( b ) {
+			m_pAVIDesc->m_Damage.bIndexWrong = true;
 			int htitmp = OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Not all Index Entries matched a 'movi' Entry (" + FCCToString( pI->first ) + ")!" );
 			if ( Settings.nVerbosity >= 3 ) {
 				DWORD nCount = 0;

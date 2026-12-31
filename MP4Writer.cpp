@@ -98,7 +98,7 @@ const CMP4Writer::InBox* CMP4Writer::Child( const std::vector<InBox>& v, FOURCC 
 // -------------------------------------------------------------------------------------------------------------------------
 // reading the input
 
-bool CMP4Writer::ReadTopLevel( int hti )
+bool CMP4Writer::ReadTopLevel( int hti, bool bQuiet )
 {
 	const QWORD nFileSize = GetReadFileSize();
 	QWORD nPos = 0;
@@ -118,12 +118,14 @@ bool CMP4Writer::ReadTopLevel( int hti )
 		} else if ( b.nSize == 0 )
 			b.nSize = nFileSize - nPos;
 		if ( !IsPrintableFcc( b.fcc ) || b.nSize < b.nHeader ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "No valid box at " + ToString( nPos ) + ", the rest of the file (" + ToString( nFileSize - nPos ) + " bytes) is ignored." );
+			if ( !bQuiet )
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "No valid box at " + ToString( nPos ) + ", the rest of the file (" + ToString( nFileSize - nPos ) + " bytes) is ignored." );
 			break;
 		}
 		m_vTop.push_back( b );
 		if ( b.nSize > nFileSize - nPos ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Box " + FCCToString( b.fcc ) + " at " + ToString( nPos ) + " exceeds the end of the file by " + ToString( b.nSize - (nFileSize - nPos) ) + " bytes." );
+			if ( !bQuiet )
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Box " + FCCToString( b.fcc ) + " at " + ToString( nPos ) + " exceeds the end of the file by " + ToString( b.nSize - (nFileSize - nPos) ) + " bytes." );
 			break;
 		}
 		nPos += b.nSize;

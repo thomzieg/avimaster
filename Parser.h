@@ -15,6 +15,8 @@ public:
 	QWORD GetChecksum() const { return m_nChecksum; }
 
 protected:
+	// repair hint: the command line that writes a new file, only for damage that rewriting (CAVIWriter, CMP4Writer) really repairs
+	void HintRewrite( int hti, const std::string& sText, const std::string& sOptions = "" ) const;
 	bool PeekBytes( QWORD nPos, BYTE* p, DWORD n ) const; // reads at an absolute position, the read position is not changed
 
 	struct DDEFV {

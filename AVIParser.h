@@ -842,6 +842,13 @@ public:
 		AVIMAINHEADER m_AVIMainHeader;
 		AVIEXTHEADER  m_AVIExtHeader;
 		bool m_bExtHeader, m_bIsInterleaved, m_bMustUseIndex, m_bIntraFrameIndex, m_bHasIdx1;
+		struct Damage { // for the repair hint
+			QWORD nRiffSize = 0, nRiffPresent = 0; // first RIFF chunk that reaches beyond the end of the file
+			bool bZeroSize = false;   // 'RIFF' or 'LIST' with the size 0
+			bool bFrameCut = false;   // chunk in 'movi' beyond the end of the file
+			DWORD nGarbled = 0;       // places in 'movi' without a valid chunk
+			bool bIndexWrong = false; // index entries that don't match 'movi'
+		} m_Damage;
 		bool m_bIdx1Absolute = false; // 'idx1' offsets relative to the file start instead of 'movi'
 		WORD m_nStrlCount = 0; // number of 'strl' lists in 'hdrl'
 		struct Interleave { // A/V interleave state while reading 'movi'
@@ -887,6 +894,7 @@ protected:
 	bool RIFFReadAvi_IdxxChunk( int hti, DWORD nSize ); // DivX/Vidomi subtitle index
 	bool RIFFReadAvi_StrcChunk( int hti, DWORD nSize ); // DivX/Vidomi stream chapters
 	bool CheckConsistency( int hti ) const;
+	void RepairHint( int hti, bool bRead ) const; // what is wrong with a damaged file and whether rewriting it helps
 	void CalcVectors() const;
 
 	ERET RIFFReadRiffChunk( int hti, DWORD nChunkSize, FOURCC fcc, WORD& nSegmentCount );

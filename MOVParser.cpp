@@ -28,6 +28,7 @@ bool CMOVParser::ReadFile(int hti)
 	if ( !bOk )
 		m_bTruncated = true;
 	FinishFile( hti );
+	RepairHint( hti );
 	if ( !Settings.sWriteFile.empty() ) { // rewrite with a newly built container
 		CMP4Writer w( io );
 		w.WriteMP4File( hti, Settings.sWriteFile );
@@ -69,8 +70,10 @@ int htitmp;
 			return true; // no way to resynchronize
 		}
 		if ( nQSize > nParentSize ) {
-			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size!" );
+			OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "Token Size greater Chunk Size: " + FCCToString( fcc ) + " should have " + ToString( nQSize ) + " bytes, but only " + ToString( nParentSize ) + " are left!" );
 			m_bTruncated = true;
+			if ( !m_CutBox.fcc )
+				m_CutBox = { fcc, GetReadPos() - nHeaderSize, nQSize, nParentSize };
 			if ( !Settings.bForceChunkSize )
 				nQSize = nParentSize;
 			else
@@ -149,6 +152,87 @@ int htitmp;
 			return false;
 	}
 	return true;
+}
+
+// What is wrong with an incomplete file, and the command that repairs it if CMP4Writer can do that:
+// no complete 'moov' (interrupted recording): the media data is probed for H.264/HEVC with parameter sets
+// 'moov' in front, media data cut: the samples behind the end of the file are dropped
+void CMOVParser::RepairHint( int hti ) const
+{
+	if ( m_vTopBoxes.empty() || !ImageFileKind().empty() )
+		return;
+	auto Has = [this]( FOURCC fcc ) { return std::any_of( m_vTopBoxes.begin(), m_vTopBoxes.end(), [fcc]( const FileRange& b ) { return b.fcc == fcc; } ); };
+	const bool bFragmented = m_bFragmented || Has( FCC('moof') ) || Has( FCC('styp') ) || Has( FCC('mfra') );
+	const bool bMoovCut = m_CutBox.fcc == FCC('moov');
+	const bool bMoov = Has( FCC('moov') ) && !bMoovCut;
+	const bool bNoMoov = !bMoov && !bFragmented && (Has( FCC('mdat') ) || bMoovCut);
+	// samples behind the end of the file
+	const QWORD nFileSize = GetReadFileSize();
+	QWORD nSamples = 0, nPresent = 0;
+	bool bTables = m_nMovieTimescale != 0; // CMP4Writer needs valid tables of all tracks
+	if ( bMoov && !bFragmented ) {
+		const bool bBeyond = std::any_of( m_vTracks.begin(), m_vTracks.end(), [nFileSize]( const MOVTrack& t ) {
+			return t.bSelfContained && std::any_of( t.vChunks.begin(), t.vChunks.end(), [nFileSize]( QWORD n ) { return n >= nFileSize; } ); } );
+		if ( bBeyond || m_CutBox.fcc )
+			for ( const MOVTrack& t : m_vTracks ) {
+				std::vector<SampleLoc> v;
+				if ( !t.bSelfContained || !t.nTimescale || !ResolveSamples( t, (DWORD)-1, v ) ) {
+					bTables = false;
+					continue;
+				}
+				nSamples += v.size();
+				nPresent += (QWORD)std::count_if( v.begin(), v.end(), [nFileSize]( const SampleLoc& s ) { return s.nOffset <= nFileSize && s.nSize <= nFileSize - s.nOffset; } );
+			}
+	}
+	if ( !m_CutBox.fcc && !bNoMoov && nPresent == nSamples )
+		return;
+
+	const int h = OSNodeCreate( hti, "File incomplete or damaged" );
+	if ( m_CutBox.fcc ) {
+		const std::string sBox = FCCToString( m_CutBox.fcc ) + " at " + ToString( m_CutBox.nPos );
+		if ( m_CutBox.nSize >> 48 ) // no real size
+			OSNodeCreateValue( h, "The size of " + sBox + " (" + HexNumber( m_CutBox.nSize ) + ") is no valid size: it was presumably never filled in." );
+		else
+			OSNodeCreateValue( h, "The file ends inside of " + sBox + ": " + ToString( m_CutBox.nSize - m_CutBox.nPresent ) + " of " + ToString( m_CutBox.nSize ) + " bytes are missing." );
+	}
+	if ( bFragmented ) {
+		OSNodeCreateValue( h, "Fragmented file: the complete fragments in front of the damage should be playable. Rewriting it with -o is not supported." );
+		return;
+	}
+	if ( !bNoMoov ) {
+		if ( nSamples )
+			OSNodeCreateValue( h, ToString( nPresent ) + " of " + ToString( nSamples ) + " samples are completely in the file." );
+		if ( nPresent && !bTables )
+			OSNodeCreateValue( h, "The 'moov' box is damaged too (no valid sample tables for all tracks), rewriting the file with -o is not possible." );
+		else if ( nPresent && Settings.sWriteFile.empty() )
+			HintRewrite( h, "Rewriting the file drops the missing samples and corrects the headers:" );
+		else if ( !nPresent )
+			OSNodeCreateValue( h, "Nothing left to be repaired." );
+		return;
+	}
+	OSNodeCreateValue( h, std::string( bMoovCut ? "The 'moov' box is incomplete" : "There is no 'moov' box" ) + " (tracks, codecs, position of every sample), so the file can't be played."
+		+ (bMoovCut ? "" : " It is usually written at the end: the recording was presumably interrupted or the file was cut.") );
+	if ( !Settings.sWriteFile.empty() )
+		return;
+	CMP4Writer w( io );
+	const QWORD nPos = GetReadPos();
+	const CMP4Writer::EProbe e = w.ProbeRepair( h );
+	SetReadPos( nPos );
+	switch ( e ) {
+	case CMP4Writer::EProbe::Avc:
+	case CMP4Writer::EProbe::Hevc:
+		HintRewrite( h, std::string( "The media data contains " ) + (e == CMP4Writer::EProbe::Avc ? "H.264" : "HEVC") + " video with its parameter sets, the file can be repaired:" );
+		break;
+	case CMP4Writer::EProbe::NoParameterSets:
+		HintRewrite( h, "The media data looks like H.264/HEVC video without parameter sets. This can be repaired with an intact file of the same device and settings as reference:", "-wr<reference file>" );
+		break;
+	case CMP4Writer::EProbe::NoVideo:
+		OSNodeCreateValue( h, "No H.264/HEVC video with parameter sets found in the media data: -o alone can't repair the file. If it is H.264/HEVC, an intact file of the same device and settings as reference may help (-wr<reference file>), other codecs are not supported." );
+		break;
+	case CMP4Writer::EProbe::NoData:
+		OSNodeCreateValue( h, "There is no media data, nothing left to be repaired." );
+		break;
+	}
 }
 
 // Reads the child atoms of a container atom (nParentSize bytes from the current position on). Atoms known to IsBox() (may be nullptr)

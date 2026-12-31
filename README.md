@@ -36,6 +36,11 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new since 2.6.0
+
+- **Incomplete and damaged AVI, MP4 and MOV files**: a section "File incomplete or damaged" says what is wrong (file cut off, sizes never filled in, no `moov` box, no index or a wrong one, damaged places in `movi`) and shows the command line that repairs the file, but only if rewriting helps. For MP4/MOV files without `moov` the media data is probed for that.
+- MP4/MOV: the message about an atom that exceeds the file gives its name and both sizes.
+
 ## What's new in 2.6.0
 
 - **Linux**: AVIMaster also builds and runs on Linux (g++ 13 or later, also WSL), with the same output as on Windows. CMake presets switch between Windows and Linux, also inside Visual Studio.
@@ -212,6 +217,7 @@ were added, and the codec analysis moved into a shared module used by all contai
 - No more assertions on bad file data: every check is a runtime warning or error. All parsers were fuzzed
   with several thousand mutated files without hang or crash.
 - Truncated and damaged files are reported with position and context instead of aborting the parse.
+- For incomplete or damaged AVI, MP4 and MOV files a summary of what is wrong, with the command line that repairs them if possible.
 
 **Code**
 - Strings are UTF-8 internally (`std::string`, `std::format`); file names may contain any Unicode

@@ -1500,12 +1500,11 @@ void CMP4Writer::AudioReport( int hti, RepairInfo& r, const std::vector<Sample>&
 
 // -------------------------------------------------------------------------------------------------------------------------
 
-bool CMP4Writer::Repair( int hti )
+bool CMP4Writer::MediaRange( QWORD& nBegin, QWORD& nEnd ) const
 {
-	const int htiR = OSNodeCreate( hti, "Repair: no complete 'moov' box, the samples are searched in the media data" );
-	auto Fail = [this, htiR]( const std::string& s ) { OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_ERROR, s + "!" ); return false; };
 	const QWORD nFile = GetReadFileSize();
-	QWORD nBegin = 0, nEnd = nFile;
+	nBegin = 0;
+	nEnd = nFile;
 	const auto itMdat = std::find_if( m_vTop.begin(), m_vTop.end(), []( const InBox& b ) { return b.fcc == FCC('mdat'); } );
 	if ( itMdat != m_vTop.end() ) {
 		nBegin = itMdat->Payload();
@@ -1513,31 +1512,79 @@ bool CMP4Writer::Repair( int hti )
 			nEnd = itMdat->End();
 	} else if ( !m_vTop.empty() )
 		nBegin = std::min( m_vTop.back().End(), nFile );
-	if ( nBegin >= nEnd )
+	return nBegin < nEnd;
+}
+
+// the codec whose data has parameter sets: probes the beginning of the media data
+CMP4Writer::EProbe CMP4Writer::ProbeCodec( int hti, QWORD nBegin, QWORD nEnd )
+{
+	RepairInfo ra, rh;
+	rh.bHevc = true;
+	std::vector<Sample> va, vh;
+	const QWORD nProbe = std::min( nEnd, nBegin + 16ull * 1024 * 1024 );
+	if ( !ScanMdat( hti, ra, nBegin, nProbe, va ) || !ScanMdat( hti, rh, nBegin, nProbe, vh ) )
+		return EProbe::NoData;
+	auto Bytes = []( const std::vector<Sample>& vs ) { QWORD n = 0; for ( const Sample& x : vs ) n += x.nSize; return n; };
+	const bool bA = !ra.vSps.empty() && !ra.vPps.empty(), bH = !rh.vVps.empty() && !rh.vSps.empty() && !rh.vPps.empty();
+	if ( !bA && !bH ) {
+		const BYTE* p = Peek( nBegin, 4 );
+		if ( p && !p[0] && !p[1] && p[2] == 1 && p[3] >= 0xB0 && p[3] <= 0xB8 ) // start code: MPEG-4 Visual or MPEG-1/2 video, looks like a NAL unit length
+			return EProbe::NoVideo;
+		const std::vector<Sample>& vBest = Bytes( va ) >= Bytes( vh ) ? va : vh; // a codec without parameter sets: many pictures, most of the data
+		return vBest.size() < 5 || Bytes( vBest ) < (nProbe - nBegin) / 2 ? EProbe::NoVideo : EProbe::NoParameterSets;
+	}
+	return bH && (!bA || vh.size() > va.size()) ? EProbe::Hevc : EProbe::Avc;
+}
+
+CMP4Writer::EProbe CMP4Writer::ProbeRepair( int hti )
+{
+	QWORD nBegin, nEnd;
+	if ( !ReadTopLevel( hti, true ) || !MediaRange( nBegin, nEnd ) )
+		return EProbe::NoData;
+	const EProbe e = ProbeCodec( hti, nBegin, nEnd );
+	if ( e != EProbe::Avc && e != EProbe::Hevc )
+		return e;
+	// as Repair(): there must be pictures, at least 10 % of the data
+	RepairInfo r;
+	r.bHevc = e == EProbe::Hevc;
+	std::vector<Sample> v;
+	nEnd = std::min( nEnd, nBegin + 16ull * 1024 * 1024 );
+	QWORD nFound = 0;
+	if ( ScanMdat( hti, r, nBegin, nEnd, v ) )
+		for ( const Sample& x : v )
+			nFound += x.nSize;
+	return !v.empty() && nFound >= (nEnd - nBegin) / 10 ? e : EProbe::NoVideo;
+}
+
+bool CMP4Writer::Repair( int hti )
+{
+	const int htiR = OSNodeCreate( hti, "Repair: no complete 'moov' box, the samples are searched in the media data" );
+	auto Fail = [this, htiR]( const std::string& s ) { OSNodeCreateAlert( htiR, CIOService::EPRIORITY::EP_ERROR, s + "!" ); return false; };
+	QWORD nBegin, nEnd;
+	if ( !MediaRange( nBegin, nEnd ) )
 		return Fail( "No media data" );
-	OSNodeCreateValue( htiR, "Media data: " + ToString( nEnd - nBegin ) + " bytes at " + ToString( nBegin ) + (itMdat == m_vTop.end() ? " (no 'mdat' box)" : "") );
+	const bool bMdat = std::any_of( m_vTop.begin(), m_vTop.end(), []( const InBox& b ) { return b.fcc == FCC('mdat'); } );
+	OSNodeCreateValue( htiR, "Media data: " + ToString( nEnd - nBegin ) + " bytes at " + ToString( nBegin ) + (bMdat ? "" : " (no 'mdat' box)") );
 
 	RepairInfo r;
 	r.nMediaEnd = nEnd;
 	if ( !Settings.sWriteRef.empty() ) {
 		if ( !ReadReference( htiR, r ) )
 			return false;
-	} else { // the codec whose data has parameter sets: probe the beginning
-		RepairInfo ra, rh;
-		rh.bHevc = true;
-		std::vector<Sample> va, vh;
-		const QWORD nProbe = std::min( nEnd, nBegin + 16ull * 1024 * 1024 );
-		if ( !ScanMdat( htiR, ra, nBegin, nProbe, va ) || !ScanMdat( htiR, rh, nBegin, nProbe, vh ) )
-			return false;
-		auto Bytes = []( const std::vector<Sample>& vs ) { QWORD n = 0; for ( const Sample& x : vs ) n += x.nSize; return n; };
-		const bool bA = !ra.vSps.empty() && !ra.vPps.empty(), bH = !rh.vVps.empty() && !rh.vSps.empty() && !rh.vPps.empty();
-		if ( !bA && !bH ) {
-			const std::vector<Sample>& vBest = Bytes( va ) >= Bytes( vh ) ? va : vh; // a codec without parameter sets: many pictures, most of the data
-			if ( vBest.size() < 5 || Bytes( vBest ) < (nProbe - nBegin) / 2 )
-				return Fail( "No H.264/HEVC data found (other codecs can't be repaired yet)" );
+	} else {
+		switch ( ProbeCodec( htiR, nBegin, nEnd ) ) {
+		case EProbe::Avc:
+			break;
+		case EProbe::Hevc:
+			r.bHevc = true;
+			break;
+		case EProbe::NoParameterSets:
 			return Fail( "No parameter sets (SPS/PPS) in the stream: give a file of the same device and settings as reference with -wr<file>" );
+		case EProbe::NoVideo:
+			return Fail( "No H.264/HEVC data found (other codecs can't be repaired yet)" );
+		case EProbe::NoData:
+			return Fail( "Read error" );
 		}
-		r.bHevc = bH && (!bA || vh.size() > va.size());
 	}
 	const codec::EH26x e = r.bHevc ? codec::EH26x::Hevc : codec::EH26x::Avc;
 	std::vector<Sample> v;

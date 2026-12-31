@@ -5,6 +5,7 @@
 #include "MOVParser.h"
 #include "CodecNames.h"
 #include "time.h"
+#include <filesystem>
 
 CParser::CParser( CIOService& ioservice ) : CIOServiceHelper( ioservice )
 { 
@@ -31,6 +32,45 @@ void CParser::Parse(const std::string& sIFilename )
 	OSNodeFileEnd(hti, m_sSummary);
 }
 
+
+// quoted for the shell if necessary (cmd/PowerShell, sh)
+static std::string QuoteArgument(const std::string& s)
+{
+	const bool bPlain = std::all_of(s.begin(), s.end(), [](char c) { return (c & 0x80) || isalnum((unsigned char)c) || strchr("_-./:\\+", c) != nullptr; });
+#if defined(_WIN32) || defined(_WIN64)
+	return bPlain ? s : "\"" + s + "\"";
+#else
+	if (bPlain && s.find('\\') == std::string::npos)
+		return s;
+	std::string t = "'";
+	for (const char c : s)
+		t += c == '\'' ? std::string("'\\''") : std::string(1, c);
+	return t + "'";
+#endif
+}
+
+void CParser::HintRewrite(int hti, const std::string& sText, const std::string& sOptions) const
+{
+	// a name that does not exist yet: -o would overwrite the file
+	const size_t nName = m_sIFilename.find_last_of("/\\:");
+	size_t nExt = m_sIFilename.find_last_of('.');
+	if (nExt == std::string::npos || (nName != std::string::npos && nExt < nName))
+		nExt = m_sIFilename.size();
+	std::string sOut;
+	for (int i = 1; i < 100; ++i) {
+		sOut = m_sIFilename.substr(0, nExt) + "-repaired" + (i > 1 ? ToString(i) : std::string()) + m_sIFilename.substr(nExt);
+		std::error_code ec;
+		if (!std::filesystem::exists(std::filesystem::path(Utf8ToWide(sOut)), ec))
+			break;
+	}
+#if defined(_WIN32) || defined(_WIN64)
+	const std::string sProgram = "AVIMasterCL ";
+#else
+	const std::string sProgram = "avimaster ";
+#endif
+	hti = OSNodeCreateValue(hti, sText);
+	OSNodeCreateValue(hti, sProgram + (sOptions.empty() ? "" : sOptions + " ") + QuoteArgument(m_sIFilename) + " -o " + QuoteArgument(sOut));
+}
 
 bool CParser::PeekBytes(QWORD nPos, BYTE* p, DWORD n) const
 {

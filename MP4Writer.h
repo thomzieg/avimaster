@@ -40,6 +40,10 @@ public:
 
 	struct RepairInfo;                         // MP4Repair.cpp
 
+	// can WriteMP4File() repair this file without a complete 'moov'? Only the beginning of the media data is read, no output
+	enum class EProbe { Avc, Hevc, NoParameterSets, NoVideo, NoData };
+	EProbe ProbeRepair( int hti );
+
 private:
 	struct InBox {                                 // box of the input: top level (file positions) or inside m_vMoov (offsets)
 		FOURCC fcc = 0;
@@ -79,7 +83,7 @@ private:
 		QWORD nBytes = 0;
 	};
 
-	bool ReadTopLevel( int hti );
+	bool ReadTopLevel( int hti, bool bQuiet = false );
 	bool ReadMoov( int hti );
 	bool ParseMoov( int hti );
 	bool ReadTrack( int hti, const InBox& trak, Track& t );
@@ -103,6 +107,8 @@ private:
 	bool CopySource( CFileWriter& fw, QWORD nSrcPos, DWORD n ) const;
 	// repair (MP4Repair.cpp)
 	bool Repair( int hti );
+	bool MediaRange( QWORD& nBegin, QWORD& nEnd ) const;                            // media data of a file without 'moov'
+	EProbe ProbeCodec( int hti, QWORD nBegin, QWORD nEnd );
 	bool ReadReference( int hti, RepairInfo& r );
 	bool ScanMdat( int hti, RepairInfo& r, QWORD nBegin, QWORD nEnd, std::vector<Sample>& v );
 	void PictureOrder( int hti, RepairInfo& r, std::vector<Sample>& v );

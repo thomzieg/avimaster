@@ -256,6 +256,7 @@ protected:
 	void FinishAudioSamples( int hti ) const; // per sample analysis of the audio tracks by the shared codec module
 	void StoreVideoConfig( std::span<const BYTE> s ); // decoder configuration of the first sample entry of the current track
 	void FinishConsistency( int hti ) const;
+	void RepairHint( int hti ) const; // what is wrong with a damaged file and whether rewriting it helps
 	void RecordTopBox( QWORD nPos, DWORD nHeaderSize, QWORD nSize, FOURCC fcc );
 	FOURCC m_fccBox = 0; // type of the box decoded by the current Box_xxx() decoder
 
@@ -310,6 +311,7 @@ protected:
 	size_t m_nCurTrack = (size_t)-1;
 	DWORD m_nMovieTimescale = 0;
 	bool m_bTruncated = false; // top level atom exceeds the file
+	struct CutBox { FOURCC fcc = 0; QWORD nPos = 0, nSize = 0, nPresent = 0; } m_CutBox; // that atom: size in its header, bytes up to the end of the file
 	bool m_bTopLevelBox = false; // ReadIsoBox() called from ReadChunk()
 	bool m_bFragmented = false; // 'mvex' or 'moof' seen
 	struct FileRange { QWORD nPos; QWORD nSize; FOURCC fcc; };
