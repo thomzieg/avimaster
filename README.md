@@ -36,6 +36,15 @@ Source code, downloads and bug reports: [github.com/thomzieg/avimaster](https://
 `S:` is the size of the element including its header, `P:` its file position (both in bytes).
 Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 
+## What's new in 2.6.0
+
+- **Linux**: AVIMaster also builds and runs on Linux (g++ 13 or later, also WSL), with the same output as on Windows. CMake presets switch between Windows and Linux, also inside Visual Studio.
+- **Linux command line**: any number of files and directories can be given, so patterns expanded by the shell work. An existing output file is only overwritten if `-o` stands directly in front of it (`avimaster in.avi -o out.avi`). The syntax on Windows is unchanged.
+- **Help**: clearer text with all formats, patterns, subdirectories and all options (`-h`).
+- **MPEG-PS**: after a wrong marker bit, an unknown header type or a truncated header the following data was misread; now the parser continues with the next start code or reports the end of the file. New messages for stuffing in front of a PES header and for a header length too small for its fields.
+- **MPEG-1/2 video**: slice headers are decoded separately for MPEG-1 and MPEG-2 (extra information, intra slice fields, data partitioning, pictures higher than 2800 lines), with messages for forbidden values and slices that are too short. A sequence display extension without color description no longer swallows the next start code.
+- If the output cannot be written completely (disk full, closed pipe), this is reported with exit code 4.
+
 ## What's new in 2.5.1
 
 - **Output format**: hexadecimal values look the same everywhere. Numbers, flags, IDs and file positions: `0x` and lower case digits, padded with zeros; raw bytes: `0a 1b 2c`, with ` ...` if cut off; hashes without blanks; MKV element IDs as in the specification (`0x1a45dfa3`, was `a3df451a`). Scripts that evaluate the output may have to be adapted.
