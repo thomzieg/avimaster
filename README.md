@@ -39,6 +39,7 @@ Problems are reported inline as `*** Warning: ...` / `*** Error: ...`.
 ## What's new since 2.6.0
 
 - **Incomplete and damaged AVI, MP4 and MOV files**: a section "File incomplete or damaged" says what is wrong (file cut off, sizes never filled in, no `moov` box, no index or a wrong one, damaged places in `movi`) and shows the command line that repairs the file, but only if rewriting helps. For MP4/MOV files without `moov` the media data is probed for that.
+- **AVI**: files whose `RIFF` or `movi` size is still 0 (interrupted recordings) are read up to the end of the file and can be repaired by rewriting them.
 - MP4/MOV: the message about an atom that exceeds the file gives its name and both sizes.
 
 ## What's new in 2.6.0

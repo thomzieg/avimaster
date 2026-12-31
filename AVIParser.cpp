@@ -73,7 +73,7 @@ void CAVIParser::RepairHint( int hti, bool bRead ) const
 	const AVIFileHeader* d = m_pAVIDesc;
 	const AVIFileHeader::Damage& dmg = d->m_Damage;
 	const bool bCut = dmg.nRiffSize > dmg.nRiffPresent + RIFF_CHUNKHEADERSIZE; // some programs count the RIFF header too
-	const DWORD nGarbled = dmg.nGarbled - (bCut && dmg.bFrameCut && dmg.nGarbled ? 1 : 0); // the frame at the cut
+	const DWORD nGarbled = dmg.nGarbled - ((bCut || dmg.bZeroSize) && dmg.bFrameCut && dmg.nGarbled ? 1 : 0); // the frame at the cut
 	const bool bFrames = !d->m_vpFrameEntries.empty();
 	DWORD nFrames = 0;
 	QWORD nOdml = 0;
@@ -89,7 +89,7 @@ void CAVIParser::RepairHint( int hti, bool bRead ) const
 	const bool bNoIndex = bFrames && Settings.nFastmodeCount == 0 && !d->m_bHasIdx1 && nOdml == 0;
 	const DWORD nHeaderFrames = !m_bIsAVI ? 0 : d->m_bExtHeader ? d->m_AVIExtHeader.dwGrandFrames : d->m_AVIMainHeader.dwTotalFrames;
 	const bool bFrameCount = m_bIsAVI && bVideo && Settings.nFastmodeCount == 0 && nFrames != nHeaderFrames;
-	if ( !bCut && !nGarbled && !bNoIndex && !dmg.bIndexWrong && !(dmg.bZeroSize && !bFrames) && !(bFrameCount && nHeaderFrames == 0) )
+	if ( !bCut && !nGarbled && !bNoIndex && !dmg.bIndexWrong && !dmg.bZeroSize && !(bFrameCount && nHeaderFrames == 0) )
 		return;
 
 	const int h = OSNodeCreate( hti, "File incomplete or damaged" );
@@ -97,8 +97,8 @@ void CAVIParser::RepairHint( int hti, bool bRead ) const
 		OSNodeCreateValue( h, "The size of the RIFF chunk was never filled in: the recording was presumably interrupted." );
 	else if ( bCut )
 		OSNodeCreateValue( h, "The file is cut off: " + ToString( dmg.nRiffSize - dmg.nRiffPresent ) + " of " + ToString( dmg.nRiffSize ) + " bytes of the RIFF chunk are missing." );
-	if ( dmg.bZeroSize && !bFrames )
-		OSNodeCreateValue( h, "The size of a 'RIFF' or 'LIST' chunk is 0: the recording was presumably interrupted before the sizes were filled in." );
+	if ( dmg.bZeroSize )
+		OSNodeCreateValue( h, "The size of the 'RIFF' chunk or the 'movi' list is 0: the recording was presumably interrupted before the sizes were filled in." );
 	if ( nGarbled )
 		OSNodeCreateValue( h, ToString( nGarbled ) + (nGarbled == 1 ? " damaged place in" : " damaged places in") + " the 'movi' list, the chunks there are lost." );
 	if ( bNoIndex )
@@ -208,8 +208,11 @@ w:		if ( fcc == FCC('RIFF') || fcc == FCC('RIFX') ) {
 			if ( nSize >= 1024 * 1024 * 1024 && nSegmentCount == 0 ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_WARNING, "Size of first RIFF-chunk should be less than 1GB!" );
 			}
-			if ( nSize == 0 )
+			if ( nSize == 0 && GetReadFileSize() - GetReadTotalBytes() >= 4 ) { // interrupted recording: the size was never filled in
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "RIFF Chunk Size is 0, read up to the end of the file!" );
 				m_pAVIDesc->m_Damage.bZeroSize = true;
+				nSize = (DWORD)std::min<QWORD>( GetReadFileSize() - GetReadTotalBytes(), 0xFFFFFFFE );
+			}
 			bFlagRiff = true;
 			if ( RIFFReadRiffChunk( hti, nSize, fcc, nSegmentCount ) == CRIFFParser::ERET::ER_EOF )
 				break;  
@@ -709,14 +712,20 @@ bool bFlagHdrl = false, bFlagIdx1 = false, bFlagMovi = false;
 			else 
 				nParentSize = Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
 		} 
-		nParentSize -= Aligned( nSize ) + RIFF_CHUNKHEADERSIZE;
+		if ( fcc == FCC('LIST') && nSize == 0 && nParentSize >= RIFF_CHUNKHEADERSIZE + 4 ) {
+			FOURCC fccList = 0;
+			if ( PeekBytes( GetReadPos(), (BYTE*)&fccList, sizeof( fccList ) ) && fccList == FCC('movi') ) { // interrupted recording: the size was never filled in
+				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "'movi' List Size is 0, read up to the end of the RIFF chunk!" );
+				m_pAVIDesc->m_Damage.bZeroSize = true;
+				nSize = nParentSize - RIFF_CHUNKHEADERSIZE;
+			}
+		}
+		nParentSize -= std::min<DWORD>( nParentSize, Aligned( nSize ) + RIFF_CHUNKHEADERSIZE );
 
 		switch ( fcc ) {
 		case FCC('LIST'):
 			if ( nSize < 4 ) {
 				OSNodeCreateAlert( hti, CIOService::EPRIORITY::EP_ERROR, "LIST Chunk Size too small, ignored!" );
-				if ( nSize == 0 )
-					m_pAVIDesc->m_Damage.bZeroSize = true;
 				if ( nSize > 0 && !ReadSeekFwdDump( nSize + (nSize & 0x1), hti ) )
 					return CRIFFParser::ERET::ER_EOF;
 				break;

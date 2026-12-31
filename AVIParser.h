@@ -844,7 +844,7 @@ public:
 		bool m_bExtHeader, m_bIsInterleaved, m_bMustUseIndex, m_bIntraFrameIndex, m_bHasIdx1;
 		struct Damage { // for the repair hint
 			QWORD nRiffSize = 0, nRiffPresent = 0; // first RIFF chunk that reaches beyond the end of the file
-			bool bZeroSize = false;   // 'RIFF' or 'LIST' with the size 0
+			bool bZeroSize = false;   // 'RIFF' or 'LIST' 'movi' with the size 0 (never filled in), read up to the end of the file
 			bool bFrameCut = false;   // chunk in 'movi' beyond the end of the file
 			DWORD nGarbled = 0;       // places in 'movi' without a valid chunk
 			bool bIndexWrong = false; // index entries that don't match 'movi'
